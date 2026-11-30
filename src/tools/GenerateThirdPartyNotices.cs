@@ -66,7 +66,8 @@ namespace HyperPdf.Scripts
                 return MissingLicence;
             }
 
-            WriteIfChanged(options.Out, Render(components));
+            var tables = File.ReadAllText(Path.Combine(options.Licences, "derived-tables.md"));
+            WriteIfChanged(options.Out, $"{Render(components)}\n{tables}".ReplaceLineEndings("\n"));
             return Success;
         }
 

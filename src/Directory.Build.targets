@@ -40,6 +40,13 @@
     <None Include="$(ThirdPartyNoticesFile)" Pack="true" PackagePath="THIRD-PARTY-NOTICES.md" Visible="false" />
   </ItemGroup>
 
+  <Target Name="GetRepositoryNoticeInputs" Returns="@(_NoticeGraph)" Condition="'$(IsPackable)' == 'true'">
+    <ItemGroup>
+      <_NoticeGraph Include="$(ProjectAssetsFile)" Option="--assets" />
+      <_NoticeGraph Include="$(NoticesComponents)" Option="--component" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="GenerateThirdPartyNotices" BeforeTargets="GenerateNuspec" Condition="'$(IsPackable)' == 'true'">
     <ItemGroup>
       <_ThirdPartyNoticeComponent Include="$(NoticesComponents)" />

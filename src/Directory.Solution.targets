@@ -1,0 +1,14 @@
+<Project>
+  <!-- Each package has its own dependency graph. Refresh the repository notice once all projects have restored. -->
+  <Target Name="RefreshRepositoryThirdPartyNotices">
+    <PropertyGroup>
+      <_RepositoryNotices>$(MSBuildThisFileDirectory)licenses/notices/HyperPdfLibrary.md</_RepositoryNotices>
+    </PropertyGroup>
+    <MSBuild Projects="@(ProjectReference)" Targets="GetRepositoryNoticeInputs">
+      <Output TaskParameter="TargetOutputs" ItemName="_NoticeGraph" />
+    </MSBuild>
+    <Error Condition="'@(_NoticeGraph)' == ''" Text="No packable project supplied a dependency graph for LICENSE_THIRDPARTY." />
+    <Exec Command="dotnet run --file &quot;$(MSBuildThisFileDirectory)tools/GenerateThirdPartyNotices.cs&quot; -- --out &quot;$(_RepositoryNotices)&quot; --licences &quot;$(MSBuildThisFileDirectory)licenses&quot; --project-licence &quot;$(MSBuildThisFileDirectory)../LICENSE&quot; --project-name HyperPdfLibrary --project-url https://github.com/glennawatson/HyperPDFLibrary @(_NoticeGraph->'%(Option) &quot;%(Identity)&quot;', ' ')" />
+    <Copy SourceFiles="$(_RepositoryNotices)" DestinationFiles="$(MSBuildThisFileDirectory)../LICENSE_THIRDPARTY" SkipUnchangedFiles="false" />
+  </Target>
+</Project>

@@ -65,6 +65,9 @@ jobs:
       - name: Test both target frameworks
         working-directory: src
         run: dotnet test --solution HyperPdfLibrary.slnx -c Release
+      - name: Refresh repository license before packing
+        working-directory: src
+        run: dotnet msbuild HyperPdfLibrary.slnx -target:RefreshRepositoryThirdPartyNotices -property:Configuration=Release
       - name: Pack HyperPdfLibrary
         run: dotnet pack src/HyperPdfLibrary/HyperPdfLibrary.csproj -c Release -o artifacts/nuget "-p:MinVerVersionOverride=$VERSION"
       - name: Pack HyperPdfLibrary.Render.Skia
