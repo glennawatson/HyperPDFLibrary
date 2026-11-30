@@ -111,10 +111,10 @@ dotnet build src/HyperPdfLibrary.slnx -c Release
 dotnet test --solution src/HyperPdfLibrary.slnx -c Release
 ```
 
+To report a bug, request a feature or submit a pull request, see the [contributor guide](CONTRIBUTING.md).
+
 ## Licence
 
 HyperPdfLibrary is [MIT licensed](https://github.com/glennawatson/HyperPDFLibrary/blob/main/LICENSE). CJK mappings use the PDF.js binary CMap pack under Adobe’s BSD licence. The bundled fonts and their licences are listed in `Faces-LICENSE.txt` and `THIRD-PARTY-NOTICES.md`, which ship with the package.
-
-Report library problems through [GitHub issues](https://github.com/glennawatson/HyperPDFLibrary/issues).
 
 See [GitHub releases](https://github.com/glennawatson/HyperPDFLibrary/releases) for version notes, source commits and NuGet downloads.
