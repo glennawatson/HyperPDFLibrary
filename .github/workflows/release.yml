@@ -30,14 +30,14 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: glennawatson/actions-common/.github/actions/dotnet-environment@92ee5b6f51c1d93d34f5b4deda0bdcc8e206901e # main
+      - uses: glennawatson/actions-common/.github/actions/dotnet-environment@927f58aac5ffe9096108af8d10e48572c6dfc8f7 # main
         with:
           src-folder: src
           stamp-version: 'false'
           dotnet-versions: 11.0.x
       - name: Compute version and tag
         id: bump
-        uses: glennawatson/actions-common/.github/actions/compute-version-and-tag@92ee5b6f51c1d93d34f5b4deda0bdcc8e206901e # main
+        uses: glennawatson/actions-common/.github/actions/compute-version-and-tag@927f58aac5ffe9096108af8d10e48572c6dfc8f7 # main
         with:
           bump: ${{ inputs.bump }}
           tag-prefix: ''
@@ -55,7 +55,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: glennawatson/actions-common/.github/actions/dotnet-environment@92ee5b6f51c1d93d34f5b4deda0bdcc8e206901e # main
+      - uses: glennawatson/actions-common/.github/actions/dotnet-environment@927f58aac5ffe9096108af8d10e48572c6dfc8f7 # main
         with:
           src-folder: src
           stamp-version: 'false'
@@ -86,7 +86,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: glennawatson/actions-common/.github/actions/dotnet-environment@92ee5b6f51c1d93d34f5b4deda0bdcc8e206901e # main
+      - uses: glennawatson/actions-common/.github/actions/dotnet-environment@927f58aac5ffe9096108af8d10e48572c6dfc8f7 # main
         with:
           stamp-version: 'false'
           dotnet-versions: 11.0.x
@@ -95,7 +95,7 @@ jobs:
           name: unsigned-nuget
           path: release
       - name: Sign and verify packages
-        uses: glennawatson/actions-common/.github/actions/certum-sign@92ee5b6f51c1d93d34f5b4deda0bdcc8e206901e # main
+        uses: glennawatson/actions-common/.github/actions/simplysign@927f58aac5ffe9096108af8d10e48572c6dfc8f7 # main
         env:
           CERTUM_USER_ID: ${{ secrets.CERTUM_USER_ID }}
           CERTUM_OTP_URI: ${{ secrets.CERTUM_OTP_URI }}
@@ -123,7 +123,7 @@ jobs:
     needs: [version, publish]
     permissions:
       contents: write
-    uses: glennawatson/actions-common/.github/workflows/workflow-common-create-release.yml@92ee5b6f51c1d93d34f5b4deda0bdcc8e206901e # main
+    uses: glennawatson/actions-common/.github/workflows/workflow-common-create-release.yml@927f58aac5ffe9096108af8d10e48572c6dfc8f7 # main
     with:
       version: ${{ needs.version.outputs.version }}
       tag: ${{ needs.version.outputs.tag }}
