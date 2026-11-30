@@ -42,7 +42,7 @@
     {
       "customType": "regex",
       "description": "The veraPDF release src/tools/InstallVeraPdf.cs installs for the PDF/A tests.",
-      "managerFilePatterns": ["/^verapdf\\.json$/"],
+      "managerFilePatterns": ["/^src\\/verapdf\\.json$/"],
       "matchStrings": ["\"version\":\\s*\"(?<currentValue>[^\"]+)\""],
       "depNameTemplate": "veraPDF/veraPDF-apps",
       "datasourceTemplate": "github-tags",
@@ -55,11 +55,6 @@
     "labels": ["dependencies", "security"]
   },
   "packageRules": [
-    {
-      "matchManagers": ["nuget"],
-      "matchPackageNames": ["/^HyperCodecs(\\.|$)/"],
-      "groupName": "HyperCodecs"
-    },
     {
       "matchManagers": ["nuget"],
       "matchPackageNames": ["StyleSharp.Analyzers", "PerformanceSharp.Analyzers", "SecuritySharp.Analyzers"],

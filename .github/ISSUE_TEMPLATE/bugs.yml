@@ -6,23 +6,23 @@ body:
   - type: input
     id: version
     attributes:
-      label: App version
-      description: Enter the release version or commit. Write unknown if you cannot find it.
+      label: Package version
+      description: Enter the HyperPdfLibrary version or source commit. Include the renderer version if relevant.
     validations:
       required: true
   - type: input
     id: environment
     attributes:
       label: Environment
-      description: Enter your operating system and version. Include the package format and screen reader if relevant.
-      placeholder: Windows 11, x64, MSIX, NVDA
+      description: Enter your operating system, architecture and .NET version.
+      placeholder: Windows 11, x64, .NET 11
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
       label: Steps to reproduce
-      description: Give numbered steps from opening the viewer to the problem. Say how often it happens.
+      description: Give the smallest code sample and input PDF that reproduce the problem. Say how often it happens.
     validations:
       required: true
   - type: textarea
