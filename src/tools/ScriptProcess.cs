@@ -39,7 +39,7 @@ internal static class ScriptProcess
             }
         }
 
-        throw new DirectoryNotFoundException("Cannot locate the checkout containing HyperPdf.slnx from the source path, GITHUB_WORKSPACE or working directory.");
+        throw new DirectoryNotFoundException("Cannot locate the checkout containing HyperPdfLibrary.slnx from the source path, GITHUB_WORKSPACE or working directory.");
     }
 
     /// <summary>Starts a child with explicit arguments and environment overrides.</summary>
@@ -150,5 +150,5 @@ internal static class ScriptProcess
     /// <param name="directory">The candidate checkout directory.</param>
     /// <returns>Whether the solution is present.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsCheckout(string directory) => File.Exists(Path.Combine(directory, "src", "HyperPdf.slnx"));
+    private static bool IsCheckout(string directory) => File.Exists(Path.Combine(directory, "src", "HyperPdfLibrary.slnx"));
 }

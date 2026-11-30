@@ -14,7 +14,7 @@
     <PackageId>HyperPdfLibrary</PackageId>
     <Title>HyperPdfLibrary</Title>
     <PackageTags>pdf;pdf-renderer;pdf-parser;pdf-text;annotations;aot</PackageTags>
-    <PackageProjectUrl>https://github.com/glennawatson/HyperPDF</PackageProjectUrl>
+    <PackageProjectUrl>https://github.com/glennawatson/HyperPDFLibrary</PackageProjectUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
@@ -22,12 +22,6 @@
     <!-- The PDB is embedded in the assembly (DebugType embedded), so there is no separate symbol package. -->
     <IncludeSymbols>false</IncludeSymbols>
     <EnablePackageValidation>true</EnablePackageValidation>
-  </PropertyGroup>
-
-  <!-- .NET 11 packages such as System.Security.Cryptography.Pkcs ship as RC under the go-live licence, so a stable
-       pack of a net11-targeting package trips NU5104. Directory.Build.props has already set TargetFrameworks here. -->
-  <PropertyGroup Condition="$(TargetFrameworks.Contains('net11.0'))">
-    <NoWarn>$(NoWarn);NU5104</NoWarn>
   </PropertyGroup>
 
   <!-- The NuGet package can be loaded by Mono hosts (Blazor WebAssembly, some mobile targets) that may not run
@@ -45,7 +39,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="$(MSBuildThisFileDirectory)../../docs/hyperpdf/PACKAGE-README.md" Pack="true" PackagePath="README.md" Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)../../README.md" Pack="true" PackagePath="README.md" Visible="false" />
     <None Include="$(MSBuildThisFileDirectory)../../icons/HyperPDFViewerIcon.png" Pack="true" PackagePath="icon.png" Visible="false" />
     <None Include="Fonts\Data\CMaps\LICENSE.txt" Pack="true" PackagePath="CMaps-LICENSE.txt" Visible="false" />
     <None Include="Fonts\Data\Faces\LICENSE.txt" Pack="true" PackagePath="Faces-LICENSE.txt" Visible="false" />

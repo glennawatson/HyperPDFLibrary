@@ -8,9 +8,7 @@
 
   <ItemGroup>
     <PackageReference Include="System.Security.Cryptography.Pkcs" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <ProjectReference Include="..\..\HyperPdf.Core\HyperPdf.Core.csproj" />
+    <PackageReference Include="ReactiveUI.Primitives" />
+    <Compile Include="..\..\Shared\Cms\*.cs" LinkBase="Shared\Cms" />
   </ItemGroup>
 </Project>

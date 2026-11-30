@@ -1,0 +1,133 @@
+name: Build
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  macos-changes:
+    name: Check for macOS changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      required: ${{ steps.changes.outputs.macos }}
+    steps:
+      - name: Check for changes affecting macOS
+        id: changes
+        uses: glennawatson/actions-common/.github/actions/detect-changes@92ee5b6f51c1d93d34f5b4deda0bdcc8e206901e # main
+        with:
+          detect-macos: 'true'
+  build:
+    name: Build and test
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm]
+    uses: glennawatson/actions-common/.github/workflows/workflow-common-build-and-test.yml@92ee5b6f51c1d93d34f5b4deda0bdcc8e206901e # main
+    with:
+      runner: ${{ matrix.runner }}
+      srcFolder: 'src'
+      solutionFile: HyperPdfLibrary.slnx
+      testTimeout: '45m'
+      dotnetVersions: |
+        11.x
+        10.x
+  build-macos:
+    name: Build and test
+    needs: macos-changes
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, macos-15-intel]
+    uses: glennawatson/actions-common/.github/workflows/workflow-common-build-and-test.yml@92ee5b6f51c1d93d34f5b4deda0bdcc8e206901e # main
+    with:
+      runner: ${{ matrix.runner }}
+      # If change detection fails, require the full macOS checks.
+      enabled: ${{ needs.macos-changes.outputs.required != 'false' }}
+      srcFolder: 'src'
+      solutionFile: HyperPdfLibrary.slnx
+      testTimeout: '45m'
+      dotnetVersions: |
+        11.x
+        10.x
+  pdfa-validation:
+    name: PDF/A output validation (veraPDF)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup .NET
+        uses: glennawatson/actions-common/.github/actions/dotnet-environment@92ee5b6f51c1d93d34f5b4deda0bdcc8e206901e # main
+        with:
+          src-folder: 'src'
+          stamp-version: 'false'
+          dotnet-versions: '11.x'
+      - name: Setup Java for veraPDF
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install verified veraPDF
+        id: verapdf
+        run: dotnet run --file src/tools/InstallVeraPdf.cs -- "${{ runner.temp }}/verapdf"
+      - name: Fetch the PDF/A sample files
+        run: dotnet run --file src/tools/FetchReferencePdfs.cs -- src/tests/reference-pdfs/manifest.json "${{ runner.temp }}/pdfa-samples" verapdf-pdfa1a-unicode-cmap verapdf-pdfa1b-info-title verapdf-pdfa1b-linearize-settle verapdf-pdfa1b-deep-references verapdf-pdfa1b-utf32le-xmp verapdf-pdfa1b-utf32be-bom-xmp verapdf-pdfa2a-language verapdf-pdfa2b-signed verapdf-pdfa2b-extension-schemas verapdf-pdfa2u-tounicode verapdf-pdfa3b-embedded-file verapdf-pdfa4-signed verapdf-pdfa4-pieceinfo verapdf-pdfa4e-embedded-file verapdf-pdfa4f-embedded-file
+      - name: Check out veraPDF's PDF/A test files
+        id: testfiles
+        run: dotnet run --file src/tools/FetchVeraPdfTestFiles.cs -- "${{ runner.temp }}/verapdf-test-files"
+      - name: Check out veraPDF's validation profiles
+        id: profiles
+        run: dotnet run --file src/tools/FetchVeraPdfProfiles.cs -- "${{ runner.temp }}/verapdf-profiles"
+      - name: Validate PDF/A output with veraPDF
+        env:
+          HYPERPDF_VERAPDF: ${{ steps.verapdf.outputs.verapdf-home }}
+          HYPERPDF_REQUIRE_VERAPDF: '1'
+          HYPERPDF_PDFA_SAMPLES: ${{ runner.temp }}/pdfa-samples
+          HYPERPDF_VERAPDF_TEST_FILES: ${{ steps.testfiles.outputs.test-files-dir }}
+          HYPERPDF_VERAPDF_PROFILES: ${{ steps.profiles.outputs.profiles-dir }}
+          HYPERPDF_PDFA_OUTPUT: ${{ runner.temp }}/pdfa-output
+        run: dotnet run --project "${{ github.workspace }}/src/tests/HyperPdfLibrary.Tests/HyperPdfLibrary.Tests.csproj" -c Release -f net11.0 -- --treenode-filter '/*/HyperPdfLibrary.Tests.Conformance.VeraPdf/*/*' --report-trx --results-directory "${{ runner.temp }}/pdfa-output"
+      - name: Upload PDF/A outputs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pdfa-validation
+          path: ${{ runner.temp }}/pdfa-output
+          if-no-files-found: warn
+  pdf20-syntax:
+    name: PDF 2.0 copy syntax check (qpdf)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup .NET
+        uses: glennawatson/actions-common/.github/actions/dotnet-environment@92ee5b6f51c1d93d34f5b4deda0bdcc8e206901e # main
+        with:
+          src-folder: 'src'
+          stamp-version: 'false'
+          dotnet-versions: '11.x'
+      - name: Install qpdf
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes qpdf
+      - name: Fetch verified reference PDFs
+        run: dotnet run --file src/tools/FetchReferencePdfs.cs -- src/tests/reference-pdfs/manifest.json "${{ runner.temp }}/reference-pdfs" usgs-lost-city-2023 verapdf-ua-headings verapdf-ua-tables verapdf-ua-notes pdfjs-textfields pdfjs-js-buttons pdfjs-annotation-attachment pypdf-latex-forms pypdf-libreoffice-form pypdf-outline pypdf-arabic pypdf-arabic-oneline-cmap pypdf-arabic-rotated commons-apna-aap pypdf-annotations pypdf-attachment
+      - name: Save PDF 2.0 copies and check them with qpdf
+        run: dotnet run --file src/tools/CheckPdf20Copies.cs -- "${{ runner.temp }}/reference-pdfs" "${{ runner.temp }}/pdf20-copies"
+      - name: Upload PDF 2.0 copies
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pdf20-copies
+          path: ${{ runner.temp }}/pdf20-copies
+          if-no-files-found: warn

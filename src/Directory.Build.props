@@ -14,7 +14,7 @@
     <Product>HyperPDF</Product>
     <Copyright>Copyright (c) Glenn Watson and Contributors</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <RepositoryUrl>https://github.com/glennawatson/HyperPDF</RepositoryUrl>
+    <RepositoryUrl>https://github.com/glennawatson/HyperPDFLibrary</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>

@@ -4,7 +4,6 @@
 
 using System.Buffers.Binary;
 using System.Text;
-using HyperPdf.Core.Text.Fonts;
 
 namespace HyperPdf.TestAssets;
 
@@ -36,15 +35,6 @@ public static class TestFont
     /// <summary>The characters given glyphs after .notdef, in glyph order. 'é' (the last Latin character) is composite.</summary>
     public static readonly string Characters =
         " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~" + "´" + "αβЖאב中" + "é";
-
-    /// <summary>The family of a face whose licence forbids embedding.</summary>
-    public static readonly string LockedFamily = "PVL Locked Sans";
-
-    /// <summary>The shared catalog, written beside the tests on first use.</summary>
-    private static readonly Lazy<FontCatalog> SharedCatalog = new(CreateCatalog, LazyThreadSafetyMode.ExecutionAndPublication);
-
-    /// <summary>Gets a catalog of the test font's regular and bold faces and a face that may not be embedded.</summary>
-    public static FontCatalog Catalog => SharedCatalog.Value;
 
     /// <summary>Gets the glyph index of the accent used by 'é'.</summary>
     public static int AccentGlyph => Characters.IndexOf('´', StringComparison.Ordinal) + 1;
@@ -193,18 +183,6 @@ public static class TestFont
         }
 
         return table;
-    }
-
-    /// <summary>Writes the catalog's fonts to a folder beside the tests, one per process, and scans it.</summary>
-    /// <returns>The catalog.</returns>
-    private static FontCatalog CreateCatalog()
-    {
-        var folder = Path.Combine(AppContext.BaseDirectory, "test-fonts", $"{Environment.ProcessId}");
-        _ = Directory.CreateDirectory(folder);
-        File.WriteAllBytes(Path.Combine(folder, "regular.ttf"), Create());
-        File.WriteAllBytes(Path.Combine(folder, "bold.ttf"), Create(0, null, true));
-        File.WriteAllBytes(Path.Combine(folder, "locked.ttf"), Create(0x2, LockedFamily, false));
-        return FontCatalog.Scan([folder]);
     }
 
     /// <summary>Reads a four letter table tag as a number.</summary>

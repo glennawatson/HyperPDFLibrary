@@ -1,8 +1,16 @@
 # HyperPdfLibrary
 
-A managed PDF engine for .NET 10 and .NET 11. It reads, searches and annotates PDF files, and renders through a drawing backend you choose. It works on Linux, Windows and macOS and is trim and Native AOT safe. Reading and editing with the core package needs no native drawing library.
+A managed PDF engine for .NET 10 and .NET 11 on Linux, Windows and macOS. Read, search, create and edit PDFs with the core package. Add a drawing backend to render pages. The library supports trimming and Native AOT.
 
 HyperPdfLibrary is the engine behind [Hyper PDF Viewer](https://github.com/glennawatson/HyperPDF).
+
+## Install
+
+```sh
+dotnet add package HyperPdfLibrary
+```
+
+The core package needs no native drawing library. To render with Skia, install [HyperPdfLibrary.Render.Skia](https://www.nuget.org/packages/HyperPdfLibrary.Render.Skia) as well.
 
 ## Open a document and read its text
 
@@ -75,25 +83,38 @@ creator.Finish();
 File.WriteAllBytes("output.pdf", creator.ToArray());
 ```
 
-See [`src/examples`](https://github.com/glennawatson/HyperPDF/tree/main/src/examples) for a complete end-to-end document creation and SkiaSharp rendering example.
+See [`src/examples`](https://github.com/glennawatson/HyperPDFLibrary/tree/main/src/examples) for a complete document creation and SkiaSharp rendering example.
 
-Text outside the cut-down ranges draws the font's missing glyph; embed your own font for other scripts.
+For scripts outside the bundled font ranges, embed a font that covers those characters.
 
 Creating a document never contacts the network. `PdfDocumentCreator`, `PdfBundledFonts` and font embedding have no network code, and the embedded fonts are inside the assembly. The font data setting below applies only when you open, read or render a page.
 
-Only the predefined CJK CMaps and the CID to Unicode tables are external. A page needs them when a composite font names a predefined CMap (such as `90ms-RKSJ-H` or `UniJIS-UCS2-H`) instead of embedding it, or when a non-embedded CJK font needs text. The engine generates them from compact binary resources of the PDF.js CMap pack, only when a requested page needs them, and caches only the requested assets under `HyperPdfLibrary/FontData/v3` in the user's local application data folder. CJK text in a non-embedded font is drawn with a system font from your font provider; the library embeds no CJK font.
+### CJK font data
+
+Predefined CJK CMaps and CID-to-Unicode tables are external. A page needs them when it refers to a predefined CMap such as `90ms-RKSJ-H`, or when a non-embedded CJK font needs a Unicode table. The library generates requested assets from the PDF.js CMap pack and caches them under `HyperPdfLibrary/FontData/v3` in the local application data folder. For non-embedded CJK text, supply a system font through your font provider.
 
 Set `PdfDrawingServices.FontDataMode` to choose what happens when that data is not cached:
 
 - `PdfFontDataMode.OnDemand` (the default) downloads the missing data the first time a page needs it. A failed download throws from the asynchronous methods.
-- `PdfFontDataMode.Offline` never contacts the network. Cached data is used. Missing data is skipped, and `GetMissingFontData()` lists it (for example `CMaps/90ms-RKSJ-H.bin`) in ordinal order. A composite font whose predefined CMap is missing reads its two-byte codes as CIDs and has no extracted text of its own; a non-embedded CJK font without its Unicode table has no text. The same inputs always give the same result. To supply the data, copy the listed files into the font data folder from a machine that is online, or run once in `OnDemand` mode.
+- `PdfFontDataMode.Offline` uses cached data without accessing the network. Call `GetMissingFontData()` for the list of missing files. Text extraction skips characters without the required mapping. To populate the cache, copy the listed files from another machine or read the document once in `OnDemand` mode.
 
-Use `PdfDocumentText.GetTextPageAsync`, `PdfDocumentPages.PrefetchPageAsync`, `PdfFontLoader.LoadAsync` or the renderer's `RenderAsync` for first use. These await missing font data before the synchronous core runs. The synchronous APIs use cached resources. Documents using the same `PdfDrawingServices` reuse parsed font data in memory; later runs reuse the generated files without downloading them again. The first request for an uncached resource needs internet access. Set `HYPERPDF_FONT_DATA` before first use to choose a different cache root.
+Use `GetTextPageAsync`, `PrefetchPageAsync`, `PdfFontLoader.LoadAsync` or `RenderAsync` on first use to load missing font data. The synchronous APIs use cached resources. Documents with the same `PdfDrawingServices` share parsed font data in memory. Set `HYPERPDF_FONT_DATA` before first use to choose a different cache location.
 
 Identity CMaps and fonts embedded in the PDF need no substitute font downloads. PDFs with complete embedded CMaps and ToUnicode mappings need no external CMap data.
 
+## Build and test
+
+Use the .NET 11 SDK to build both target frameworks.
+
+```sh
+dotnet build src/HyperPdfLibrary.slnx -c Release
+dotnet test --solution src/HyperPdfLibrary.slnx -c Release
+```
+
 ## Licence
 
-HyperPdfLibrary is MIT licensed. CJK mappings use the PDF.js binary CMap resource pack under Adobe's BSD licence. The embedded substitute faces are Arimo (Apache-2.0), Tinos and Cousine (SIL OFL 1.1), and Noto Sans Math and Noto Sans Symbols 2 (SIL OFL 1.1), cut down to the characters the standard fonts need. Their notices ship in this package (`Faces-LICENSE.txt`, `THIRD-PARTY-NOTICES.md`).
+HyperPdfLibrary is [MIT licensed](https://github.com/glennawatson/HyperPDFLibrary/blob/main/LICENSE). CJK mappings use the PDF.js binary CMap pack under Adobe’s BSD licence. The bundled fonts and their licences are listed in `Faces-LICENSE.txt` and `THIRD-PARTY-NOTICES.md`, which ship with the package.
 
-Report problems at [GitHub issues](https://github.com/glennawatson/HyperPDF/issues).
+Report library problems through [GitHub issues](https://github.com/glennawatson/HyperPDFLibrary/issues).
+
+See [GitHub releases](https://github.com/glennawatson/HyperPDFLibrary/releases) for version notes, source commits and NuGet downloads.

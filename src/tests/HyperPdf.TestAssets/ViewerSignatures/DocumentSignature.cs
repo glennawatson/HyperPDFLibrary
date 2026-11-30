@@ -1,0 +1,66 @@
+// Copyright (c) Glenn Watson and Contributors. All rights reserved.
+// Glenn Watson and Contributors licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for full license information.
+
+using System.Diagnostics;
+
+namespace HyperPdf.Core.Signatures;
+
+/// <summary>A checked digital signature.</summary>
+/// <param name="Index">The signature's index in the document.</param>
+/// <param name="SignerName">The signer's name from the certificate, or an empty string when unknown.</param>
+/// <param name="Issuer">Who issued the signer's certificate.</param>
+/// <param name="SigningTime">When it was signed, if known.</param>
+/// <param name="Reason">The reason the signer gave, or an empty string.</param>
+/// <param name="Integrity">Whether the signed content is unchanged.</param>
+/// <param name="IsTrusted">Whether the signer's certificate chains to a certificate this computer trusts.</param>
+/// <param name="Detail">A short explanation when the signature could not be checked or is not trusted.</param>
+[DebuggerDisplay("DocumentSignature: {SignerName}: {Integrity}, trusted {IsTrusted}")]
+public sealed record DocumentSignature(int Index, string SignerName, string Issuer, DateTimeOffset? SigningTime, string Reason, SignatureIntegrity Integrity, bool IsTrusted, string Detail)
+{
+    /// <summary>Gets the trusted timestamp on the signature, or on the document for a document timestamp, if any.</summary>
+    public SignatureTimestamp? Timestamp { get; init; }
+
+    /// <summary>Gets a value indicating whether this is a document timestamp rather than a person's signature.</summary>
+    public bool IsDocumentTimestamp { get; init; }
+
+    /// <summary>Gets a value indicating whether the file stores the revocation data long-term validation needs (PAdES LTV).</summary>
+    public bool HasLongTermValidation { get; init; }
+
+    /// <summary>Gets the time the certificate was checked at: the trusted timestamp's time, or <see langword="null"/> when it was checked as of now.</summary>
+    public DateTimeOffset? CheckedAt { get; init; }
+
+    /// <summary>Gets a line about the timestamp and long-term validation, or an empty string when there is neither.</summary>
+    public string TimestampSummary
+    {
+        get
+        {
+            var ltv = HasLongTermValidation ? UiText.Get(" Long-term validation data is stored in the file.") : string.Empty;
+            return Timestamp switch
+            {
+                null => ltv.TrimStart(),
+                { IsSupported: false } => UiText.Format("The timestamp from {0} uses a method this computer cannot check.{1}", Timestamp.Authority, ltv),
+                { IsValid: false } => UiText.Format("The timestamp from {0} does not match.{1}", Timestamp.Authority, ltv),
+                { IsTrusted: false } => UiText.Format("Timestamped {0:g} by {1}, whose certificate is not trusted on this computer.{2}", Timestamp.Time, Timestamp.Authority, ltv),
+                _ => UiText.Format("Timestamped {0:g} by {1}; the certificate was checked as of that time.{2}", Timestamp.Time, Timestamp.Authority, ltv),
+            };
+        }
+    }
+
+    /// <summary>Gets a one-line summary in plain words.</summary>
+    public string Summary => Integrity switch
+    {
+        SignatureIntegrity.Intact when IsDocumentTimestamp && IsTrusted => UiText.Get("Valid document timestamp; the document has not changed since it was stamped."),
+        SignatureIntegrity.ChangedAfterSigning when IsDocumentTimestamp => UiText.Get("The stamped part is unchanged; the document was changed after it was stamped."),
+        SignatureIntegrity.Intact when IsTrusted => UiText.Get("Valid signature; the document has not changed since it was signed."),
+        SignatureIntegrity.Intact => UiText.Get("The document has not changed since it was signed, but the signer's certificate is not trusted on this computer."),
+        SignatureIntegrity.ChangedAfterSigning => UiText.Get("The signed part is unchanged; the document was changed after signing."),
+        SignatureIntegrity.Invalid => UiText.Get("The signature does not match: the signed content was altered or the signature is damaged."),
+        SignatureIntegrity.Unsupported => UiText.Get("This signature could not be checked on this computer: it uses a method this computer cannot check. It is not known to be valid or invalid."),
+        SignatureIntegrity.DigestNotAllowed => UiText.Get("The signature is not valid: it uses a method PDF does not allow."),
+        SignatureIntegrity.CurveDigestNotAllowed => UiText.Get("The signature is not valid: it pairs an elliptic curve with a digest PDF does not allow."),
+        SignatureIntegrity.UnnamedCurve => UiText.Get("The signature is not valid: the signer's certificate does not name its elliptic curve, which PDF requires."),
+        SignatureIntegrity.DigestMismatch => UiText.Get("The signature is not valid: it hashes the signed attributes with a different digest from the content, which PDF does not allow."),
+        _ => UiText.Get("This signature could not be checked."),
+    };
+}

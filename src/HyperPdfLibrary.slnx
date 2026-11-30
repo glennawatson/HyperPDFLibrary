@@ -1,0 +1,12 @@
+<Solution>
+  <Project Path="HyperPdfLibrary/HyperPdfLibrary.csproj" />
+  <Project Path="HyperPdfLibrary.Render.Managed/HyperPdfLibrary.Render.Managed.csproj" />
+  <Project Path="HyperPdfLibrary.Render.Skia/HyperPdfLibrary.Render.Skia.csproj" />
+  <Folder Name="/Examples/">
+    <Project Path="examples/HyperPdf.Examples.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="tests/HyperPdf.TestAssets/HyperPdf.TestAssets.csproj" />
+    <Project Path="tests/HyperPdfLibrary.Tests/HyperPdfLibrary.Tests.csproj" />
+  </Folder>
+</Solution>
