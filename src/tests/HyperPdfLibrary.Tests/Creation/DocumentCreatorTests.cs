@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using CsCheck;
 using HyperPdf.TestAssets;
 using HyperPdfLibrary.Annotations;
 using HyperPdfLibrary.Creation;
@@ -73,6 +74,17 @@ public sealed class DocumentCreatorTests
 
     /// <summary>The title used by the description test.</summary>
     private const string Title = "A Title";
+
+    /// <summary>The largest generated page tree in the round-trip test.</summary>
+    private const int MaximumGeneratedPages = 32;
+
+    /// <summary>The largest generated page width in PDF points.</summary>
+    private const int MaximumPageWidth = 1440;
+
+    /// <summary>Serializing and reopening a document preserves its page count, order and dimensions.</summary>
+    [Test]
+    public void GeneratedPagesRoundTrip() =>
+        Gen.Int[1, MaximumPageWidth].Array[1, MaximumGeneratedPages].Sample(PagesMatchAfterReopening, threads: 1);
 
     /// <summary>Text drawn in an embedded font extracts, is found by search, and has a subset of the font embedded.</summary>
     /// <returns>A task.</returns>
@@ -328,6 +340,49 @@ public sealed class DocumentCreatorTests
         await Assert.That(stream.ToArray()).IsEquivalentTo(creator.ToArray());
         await Assert.That(report.PageCount).IsEqualTo(1);
     }
+
+    /// <summary>Creates one page per width and checks the saved page tree in order.</summary>
+    /// <param name="widths">The page widths in points.</param>
+    /// <returns>Whether the reopened document contains the requested pages.</returns>
+    private static bool PagesMatchAfterReopening(int[] widths)
+    {
+        var creator = new PdfDocumentCreator(PdfDocumentCreatorOptions.Default);
+        foreach (var width in widths)
+        {
+            var canvas = creator.BeginPage(width, PageHeight);
+            try
+            {
+                _ = canvas.Finish();
+            }
+            finally
+            {
+                canvas.Dispose();
+            }
+        }
+
+        using var document = PdfDocumentReader.Open(creator.ToArray(), null);
+        if (document.PageCount != widths.Length)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < widths.Length; i++)
+        {
+            var page = PdfDocumentPages.GetPage(document, i);
+            if (!WithinRounding(page.Width, widths[i]) || !WithinRounding(page.Height, PageHeight))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Checks the rounding allowance in PDF points.</summary>
+    /// <param name="actual">The dimension read from the PDF.</param>
+    /// <param name="expected">The dimension written to the PDF.</param>
+    /// <returns>Whether the dimensions agree.</returns>
+    private static bool WithinRounding(float actual, float expected) => Math.Abs(actual - expected) <= Rounding;
 
     /// <summary>Removes spaces and line breaks so wrapped text can be compared with its source.</summary>
     /// <param name="text">The text.</param>
