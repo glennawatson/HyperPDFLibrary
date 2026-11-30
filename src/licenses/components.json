@@ -1,0 +1,42 @@
+[
+  {
+    "id": "unicode-ucd",
+    "name": "Unicode Character Database tables (Bidi_Class, Bidi_Mirroring_Glyph, decompositions)",
+    "version": "Unicode 18.0.0",
+    "origin": "Compact tables generated into HyperPdfLibrary by src/tools/UnicodeTextTableGenerator.cs",
+    "licence": "Unicode-3.0",
+    "copyright": "Copyright 1991-2026 Unicode, Inc.",
+    "link": "https://www.unicode.org/Public/18.0.0/ucd/",
+    "textFile": "upstream/unicode-license.txt"
+  },
+  {
+    "id": "open-font-pack",
+    "name": "Open font pack (Arimo, Tinos, Cousine, Noto symbols and Noto Emoji)",
+    "version": "Google Fonts commits 62e55e586fc0c29d428ee47b7c359cd33143f93d (Tinos, Cousine, Noto), 89ade4fa7b7663aec69d3202d2eefd928e467 (Arimo) and Noto Emoji 2.048",
+    "origin": "Embedded in the library assembly; never downloaded",
+    "licence": "Apache-2.0 AND OFL-1.1",
+    "copyright": "Copyright the font authors; see the font notices.",
+    "link": "https://github.com/google/fonts",
+    "textFile": "../HyperPdfLibrary/Fonts/Data/Faces/LICENSE.txt"
+  },
+  {
+    "id": "adobe-cmaps",
+    "name": "Binary CMap resource pack (PDF.js)",
+    "version": "PDF.js f5e56f0",
+    "origin": "Downloaded individually on demand",
+    "licence": "BSD-3-Clause",
+    "copyright": "Copyright 1990-2009 Adobe Systems Incorporated. All rights reserved.",
+    "link": "https://github.com/mozilla/pdf.js/tree/master/external/bcmaps",
+    "textFile": "../HyperPdfLibrary/Fonts/Data/CMaps/LICENSE.txt"
+  },
+  {
+    "id": "verapdf-profile-text",
+    "name": "veraPDF validation profile rule descriptions",
+    "version": "veraPDF-validation-profiles commit 070d39fdd8d31f1c94f0352f1b58a50f40d6c3c8",
+    "origin": "Rule descriptions used in the PDF/A, PDF/UA, tagged PDF, Well-Tagged PDF and WCAG tables",
+    "licence": "CC-BY-4.0",
+    "copyright": "Copyright 2015 veraPDF Consortium.",
+    "link": "https://github.com/veraPDF/veraPDF-validation-profiles/tree/070d39fdd8d31f1c94f0352f1b58a50f40d6c3c8/PDF_A",
+    "textFile": "upstream/verapdf-validation-profiles.txt"
+  }
+]

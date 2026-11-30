@@ -64,9 +64,6 @@
   <PropertyGroup>
     <NoticesComponents>unicode-ucd;open-font-pack;adobe-cmaps;verapdf-profile-text</NoticesComponents>
   </PropertyGroup>
-  <ItemGroup>
-    <None Include="..\licenses\notices\HyperPdfLibrary.md" Pack="true" PackagePath="THIRD-PARTY-NOTICES.md" Visible="false" />
-  </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="HyperPdfLibrary.Tests" />

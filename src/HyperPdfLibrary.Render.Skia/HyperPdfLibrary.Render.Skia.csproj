@@ -29,7 +29,6 @@
     <InternalsVisibleTo Include="HyperPdf.Benchmarks" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="..\licenses\notices\HyperPdfLibrary.Render.Skia.md" Pack="true" PackagePath="THIRD-PARTY-NOTICES.md" Visible="false" />
     <None Include="$(MSBuildThisFileDirectory)../../README.md" Pack="true" PackagePath="README.md" Visible="false" />
     <None Include="$(MSBuildThisFileDirectory)../../icons/HyperPDFViewerIcon.png" Pack="true" PackagePath="icon.png" Visible="false" />
   </ItemGroup>

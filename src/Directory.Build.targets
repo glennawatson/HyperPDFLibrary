@@ -31,4 +31,19 @@
             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>
   </Target>
+
+  <PropertyGroup Condition="'$(IsPackable)' == 'true'">
+    <ThirdPartyNoticesFile>$(MSBuildProjectExtensionsPath)third-party-notices/$(Configuration)/THIRD-PARTY-NOTICES.md</ThirdPartyNoticesFile>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <None Include="$(ThirdPartyNoticesFile)" Pack="true" PackagePath="THIRD-PARTY-NOTICES.md" Visible="false" />
+  </ItemGroup>
+
+  <Target Name="GenerateThirdPartyNotices" BeforeTargets="GenerateNuspec" Condition="'$(IsPackable)' == 'true'">
+    <ItemGroup>
+      <_ThirdPartyNoticeComponent Include="$(NoticesComponents)" />
+    </ItemGroup>
+    <Exec Command="dotnet run --file &quot;$(MSBuildThisFileDirectory)tools/GenerateThirdPartyNotices.cs&quot; -- --out &quot;$(ThirdPartyNoticesFile)&quot; --licences &quot;$(MSBuildThisFileDirectory)licenses&quot; --project-licence &quot;$(MSBuildThisFileDirectory)../LICENSE&quot; --project-name &quot;$(PackageId)&quot; --project-url &quot;$(PackageProjectUrl)&quot; --assets &quot;$(ProjectAssetsFile)&quot; @(_ThirdPartyNoticeComponent->'--component &quot;%(Identity)&quot;', ' ')" />
+  </Target>
 </Project>
