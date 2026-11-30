@@ -10,7 +10,7 @@ HyperPdfLibrary is the engine behind [Hyper PDF Viewer](https://github.com/glenn
 dotnet add package HyperPdfLibrary
 ```
 
-The core package needs no native drawing library. To render with Skia, install [HyperPdfLibrary.Render.Skia](https://www.nuget.org/packages/HyperPdfLibrary.Render.Skia) as well.
+For page rendering, add [HyperPdfLibrary.Render.Skia](https://www.nuget.org/packages/HyperPdfLibrary.Render.Skia) or `HyperPdfLibrary.Render.Managed`. The managed backend runs on the CPU and needs no native drawing library.
 
 ## Open a document and read its text
 
@@ -24,7 +24,7 @@ Console.WriteLine((await PdfDocumentText.GetTextPageAsync(document, 0, Cancellat
 
 ## Render a page
 
-Install `HyperPdfLibrary.Render.Skia` to use the Skia backend. Pass drawing services when opening a document. You can supply your own backend through the contracts in `HyperPdfLibrary.Drawing`. Documents keep the services selected at open, so separate engines can use different providers.
+Pass drawing services when opening a document. The example uses the Skia backend. To use the managed backend, import `HyperPdfLibrary.Render.Managed` and call `UseManaged()` in place of `UseSkia()`. You can supply your own backend through the contracts in `HyperPdfLibrary.Drawing`. Documents keep the services selected at open, so separate engines can use different providers.
 
 For image formats the library cannot decode, set `PdfRenderBackendRegistration.UnsupportedImageDecoder`. The callback receives the image stream and the render operation's cancellation token.
 

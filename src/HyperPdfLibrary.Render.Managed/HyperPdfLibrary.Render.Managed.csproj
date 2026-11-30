@@ -2,7 +2,17 @@
   <PropertyGroup>
     <RootNamespace>HyperPdfLibrary.Render.Managed</RootNamespace>
     <Description>Managed drawing services for HyperPdfLibrary: a CPU rasteriser with no native dependency.</Description>
-    <IsPackable>false</IsPackable>
+    <IsPackable>true</IsPackable>
+    <PackageId>HyperPdfLibrary.Render.Managed</PackageId>
+    <Title>HyperPdfLibrary.Render.Managed</Title>
+    <PackageTags>pdf;pdf-renderer;managed;aot</PackageTags>
+    <PackageProjectUrl>https://github.com/glennawatson/HyperPDFLibrary</PackageProjectUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>false</IncludeSymbols>
+    <EnablePackageValidation>true</EnablePackageValidation>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
@@ -12,5 +22,9 @@
     <InternalsVisibleTo Include="HyperPdfLibrary.Tests" />
     <InternalsVisibleTo Include="HyperPdf.Engine.Tests" />
     <InternalsVisibleTo Include="HyperPdf.Benchmarks" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../../README.md" Pack="true" PackagePath="README.md" Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)../../icons/HyperPDFViewerIcon.png" Pack="true" PackagePath="icon.png" Visible="false" />
   </ItemGroup>
 </Project>
