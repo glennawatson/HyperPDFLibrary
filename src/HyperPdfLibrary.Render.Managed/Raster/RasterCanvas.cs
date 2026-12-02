@@ -84,6 +84,12 @@ internal sealed class RasterCanvas : IDisposable
     /// <summary>Gets or sets how the picture being drawn places and smooths its text and fits its lines.</summary>
     internal RasterStyle Style { get; set; }
 
+    /// <summary>Gets the bounds of the active clip in device pixels.</summary>
+    internal PixelRect ClipBounds => _clip.Bounds;
+
+    /// <summary>Gets a value indicating whether drawing is inside a layer or mask.</summary>
+    internal bool IsInLayer => _frames.Count != 0;
+
     /// <summary>Gets the shader that paints tiling patterns, made the first time a pattern is used.</summary>
     internal Pictures.TileShader Tiles => _tiles ??= new();
 
@@ -288,6 +294,12 @@ internal sealed class RasterCanvas : IDisposable
         var layer = _target!;
         _target = frame.Parent;
         var bounds = frame.Bounds;
+        if (bounds.IsEmpty)
+        {
+            _spare.Add(layer);
+            return;
+        }
+
         var coverage = _coverageRow.AsSpan(0, bounds.Width);
         coverage.Fill(frame.Alpha);
         for (var y = bounds.Top; y < bounds.Bottom; y++)
@@ -347,6 +359,12 @@ internal sealed class RasterCanvas : IDisposable
         var mask = _target!;
         _target = frame.Parent;
         var bounds = frame.Bounds;
+        if (bounds.IsEmpty)
+        {
+            _spare.Add(mask);
+            return;
+        }
+
         for (var y = bounds.Top; y < bounds.Bottom; y++)
         {
             var values = mask.Row(y).Slice(bounds.Left, bounds.Width);
@@ -645,8 +663,9 @@ internal sealed class RasterCanvas : IDisposable
                 continue;
             }
 
-            // Only the stripes from the first one an edge touched are written, so the ones before it are cleared.
+            // The blender reads the whole row, but coverage writes only the stripes it touched.
             stripes[..range.Start].Clear();
+            stripes[range.End..].Clear();
             var y = bounds.Top + row;
             var mask = _clip.HasMask ? _clip.MaskRow(y, bounds.Left, bounds.Width) : default;
             LcdBlender.Blend(target.Row(y).Slice(bounds.Left, bounds.Width), stripes, mask, color, Style.TextTable);

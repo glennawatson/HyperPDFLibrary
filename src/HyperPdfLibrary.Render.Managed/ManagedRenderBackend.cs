@@ -33,11 +33,11 @@ public sealed class ManagedRenderBackend : IPdfRenderBackend
 
     /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IPictureDevice CreatePictureDevice(PdfRect bounds) => new ManagedContentDevice(null, PdfRenderQuality.Default);
+    public IPictureDevice CreatePictureDevice(PdfRect bounds) => new ManagedContentDevice(null, PdfRenderQuality.Default) { Bounds = bounds };
 
     /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IPictureDevice CreatePictureDevice(PdfRect bounds, in PdfPictureStyle style) => new ManagedContentDevice(null, style.Quality);
+    public IPictureDevice CreatePictureDevice(PdfRect bounds, in PdfPictureStyle style) => new ManagedContentDevice(null, style.Quality) { Bounds = bounds };
 
     /// <inheritdoc/>
     public IPdfRenderImage? CreateImage(PdfImageData data)

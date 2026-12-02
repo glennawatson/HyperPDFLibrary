@@ -66,8 +66,8 @@ internal sealed class ManagedDrawingSession : IPdfDrawingSession, IDisposable
             {
                 _tile.Fill(White);
                 _canvas.Begin(_tile);
-                page.Draw(_canvas, matrix);
-                (annotations as ManagedPicture)?.Draw(_canvas, matrix);
+                page.Draw(_canvas, matrix, cull: true);
+                (annotations as ManagedPicture)?.Draw(_canvas, matrix, cull: true);
                 if (grayscale)
                 {
                     ToGray(_tile);

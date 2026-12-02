@@ -70,6 +70,9 @@ internal sealed class ManagedContentDevice : IPictureDevice, IType3GlyphScope
     /// <inheritdoc/>
     public PictureWeight Weight { get; }
 
+    /// <summary>Gets the page or form bounds supplied by the recorder.</summary>
+    internal PdfRect Bounds { get; init; }
+
     /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Save() => _ops.Add(new(PictureOpKind.Save, Matrix3x2.Identity));
@@ -234,11 +237,11 @@ internal sealed class ManagedContentDevice : IPictureDevice, IType3GlyphScope
 
     /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IPictureDevice CreatePictureDevice(PdfRect cull) => new ManagedContentDevice(Weight, _quality);
+    public IPictureDevice CreatePictureDevice(PdfRect cull) => new ManagedContentDevice(Weight, _quality) { Bounds = cull };
 
     /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IPdfRenderPicture Finish() => new ManagedPicture(_ops.ToArray(), RasterStyle.From(_quality));
+    public IPdfRenderPicture Finish() => new ManagedPicture(_ops.ToArray(), RasterStyle.From(_quality)) { Bounds = Bounds };
 
     /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

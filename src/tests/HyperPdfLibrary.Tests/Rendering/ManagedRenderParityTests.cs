@@ -3,10 +3,13 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 using HyperPdf.TestAssets;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Fonts;
+using HyperPdfLibrary.Render.Managed.Pictures;
+using HyperPdfLibrary.Render.Managed.Raster;
 using HyperPdfLibrary.Rendering;
 using HyperPdfLibrary.Tests.Fonts;
 
@@ -29,6 +32,9 @@ public sealed class ManagedRenderParityTests
 
     /// <summary>The smallest share of pixels that must not be paper, so a blank page cannot pass.</summary>
     private const double MinimumInk = 0.01;
+
+    /// <summary>The share of letters that must miss a tile at the foot of the page.</summary>
+    private const double MostlyOutside = 0.75;
 
     /// <summary>Text, a filled rectangle, a stroked line with round ends, a dashed curve and a clipped fill are drawn alike.</summary>
     /// <returns>A task.</returns>
@@ -98,16 +104,19 @@ public sealed class ManagedRenderParityTests
             "Multiply", "Screen", "Overlay", "Darken", "Lighten", "ColorDodge", "ColorBurn", "HardLight", "SoftLight", "Difference", "Exclusion",
             "Hue", "Saturation", "Color", "Luminosity",
         ];
+        var group = pdf.AddStream(
+            "/Type /XObject /Subtype /Form /BBox [0 0 10 80] /Group << /S /Transparency /I true >>",
+            "0.9 0.3 0.6 rg 0 0 10 80 re f");
         var states = new StringBuilder();
         var content = new StringBuilder("0.8 0.5 0.2 rg 0 20 200 30 re f 0.2 0.5 0.8 rg 0 50 200 30 re f ");
         for (var i = 0; i < modes.Length; i++)
         {
             var state = pdf.AddObject(string.Create(CultureInfo.InvariantCulture, $"<< /Type /ExtGState /BM /{modes[i]} >>"));
             _ = states.Append(CultureInfo.InvariantCulture, $"/B{i} {state} 0 R ");
-            _ = content.Append(CultureInfo.InvariantCulture, $"q /B{i} gs 0.9 0.3 0.6 rg {(i * BlendColumn) + 1} 10 10 80 re f Q");
+            _ = content.Append(CultureInfo.InvariantCulture, $"q /B{i} gs 0.9 0.3 0.6 rg {(i * BlendColumn) + 1} 10 10 40 re f 1 0 0 1 {(i * BlendColumn) + 1} 50 cm /G1 Do Q");
         }
 
-        pdf.Resources = string.Create(CultureInfo.InvariantCulture, $"/ExtGState << {states} >>");
+        pdf.Resources = string.Create(CultureInfo.InvariantCulture, $"/ExtGState << {states} >> /XObject << /G1 {group} 0 R >>");
         pdf.Content = content.ToString();
         var outcome = Compare(pdf.ToBytes());
 
@@ -207,11 +216,78 @@ public sealed class ManagedRenderParityTests
         await Assert.That(outcome.MeanDifference).IsLessThan(MeanTolerance);
     }
 
+    /// <summary>The same tiles match with culling on and off for hinted LCD and cached text next to a clip and thick strokes.</summary>
+    /// <param name="edges">The text edge mode.</param>
+    /// <param name="masks">Whether to keep glyph coverage.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    [Arguments(PdfTextEdges.Lcd, false)]
+    [Arguments(PdfTextEdges.Smooth, true)]
+    public async Task TextAndStrokeEdgesMatchWithoutCulling(PdfTextEdges edges, bool masks)
+    {
+        const string content = """
+            q 160 80 20 10 re W n 0 0 200 100 re f Q
+            BT /F1 12 Tf 94.8 49.8 Td (Tile edge) Tj ET
+            16 w 0 J 0 j 92 40 m 102 49 l 88 55 l S
+            16 w 1 J 1 j 110 42 m 101 51 l 117 58 l S
+            16 w 2 J 2 j 94 52 m 88 63 l 109 61 l S
+            0.2 g 100.2 50.2 5 6 re f
+            """;
+        var bytes = FontTestDocument.Build(new() { Subtype = "TrueType", Program = TestFont.Create(), Flags = FontFlags, Entries = "/Encoding /WinAnsiEncoding", Content = content });
+        using var document = ManagedTestRegistration.Open(bytes, null);
+        using var picture = RecordPicture(document);
+        var quality = PdfRenderQuality.Default with { TextEdges = edges, GlyphMasks = masks, TextHinting = PdfTextHinting.Full };
+        using var styled = new ManagedPicture(picture.Operations.ToArray(), RasterStyle.From(quality)) { Bounds = picture.Bounds };
+
+        await Assert.That(TilesMatch(styled)).IsTrue();
+    }
+
+    /// <summary>A small tile far from a text block skips most letters.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task MostLettersMissATileAtTheFootOfThePage()
+    {
+        const int lines = 40;
+        const int tileSide = 64;
+        const int tileOffset = 1500;
+        using var document = ManagedTestRegistration.Open(TestPdf.CreateTextFilled(1, lines), null);
+        using var picture = RecordPicture(document);
+        using var canvas = new RasterCanvas();
+        using var target = new RasterLayer();
+        target.Resize(tileSide, tileSide);
+        canvas.Begin(target);
+        var transform = Matrix3x2.CreateScale(Scale) * Matrix3x2.CreateTranslation(0, -tileOffset);
+
+        var letters = 0;
+        var missed = 0;
+        foreach (ref readonly var op in picture.Operations)
+        {
+            if (!op.IsText)
+            {
+                continue;
+            }
+
+            letters++;
+            missed += TileCulling.MissesClip(canvas, op, op.Matrix * transform) ? 1 : 0;
+        }
+
+        await Assert.That(letters).IsGreaterThan(0);
+        await Assert.That((double)missed / letters).IsGreaterThan(MostlyOutside);
+    }
+
     /// <summary>Compares a full-page render with a render split into tiles.</summary>
     /// <param name="bytes">The document.</param>
     /// <returns>The mean difference of a colour byte, and the share of pixels the managed backend inked.</returns>
+    /// <exception cref="InvalidOperationException">Culling changed a pixel.</exception>
     private static ParityOutcome Compare(byte[] bytes)
     {
+        using var document = ManagedTestRegistration.Open(bytes, null);
+        using var picture = RecordPicture(document);
+        if (!TilesMatch(picture))
+        {
+            throw new InvalidOperationException("Culling changed the pixels of an otherwise identical tile.");
+        }
+
         var expected = Render(bytes, tiled: false);
         var actual = Render(bytes, tiled: true);
         long difference = 0;
@@ -223,6 +299,51 @@ public sealed class ManagedRenderParityTests
         }
 
         return new((double)difference / expected.Length, (double)inked / expected.Length);
+    }
+
+    /// <summary>Records the page once so both replay paths share the same drawing steps.</summary>
+    /// <param name="document">The source document.</param>
+    /// <returns>The recorded page.</returns>
+    private static ManagedPicture RecordPicture(PdfDocument document) => (ManagedPicture)PageRecorder.RecordContent(
+        PdfDocumentRendering.GetRenderCache(document),
+        PdfDocumentPages.GetPage(document, 0),
+        false,
+        out _,
+        out _);
+
+    /// <summary>Compares a grid of tiles with culling on and off.</summary>
+    /// <param name="picture">The page recording.</param>
+    /// <returns>Whether every tile matches exactly.</returns>
+    private static bool TilesMatch(ManagedPicture picture)
+    {
+        const int tilesPerSide = 2;
+        const int width = FontTestDocument.PageWidth * Scale / tilesPerSide;
+        const int height = FontTestDocument.PageHeight * Scale / tilesPerSide;
+        using var referenceCanvas = new RasterCanvas();
+        using var culledCanvas = new RasterCanvas();
+        using var reference = new RasterLayer();
+        using var culled = new RasterLayer();
+        reference.Resize(width, height);
+        culled.Resize(width, height);
+        for (var y = 0; y < height * tilesPerSide; y += height)
+        {
+            for (var x = 0; x < width * tilesPerSide; x += width)
+            {
+                var transform = Matrix3x2.CreateScale(Scale) * Matrix3x2.CreateTranslation(-x, -y);
+                reference.Fill(uint.MaxValue);
+                culled.Fill(uint.MaxValue);
+                referenceCanvas.Begin(reference);
+                culledCanvas.Begin(culled);
+                picture.Draw(referenceCanvas, transform);
+                picture.Draw(culledCanvas, transform, cull: true);
+                if (!reference.OwnedPixels.SequenceEqual(culled.OwnedPixels))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Renders the first page of a document.</summary>
