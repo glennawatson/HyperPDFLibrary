@@ -2,15 +2,15 @@
 
 This folder contains a complete, self-contained example demonstrating how to:
 
-1. Create a tagged PDF document with [`PdfDocumentCreator`](../HyperPdfLibrary/Creation/PdfDocumentCreator.cs) and embed bundled fonts via [`PdfBundledFonts.Open`](../HyperPdfLibrary/Creation/PdfBundledFonts.cs).
+1. Create a tagged PDF document with [`PdfDocumentCreator`](../HyperPdfLibrary/Creation/PdfDocumentCreator.cs) and use its bundled fonts.
 2. Generate or decode an image with **SkiaSharp** (`SKBitmap` in `SKColorType.Bgra8888`) and pass its raw pixel bytes into [`PdfRasterImage`](../HyperPdfLibrary/Creation/PdfRasterImage.cs) (`PdfRasterFormat.Bgra32`) via `creator.AddRaster(...)`.
-3. Lay out multi-block content with [`PdfTextFlow`](../HyperPdfLibrary/Creation/PdfTextFlow.cs), including:
+3. Lay out multi-block content with `PdfTextFlow.Add(...)`, choosing regular sans-serif body text and bold serif headings, including:
    - Headings ([`PdfFlowHeading`](../HyperPdfLibrary/Creation/PdfFlowHeading.cs)) with automatic `KeepWithNext` pagination,
    - Horizontal rules ([`PdfFlowRule`](../HyperPdfLibrary/Creation/PdfFlowRule.cs)),
    - Paragraphs ([`PdfFlowParagraph`](../HyperPdfLibrary/Creation/PdfFlowParagraph.cs)),
    - Images ([`PdfFlowImage`](../HyperPdfLibrary/Creation/PdfFlowImage.cs)) with configurable [`PdfFlowImageFit`](../HyperPdfLibrary/Creation/PdfFlowImageFit.cs) and alignment, and
-   - Tables ([`PdfFlowTable`](../HyperPdfLibrary/Creation/PdfFlowTable.cs)) with `FillAvailableWidth` and relative/fixed [`PdfTableColumnWidth`](../HyperPdfLibrary/Creation/PdfTableColumnWidth.cs) sizing.
-4. Finish and save the PDF (`creator.Finish()` + `creator.ToArray()`), reopen it with [`PdfDocumentReader`](../HyperPdfLibrary/Document/PdfDocumentReader.cs), extract text with [`PdfDocumentText`](../HyperPdfLibrary/Document/PdfDocumentText.cs), and render pages to a PNG image using [`PdfPageRenderer`](../HyperPdfLibrary/Rendering/PdfPageRenderer.cs) and `HyperPdfLibrary.Render.Skia`.
+   - Tables built from records ([`PdfFlowTable.FromRecords`](../HyperPdfLibrary/Creation/PdfFlowTable.cs)) with column sizing and a reusable report style.
+4. Get the finished PDF (`creator.ToArray()`), reopen it with [`PdfDocumentReader`](../HyperPdfLibrary/Document/PdfDocumentReader.cs), extract text with [`PdfDocumentText`](../HyperPdfLibrary/Document/PdfDocumentText.cs), and render pages to a PNG image using [`PdfPageRenderer`](../HyperPdfLibrary/Rendering/PdfPageRenderer.cs) and `HyperPdfLibrary.Render.Skia`.
 
 ## Running the Example
 
@@ -65,9 +65,9 @@ var image = creator.AddRaster(
     CancellationToken.None);
 ```
 
-### 2. Creating a Flow Document (`PdfDocumentCreator` + `PdfTextFlow`)
+### 2. Creating a Styled Flow Document
 
-Embed the bundled fonts and pass flow blocks (`PdfFlowHeading`, `PdfFlowRule`, `PdfFlowParagraph`, `PdfFlowImage`, `PdfFlowTable`) to `PdfTextFlow.Add`:
+Use `PdfFlowTable.FromRecords` to turn application data into rows with a repeating header. Use `WithStyle` to add shading and horizontal rules, and choose the bundled fonts for the pages:
 
 ```csharp
 var creator = new PdfDocumentCreator(new PdfDocumentCreatorOptions
@@ -79,13 +79,23 @@ var creator = new PdfDocumentCreator(new PdfDocumentCreatorOptions
     UaClaim = PdfUaConformance.Part2,
 });
 
-var bodyFont = creator.EmbedFont(PdfBundledFonts.Open(PdfBundledFontFamily.Sans, bold: false, italic: false).Source!);
-var headingFont = creator.EmbedFont(PdfBundledFonts.Open(PdfBundledFontFamily.Sans, bold: true, italic: false).Source!);
-
-var flowOptions = new PdfFlowOptions(bodyFont)
+var style = PdfFlowTableStyle.Report;
+var options = creator.CreateFlowOptions(PdfBundledFontFamily.Sans, PdfBundledFontFamily.Serif) with
 {
-    HeadingFont = headingFont,
+    BodyColor = style.BodyTextColor,
+    HeadingColor = style.HeaderBackground,
 };
+var table = PdfFlowTable.FromRecords<ComponentSummary>(
+    [
+        new("PdfDocumentCreator", "Creates PDF 1.7 / 2.0 documents with bundled fonts."),
+        new("PdfTextFlow", "Flows headings, paragraphs, rules, images, and tables."),
+    ],
+    [
+        new("Component", static row => row.Component),
+        new("Description", static row => row.Description) { Width = PdfTableColumnWidth.Proportional(3f) },
+    ],
+    CancellationToken.None)
+    .WithStyle(style, CancellationToken.None);
 
 PdfFlowBlock[] blocks =
 [
@@ -102,26 +112,13 @@ PdfFlowBlock[] blocks =
         Fit = PdfFlowImageFit.ScaleToPage,
     },
     new PdfFlowHeading(1, "Component Status"),
-    new PdfFlowTable(
-        [
-            PdfTableRow.FromText("Component", "Description", "Status"),
-            PdfTableRow.FromText("PdfDocumentCreator", "Creates PDF 1.7 / 2.0 documents with bundled fonts.", "Ready"),
-            PdfTableRow.FromText("PdfTextFlow", "Flows headings, paragraphs, rules, images, and tables.", "Ready"),
-        ])
-    {
-        FillAvailableWidth = true,
-        ColumnSizing =
-        [
-            PdfTableColumnWidth.Proportional(1F),
-            PdfTableColumnWidth.Proportional(3F),
-            PdfTableColumnWidth.Fixed(90F),
-        ],
-    },
+    table,
 ];
 
-PdfTextFlow.Add(creator, blocks, flowOptions, CancellationToken.None);
-creator.Finish();
+PdfTextFlow.Add(creator, blocks, options, CancellationToken.None);
 byte[] pdfBytes = creator.ToArray();
+
+record ComponentSummary(string Component, string Description);
 ```
 
 ### 3. Reading Text and Rendering to PNG with SkiaSharp (`PdfPageRenderer`)

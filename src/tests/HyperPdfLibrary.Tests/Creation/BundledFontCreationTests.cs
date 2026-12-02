@@ -60,6 +60,21 @@ public sealed class BundledFontCreationTests
     /// <summary>The text the sans, serif and fixed lines show; it uses accents and Windows ANSI punctuation.</summary>
     private static readonly string[] Lines = ["Hello World: café “quoted” €5 – ñ", "Times serif line, naïve résumé ©", "Courier fixed 0123456789 [A-Z]"];
 
+    /// <summary>Uses the selected families without embedding the same face twice in one document.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task CreateFlowOptions_ReusesTheSelectedBundledFaces()
+    {
+        var creator = new PdfDocumentCreator(PdfDocumentCreatorOptions.Default);
+        var options = creator.CreateFlowOptions(PdfBundledFontFamily.Sans, PdfBundledFontFamily.Serif);
+        var heading = creator.EmbedBundledFont(PdfBundledFontFamily.Serif, bold: true, italic: false);
+
+        await Assert.That(options.BodyFont.Name).Contains("Arimo");
+        await Assert.That(heading.Name).Contains("Tinos");
+        await Assert.That(options.HeadingFont).IsSameReferenceAs(heading);
+        await Assert.That(creator.CreateFlowOptions().BodyFont).IsSameReferenceAs(options.BodyFont);
+    }
+
     /// <summary>A document with sans, serif and fixed text is made, saved, reopened and read without a single network request.</summary>
     /// <param name="cancellationToken">Cancels the test.</param>
     /// <returns>A task.</returns>

@@ -429,6 +429,27 @@ public ref struct PdfPageCanvas
         _content.RestoreState();
     }
 
+    /// <summary>Strokes a row's top and bottom edges together.</summary>
+    /// <param name="stroke">The row border.</param>
+    /// <param name="left">The X position of the left end of each edge.</param>
+    /// <param name="right">The X position of the right end of each edge.</param>
+    /// <param name="top">The top edge's Y position.</param>
+    /// <param name="bottom">The bottom edge's Y position.</param>
+    internal void StrokeHorizontalEdges(PdfStroke stroke, float left, float right, float top, float bottom)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(stroke.Width);
+        RequireMarked();
+        _content.SaveState();
+        _content.SetLineWidth(stroke.Width);
+        _content.SetStrokeRgb(stroke.Red, stroke.Green, stroke.Blue);
+        _content.MoveTo(left, top);
+        _content.LineTo(right, top);
+        _content.MoveTo(left, bottom);
+        _content.LineTo(right, bottom);
+        _content.Stroke();
+        _content.RestoreState();
+    }
+
     /// <summary>Checks that a tagged document's content is inside marked content.</summary>
     /// <exception cref="InvalidOperationException">The document is tagged and no content or artifact is open.</exception>
     internal readonly void RequireMarked()
