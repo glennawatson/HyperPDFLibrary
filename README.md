@@ -10,7 +10,12 @@ HyperPdfLibrary is the engine behind [Hyper PDF Viewer](https://github.com/glenn
 dotnet add package HyperPdfLibrary
 ```
 
-For page rendering, add [HyperPdfLibrary.Render.Skia](https://www.nuget.org/packages/HyperPdfLibrary.Render.Skia) or `HyperPdfLibrary.Render.Managed`. The managed backend runs on the CPU and needs no native drawing library.
+For page rendering, choose a backend:
+
+- `HyperPdfLibrary.Render.Managed` runs on the CPU without a native drawing library.
+- `HyperPdfLibrary.Render.Skia` uses Skia and supports Skia drawing surfaces.
+
+PDF creation only needs the core package. The managed backend does not reference the Skia package.
 
 ## Open a document and read its text
 
@@ -24,7 +29,9 @@ Console.WriteLine((await PdfDocumentText.GetTextPageAsync(document, 0, Cancellat
 
 ## Render a page
 
-Pass drawing services when opening a document. The example uses the Skia backend. To use the managed backend, import `HyperPdfLibrary.Render.Managed` and call `UseManaged()` in place of `UseSkia()`. You can supply your own backend through the contracts in `HyperPdfLibrary.Drawing`. Documents keep the services selected at open, so separate engines can use different providers.
+Call `UseManaged()` when you configure drawing services, then pass them when you open the document. You can also supply your own backend through the contracts in `HyperPdfLibrary.Drawing`. Each document keeps the services selected when it opened.
+
+If you choose the Skia package, import `HyperPdfLibrary.Render.Skia` and call `UseSkia()` instead.
 
 For image formats the library cannot decode, set `PdfRenderBackendRegistration.UnsupportedImageDecoder`. The callback receives the image stream and the render operation's cancellation token.
 
@@ -33,23 +40,31 @@ The renderer writes premultiplied BGRA pixels into a buffer you own. `Scale` is 
 ```csharp
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Drawing;
-using HyperPdfLibrary.Render.Skia;
+using HyperPdfLibrary.Export;
+using HyperPdfLibrary.Render.Managed;
 using HyperPdfLibrary.Rendering;
 
-var drawing = new PdfDrawingServices(new PdfRenderBackendRegistration().UseSkia());
-using var document = await PdfDocumentReader.OpenWithAsync("input.pdf", new PdfOpenOptions { DrawingServices = drawing }, CancellationToken.None);
+var cancellationToken = CancellationToken.None;
+var drawing = new PdfDrawingServices(new PdfRenderBackendRegistration().UseManaged());
+using var document = await PdfDocumentReader.OpenWithAsync("input.pdf", new PdfOpenOptions { DrawingServices = drawing }, cancellationToken);
 
 const float scale = 2f;
 var page = PdfDocumentPages.GetPage(document, 0);
-var width = (int)MathF.Ceiling(page.Width * scale);
-var height = (int)MathF.Ceiling(page.Height * scale);
-var pixels = new byte[width * height * 4];
+PdfPageRenderer.GetPixelSize(page, 0, scale, out var width, out var height);
+var stride = checked(width * 4);
+var pixels = new byte[checked(height * stride)];
 
 using var renderer = new PdfPageRenderer(document);
-await renderer.RenderAsync(new PdfTileRequest(0, scale, 0, 0, 0, PdfRenderFlags.Annotations), pixels, width, height, width * 4, CancellationToken.None);
+if (await renderer.RenderAsync(new PdfTileRequest(0, scale, 0, 0, 0, PdfRenderFlags.Annotations), pixels, width, height, stride, cancellationToken))
+{
+    var png = PdfRasterFiles.EncodePremultipliedBgra(pixels, width, height, stride, cancellationToken);
+    await File.WriteAllBytesAsync("page.png", png, cancellationToken);
+}
 ```
 
-A document can be used from many render threads at once.
+A document can be used from many render threads at once. For drawing sessions that take an `IPdfRenderTarget`, use `ManagedRenderTarget` with memory you own.
+
+On the managed backend, `WriteSvg` keeps text outlines and paths as vectors for pages made of solid fills and strokes. For drawings with images or effects that need the PDF compositor, it embeds a CPU-rendered preview instead.
 
 ## Create a PDF report from records
 
@@ -110,17 +125,15 @@ Use `creator.AddFlow(blocks, cancellationToken)` if the default A4 page and font
 
 The fonts that stand in for the 14 standard PDF fonts are embedded in the library assembly: Arimo (Helvetica, Arial), Tinos (Times), Cousine (Courier), Noto Sans Math (Symbol) and Noto Sans Symbols 2 (ZapfDingbats). Each is cut down to Latin, Greek, Cyrillic, Hebrew, Vietnamese, punctuation, currency, arrows, mathematical operators, box drawing and geometric shapes (the two symbol faces to the characters of Symbol and ZapfDingbats), and adds about 2 MB to the package. They are never downloaded. Creating documents, saving, PDF/A conversion and substituting a non-embedded standard font make no network request.
 
-Create a document with bundled fonts, a SkiaSharp raster image, and flowed content:
+Create a document with bundled fonts, an image file, and flowed content:
 
 ```csharp
 using HyperPdfLibrary.Creation;
-using SkiaSharp;
 
+var cancellationToken = CancellationToken.None;
 var creator = new PdfDocumentCreator(PdfDocumentCreatorOptions.Default);
-
-using var bitmap = new SKBitmap(new SKImageInfo(240, 80, SKColorType.Bgra8888, SKAlphaType.Premul));
-var raster = new PdfRasterImage(PdfRasterFormat.Bgra32, bitmap.Width, bitmap.Height, bitmap.Bytes);
-var image = creator.AddRaster(raster, PdfImageOptions.Default, CancellationToken.None);
+var logo = await File.ReadAllBytesAsync("logo.png", cancellationToken);
+var image = creator.AddImageFile(logo, cancellationToken);
 
 creator.AddFlow(
     [
@@ -129,12 +142,12 @@ creator.AddFlow(
         new PdfFlowParagraph("Body text flowed across pages."),
         new PdfFlowImage(image, "Banner", 240f),
     ],
-    CancellationToken.None);
+    cancellationToken);
 
-await File.WriteAllBytesAsync("output.pdf", creator.ToArray(), CancellationToken.None);
+await File.WriteAllBytesAsync("output.pdf", creator.ToArray(), cancellationToken);
 ```
 
-See [`src/examples`](https://github.com/glennawatson/HyperPDFLibrary/tree/main/src/examples) for a complete document creation and SkiaSharp rendering example.
+Use `AddRaster` with a `PdfRasterImage` if you already have packed pixel data. See [the full example](src/examples/README.md) for creating a PDF and rendering its first page on the CPU.
 
 For scripts outside the bundled font ranges, embed a font that covers those characters.
 

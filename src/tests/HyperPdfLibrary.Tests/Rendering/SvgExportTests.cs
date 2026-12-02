@@ -29,7 +29,7 @@ public sealed class SvgExportTests
     [Test]
     public async Task PageBecomesAnSvgDocumentWithVectorText()
     {
-        using var document = SkiaTestRegistration.Open(CreateDocument(), null);
+        using var document = ManagedTestRegistration.Open(CreateDocument(), null);
         using var renderer = new PdfPageRenderer(document);
         await using var output = new MemoryStream();
 
@@ -48,7 +48,7 @@ public sealed class SvgExportTests
     [Test]
     public async Task AsyncWritesTheSameShapes()
     {
-        using var document = SkiaTestRegistration.Open(CreateDocument(), null);
+        using var document = ManagedTestRegistration.Open(CreateDocument(), null);
         using var renderer = new PdfPageRenderer(document);
         await using var sync = new MemoryStream();
         await using var asynchronous = new MemoryStream();
@@ -66,7 +66,7 @@ public sealed class SvgExportTests
     [Test]
     public async Task MissingPageWritesNothing()
     {
-        using var document = SkiaTestRegistration.Open(CreateDocument(), null);
+        using var document = ManagedTestRegistration.Open(CreateDocument(), null);
         using var renderer = new PdfPageRenderer(document);
         await using var output = new MemoryStream();
 

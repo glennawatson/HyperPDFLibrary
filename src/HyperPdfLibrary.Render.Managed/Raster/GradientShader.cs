@@ -31,6 +31,9 @@ internal sealed class GradientShader
     /// <summary>The colours along the gradient, premultiplied.</summary>
     private uint[] _ramp = [];
 
+    /// <summary>The alternate rounding of the ramp when the shading dithers.</summary>
+    private uint[] _highRamp = [];
+
     /// <summary>The colour painted before the start of the gradient.</summary>
     private uint _before;
 
@@ -50,10 +53,12 @@ internal sealed class GradientShader
     /// <param name="gradient">The gradient.</param>
     /// <param name="toGradient">The matrix from device pixels to the gradient's space.</param>
     /// <param name="alpha">How opaque the paint is, where 255 is fully.</param>
-    internal void Set(ManagedRenderShader gradient, Matrix3x2 toGradient, uint alpha)
+    /// <param name="dither">Whether to alternate how colour channels are rounded.</param>
+    internal void Set(ManagedRenderShader gradient, Matrix3x2 toGradient, uint alpha, bool dither)
     {
         _gradient = gradient;
-        _ramp = gradient.Ramp;
+        _ramp = dither ? gradient.LowRamp : gradient.Ramp;
+        _highRamp = dither ? gradient.HighRamp : _ramp;
         _before = gradient.Before;
         _after = gradient.After;
         _toGradient = toGradient;
@@ -81,7 +86,7 @@ internal sealed class GradientShader
         for (var i = 0; i < output.Length; i++)
         {
             var along = _radial ? Radial(gradient, position - start, axis) : Linear(position - start, axis, lengthSquared);
-            output[i] = Look(along, gradient.Mode);
+            output[i] = Look(along, gradient.Mode, OrderedDither.IsHigh(x + i, y) ? _highRamp : _ramp);
             position += step;
         }
     }
@@ -128,8 +133,9 @@ internal sealed class GradientShader
     /// <summary>Looks up the colour at a distance along the gradient.</summary>
     /// <param name="along">The distance, where 0 is the start and 1 the end.</param>
     /// <param name="mode">What is painted before the start and after the end.</param>
+    /// <param name="ramp">The colours at the pixel's rounding phase.</param>
     /// <returns>The premultiplied colour.</returns>
-    private uint Look(float along, PdfShaderTileMode mode)
+    private uint Look(float along, PdfShaderTileMode mode, uint[] ramp)
     {
         if (float.IsNaN(along) || (mode == PdfShaderTileMode.Decal && (along < 0 || along > 1)))
         {
@@ -147,7 +153,7 @@ internal sealed class GradientShader
         }
 
         // Past either end the end stop is painted. The library puts a clear stop there for a gradient that is not extended.
-        var color = _ramp[(int)(Math.Clamp(along, 0F, 1F) * (_ramp.Length - 1))];
+        var color = ramp[(int)(Math.Clamp(along, 0F, 1F) * (ramp.Length - 1))];
         color = along < 0 ? _before : color;
         color = along > 1 ? _after : color;
         return _alpha == Full ? color : SpanBlender.Scale(color, _alpha);

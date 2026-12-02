@@ -193,7 +193,7 @@ internal sealed class ManagedContentDevice : IPictureDevice, IType3GlyphScope
         // The shading operator paints the whole clip, inside the shading's own box when it has one.
         Save();
         ClipToBox(shading, state.Ctm);
-        Paint(new(PictureOpKind.Paint, Matrix3x2.Identity) { Shader = gradient, ShaderMatrix = state.Ctm, Alpha = state.FillAlpha, Blend = state.BlendMode });
+        Paint(new(PictureOpKind.Paint, Matrix3x2.Identity) { Shader = gradient, ShaderMatrix = state.Ctm, Alpha = state.FillAlpha, Blend = state.BlendMode, Dither = shading.AntiAlias });
         Restore();
     }
 
@@ -257,17 +257,19 @@ internal sealed class ManagedContentDevice : IPictureDevice, IType3GlyphScope
     private static StrokeStyle StyleOf(ref GraphicsState state) =>
         new(state.LineWidth, state.LineCap, state.LineJoin, state.MiterLimit, state.Dash.IsEmpty ? default : state.Dash.ToArray(), state.DashPhase);
 
-    /// <summary>Records a step that paints. Under a soft mask the step goes into a layer of its own, which the mask then fades.</summary>
+    /// <summary>Records a paint step, isolating it when a soft mask or knockout group needs the result separately.</summary>
     /// <param name="op">The step.</param>
     private void Paint(in PictureOp op)
     {
-        if (_mask is not { Picture: ManagedPicture } mask)
+        var mask = _mask is { Picture: ManagedPicture } ? _mask : null;
+        var replaces = _knockout.Count > 0 && _knockout[^1] && op.Blend == PdfBlendMode.Normal;
+        if (mask is null && !replaces)
         {
             _ops.Add(op);
             return;
         }
 
-        _ops.Add(new(PictureOpKind.BeginLayer, Matrix3x2.Identity) { Alpha = 1F });
+        _ops.Add(new(PictureOpKind.BeginLayer, Matrix3x2.Identity) { Alpha = 1F, Replaces = replaces });
         _ops.Add(op);
         AddMask(mask);
         _ops.Add(new(PictureOpKind.EndLayer, Matrix3x2.Identity));
@@ -312,7 +314,7 @@ internal sealed class ManagedContentDevice : IPictureDevice, IType3GlyphScope
 
         if (shading.IsMesh)
         {
-            AddMeshFill(shape, shading, pattern.Matrix, alpha);
+            AddMeshShape(shape, shading, pattern.Matrix, alpha);
             return;
         }
 
@@ -323,24 +325,32 @@ internal sealed class ManagedContentDevice : IPictureDevice, IType3GlyphScope
 
         Save();
         ClipToBox(shading, pattern.Matrix);
-        Paint(shape with { Shader = gradient, ShaderMatrix = pattern.Matrix, Alpha = alpha });
+        Paint(shape with { Shader = gradient, ShaderMatrix = pattern.Matrix, Alpha = alpha, Dither = shading.AntiAlias });
         Restore();
     }
 
-    /// <summary>Records a shape filled with a mesh shading: the mesh is drawn clipped to the shape and to the shading's box.</summary>
-    /// <param name="shape">The fill step. A stroke is not painted with a mesh.</param>
+    /// <summary>Records a mesh clipped to both the painted shape and the shading box.</summary>
+    /// <param name="shape">The fill or stroke step.</param>
     /// <param name="shading">The mesh shading.</param>
     /// <param name="matrix">The matrix from the shading's space to the picture's space.</param>
     /// <param name="alpha">How opaque the paint is.</param>
-    private void AddMeshFill(in PictureOp shape, PdfShading shading, Matrix3x2 matrix, float alpha)
+    private void AddMeshShape(in PictureOp shape, PdfShading shading, Matrix3x2 matrix, float alpha)
     {
-        if (shape.Kind != PictureOpKind.Fill || shape.Path is not { } path)
+        if (shape.Path is not { } path)
         {
             return;
         }
 
         Save();
-        Clip(path, shape.Flag, shape.Matrix);
+        if (shape.Kind == PictureOpKind.Stroke)
+        {
+            _ops.Add(shape with { Kind = PictureOpKind.ClipStroke });
+        }
+        else
+        {
+            Clip(path, shape.Flag, shape.Matrix);
+        }
+
         ClipToBox(shading, matrix);
         AddMesh(shading, matrix, alpha, shape.Blend);
         Restore();
@@ -369,7 +379,7 @@ internal sealed class ManagedContentDevice : IPictureDevice, IType3GlyphScope
             }
         }
 
-        Paint(new(PictureOpKind.Mesh, matrix) { Vertices = [.. chunks], Shader = mesh.Ramp as ManagedRenderShader, Alpha = alpha, Blend = blend });
+        Paint(new(PictureOpKind.Mesh, matrix) { Vertices = [.. chunks], Shader = mesh.Ramp as ManagedRenderShader, Alpha = alpha, Blend = blend, Dither = shading.AntiAlias });
     }
 
     /// <summary>Clips to the box of a shading, when it has one.</summary>

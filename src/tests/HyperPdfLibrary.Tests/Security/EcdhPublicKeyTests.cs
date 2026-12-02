@@ -104,8 +104,8 @@ public sealed class EcdhPublicKeyTests
     {
         using var encrypted = PdfDocumentReader.OpenWith(
             PublicKeyPdf.FromEnvelopes(PublicKeyCipher.Aes256, true, EcdhRecipients.P256Default),
-            new PdfOpenOptions { Certificate = P256, DrawingServices = SkiaTestRegistration.CreateServices() });
-        using var plain = SkiaTestRegistration.Open(PublicKeyPdf.Plain(), null);
+            new PdfOpenOptions { Certificate = P256, DrawingServices = ManagedTestRegistration.CreateServices() });
+        using var plain = ManagedTestRegistration.Open(PublicKeyPdf.Plain(), null);
 
         await Assert.That(Render(encrypted)).IsEquivalentTo(Render(plain));
     }

@@ -221,8 +221,8 @@ public sealed class SkiaRecordingReuseRenderTests
         }
 
         pdf.Resources = resources;
-        using var page = new RenderTestPage(pdf.ToBytes());
-        using var renderer = new PdfPageRenderer(page.Document, PdfRenderOptions.Default with { Quality = quality });
+        using var document = SkiaTestRegistration.Open(pdf.ToBytes(), null);
+        using var renderer = new PdfPageRenderer(document, PdfRenderOptions.Default with { Quality = quality });
         var pixels = new byte[Size * Size * RenderedImage.BytesPerPixel];
         _ = renderer.Render(new(0, 1, 0, 0, 0, PdfRenderFlags.None), new(pixels, Size, Size, Size * RenderedImage.BytesPerPixel));
         return new(pixels, Size, Size);

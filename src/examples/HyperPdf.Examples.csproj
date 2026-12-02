@@ -2,15 +2,13 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>HyperPdf.Examples</RootNamespace>
-    <Description>End-to-end document creation and SkiaSharp rendering example for HyperPdfLibrary.</Description>
+    <Description>End-to-end document creation and managed CPU rendering example for HyperPdfLibrary.</Description>
     <IsPackable>false</IsPackable>
     <IsPublishable>false</IsPublishable>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../HyperPdfLibrary/HyperPdfLibrary.csproj" />
-    <ProjectReference Include="../HyperPdfLibrary.Render.Skia/HyperPdfLibrary.Render.Skia.csproj" />
+    <ProjectReference Include="../HyperPdfLibrary.Render.Managed/HyperPdfLibrary.Render.Managed.csproj" />
     <PackageReference Include="Microsoft.Extensions.Logging.Console" />
-    <PackageReference Include="SkiaSharp" />
-    <PackageReference Include="SkiaSharp.NativeAssets.Linux" />
   </ItemGroup>
 </Project>

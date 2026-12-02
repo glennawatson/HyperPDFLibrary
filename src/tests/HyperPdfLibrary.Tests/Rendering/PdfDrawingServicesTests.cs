@@ -7,7 +7,7 @@ using HyperPdfLibrary.Drawing;
 using HyperPdfLibrary.Fonts;
 using HyperPdfLibrary.Fonts.Data;
 using HyperPdfLibrary.Objects;
-using HyperPdfLibrary.Render.Skia;
+using HyperPdfLibrary.Render.Managed;
 using HyperPdfLibrary.Rendering;
 
 namespace HyperPdfLibrary.Tests.Rendering;
@@ -59,8 +59,8 @@ public sealed class PdfDrawingServicesTests
         pdf.Resources = $"/XObject << /Im {imageNumber} 0 R >>";
         var bytes = pdf.ToBytes();
 
-        var leftRegistration = new PdfRenderBackendRegistration().UseSkia();
-        var rightRegistration = new PdfRenderBackendRegistration().UseSkia();
+        var leftRegistration = new PdfRenderBackendRegistration().UseManaged();
+        var rightRegistration = new PdfRenderBackendRegistration().UseManaged();
         var leftDecoder = new DecoderCounter(leftRegistration.Backend!, 0xFF);
         var rightDecoder = new DecoderCounter(rightRegistration.Backend!, 0);
         var leftServices = new PdfDrawingServices(leftRegistration with { UnsupportedImageDecoder = leftDecoder.Decode });

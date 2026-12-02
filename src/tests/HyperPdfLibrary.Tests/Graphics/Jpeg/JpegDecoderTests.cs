@@ -4,26 +4,16 @@
 
 using HyperPdfLibrary.Graphics.Images;
 using HyperPdfLibrary.Graphics.Images.Jpeg;
-using SkiaSharp;
 
 namespace HyperPdfLibrary.Tests.Graphics.Jpeg;
 
 /// <summary>Tests for the managed JPEG decoder and the header rules.</summary>
 public sealed class JpegDecoderTests
 {
-    /// <summary>The width of the generated images.</summary>
-    private const int Width = 48;
-
-    /// <summary>The height of the generated images.</summary>
-    private const int Height = 40;
-
-    /// <summary>The JPEG quality.</summary>
-    private const int Quality = 90;
-
-    /// <summary>The largest difference from Skia when chroma is not subsampled.</summary>
+    /// <summary>The largest difference from the reference when chroma is not subsampled.</summary>
     private const int FullChromaTolerance = 3;
 
-    /// <summary>The largest difference from Skia when chroma is subsampled; Skia smooths chroma and the managed decoder repeats it.</summary>
+    /// <summary>The largest difference when the reference smooths chroma and the managed decoder repeats it.</summary>
     private const int SubsampledTolerance = 14;
 
     /// <summary>The components of the RGB images.</summary>
@@ -74,62 +64,34 @@ public sealed class JpegDecoderTests
     /// <summary>The sample precision written in headers.</summary>
     private const int Precision = 8;
 
-    /// <summary>The offset of the blue sample in an RGB pixel.</summary>
-    private const int BlueOffset = 2;
-
     /// <summary>The CMYK pixel the gray YCCK test expects.</summary>
     private static readonly byte[] ExpectedGray = [InvertedGray, InvertedGray, InvertedGray, Black];
 
-    /// <summary>The managed decoder matches Skia on a gray JPEG.</summary>
-    /// <returns>A task.</returns>
+    /// <summary>Decodes grey, RGB and progressive JPEG samples against independently decoded pixels.</summary>
+    /// <param name="name">The fixture name.</param>
+    /// <param name="convert">Whether the JPEG uses luma and chroma samples.</param>
+    /// <param name="tolerance">The allowed channel difference.</param>
+    /// <param name="cancellationToken">Cancels reading and decoding.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
     [Test]
-    public async Task GrayMatchesSkia()
+    [Arguments("gray", false, FullChromaTolerance)]
+    [Arguments("rgb444", true, FullChromaTolerance)]
+    [Arguments("rgb420", true, SubsampledTolerance)]
+    [Arguments("progressive", true, SubsampledTolerance)]
+    public async Task DecodedPixelsMatchReference(string name, bool convert, int tolerance, CancellationToken cancellationToken)
     {
-        var jpeg = EncodeGray();
-        var output = new byte[Width * Height];
-        using var reference = SKBitmap.Decode(jpeg);
+        var jpeg = await ReferenceJpegFiles.ReadAsync($"{name}.jpg", cancellationToken);
+        var reference = await ReferenceJpegFiles.ReadAsync($"{name}.pixels", cancellationToken);
+        var output = new byte[reference.Length];
 
-        await Assert.That(JpegDecoder.TryDecode(jpeg, false, output)).IsTrue();
-        await Assert.That(MaxDifference(output, reference, 1)).IsLessThanOrEqualTo(FullChromaTolerance);
-    }
+        await Assert.That(JpegDecoder.TryDecode(jpeg, convert, output, cancellationToken)).IsTrue();
+        var largest = 0;
+        for (var i = 0; i < output.Length; i++)
+        {
+            largest = Math.Max(largest, Math.Abs(output[i] - reference[i]));
+        }
 
-    /// <summary>The managed decoder matches Skia on an RGB JPEG without chroma subsampling.</summary>
-    /// <returns>A task.</returns>
-    [Test]
-    public async Task RgbWithFullChromaMatchesSkia()
-    {
-        var jpeg = EncodeRgb(SKJpegEncoderDownsample.Downsample444);
-        var output = new byte[Width * Height * RgbComponents];
-        using var reference = SKBitmap.Decode(jpeg);
-
-        await Assert.That(JpegDecoder.TryDecode(jpeg, true, output)).IsTrue();
-        await Assert.That(MaxDifference(output, reference, RgbComponents)).IsLessThanOrEqualTo(FullChromaTolerance);
-    }
-
-    /// <summary>The managed decoder matches Skia closely on an RGB JPEG with 4:2:0 chroma.</summary>
-    /// <returns>A task.</returns>
-    [Test]
-    public async Task RgbWithSubsampledChromaMatchesSkia()
-    {
-        var jpeg = EncodeRgb(SKJpegEncoderDownsample.Downsample420);
-        var output = new byte[Width * Height * RgbComponents];
-        using var reference = SKBitmap.Decode(jpeg);
-
-        await Assert.That(JpegDecoder.TryDecode(jpeg, true, output)).IsTrue();
-        await Assert.That(MaxDifference(output, reference, RgbComponents)).IsLessThanOrEqualTo(SubsampledTolerance);
-    }
-
-    /// <summary>The managed decoder reads a progressive JPEG like Skia does.</summary>
-    /// <returns>A task.</returns>
-    [Test]
-    public async Task ProgressiveMatchesSkia()
-    {
-        var jpeg = JpegFixtures.ProgressiveRgb;
-        var output = new byte[JpegFixtures.ProgressiveRgbWidth * JpegFixtures.ProgressiveRgbHeight * RgbComponents];
-        using var reference = SKBitmap.Decode(jpeg);
-
-        await Assert.That(JpegDecoder.TryDecode(jpeg, true, output)).IsTrue();
-        await Assert.That(MaxDifference(output, reference, RgbComponents)).IsLessThanOrEqualTo(SubsampledTolerance);
+        await Assert.That(largest).IsLessThanOrEqualTo(tolerance);
     }
 
     /// <summary>Without conversion the samples are the stored values, with or without restart markers.</summary>
@@ -180,7 +142,7 @@ public sealed class JpegDecoderTests
     [Test]
     public async Task GarbageFails()
     {
-        var output = new byte[Width * Height];
+        var output = new byte[JpegTestEncoder.BlockSide];
 
         await Assert.That(JpegDecoder.TryDecode("not a jpeg"u8, false, output)).IsFalse();
         await Assert.That(JpegDecoder.TryDecode([], false, output)).IsFalse();
@@ -286,86 +248,5 @@ public sealed class JpegDecoderTests
         }
 
         return true;
-    }
-
-    /// <summary>Finds the largest per-channel difference between decoded samples and a Skia bitmap.</summary>
-    /// <param name="samples">The interleaved samples: gray or RGB.</param>
-    /// <param name="reference">The Skia decode.</param>
-    /// <param name="components">The components per pixel.</param>
-    /// <returns>The largest absolute difference.</returns>
-    private static int MaxDifference(byte[] samples, SKBitmap reference, int components)
-    {
-        var largest = 0;
-        for (var y = 0; y < reference.Height; y++)
-        {
-            for (var x = 0; x < reference.Width; x++)
-            {
-                largest = Math.Max(largest, PixelDifference(samples.AsSpan(((y * reference.Width) + x) * components, components), reference.GetPixel(x, y)));
-            }
-        }
-
-        return largest;
-    }
-
-    /// <summary>Finds the largest per-channel difference of one pixel; one sample means gray.</summary>
-    /// <param name="sample">The decoded samples of the pixel.</param>
-    /// <param name="color">The reference colour.</param>
-    /// <returns>The largest absolute difference.</returns>
-    private static int PixelDifference(ReadOnlySpan<byte> sample, SKColor color)
-    {
-        var largest = Math.Abs(sample[0] - color.Red);
-        if (sample.Length != RgbComponents)
-        {
-            return largest;
-        }
-
-        largest = Math.Max(largest, Math.Abs(sample[1] - color.Green));
-        return Math.Max(largest, Math.Abs(sample[BlueOffset] - color.Blue));
-    }
-
-    /// <summary>Encodes a bitmap as a JPEG.</summary>
-    /// <param name="bitmap">The bitmap.</param>
-    /// <param name="downsample">The chroma subsampling.</param>
-    /// <returns>The JPEG bytes.</returns>
-    /// <exception cref="InvalidOperationException">SkiaSharp could not encode the bitmap.</exception>
-    private static byte[] Encode(SKBitmap bitmap, SKJpegEncoderDownsample downsample)
-    {
-        using var pixmap = bitmap.PeekPixels() ?? throw new InvalidOperationException("The bitmap has no pixels.");
-        using var data = pixmap.Encode(new SKJpegEncoderOptions(Quality, downsample, SKJpegEncoderAlphaOption.Ignore)) ?? throw new InvalidOperationException("The bitmap did not encode.");
-        return data.ToArray();
-    }
-
-    /// <summary>Encodes a smooth RGB gradient.</summary>
-    /// <param name="downsample">The chroma subsampling.</param>
-    /// <returns>The JPEG bytes.</returns>
-    private static byte[] EncodeRgb(SKJpegEncoderDownsample downsample)
-    {
-        using var bitmap = new SKBitmap(new SKImageInfo(Width, Height, SKColorType.Bgra8888, SKAlphaType.Opaque));
-        for (var y = 0; y < Height; y++)
-        {
-            for (var x = 0; x < Width; x++)
-            {
-                bitmap.SetPixel(x, y, new((byte)(x * byte.MaxValue / (Width - 1)), (byte)(y * byte.MaxValue / (Height - 1)), FlatChannel));
-            }
-        }
-
-        return Encode(bitmap, downsample);
-    }
-
-    /// <summary>Encodes a smooth gray gradient.</summary>
-    /// <returns>The JPEG bytes.</returns>
-    private static byte[] EncodeGray()
-    {
-        using var bitmap = new SKBitmap(new SKImageInfo(Width, Height, SKColorType.Gray8, SKAlphaType.Opaque));
-        var pixels = bitmap.GetPixelSpan();
-        for (var y = 0; y < Height; y++)
-        {
-            for (var x = 0; x < Width; x++)
-            {
-                pixels[(y * Width) + x] = (byte)(((x * byte.MaxValue / (Width - 1)) + (y * byte.MaxValue / (Height - 1))) / BlueOffset);
-            }
-        }
-
-        return Encode(bitmap, SKJpegEncoderDownsample.Downsample444);
     }
 }

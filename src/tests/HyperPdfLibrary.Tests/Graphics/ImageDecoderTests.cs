@@ -4,7 +4,6 @@
 
 using HyperPdfLibrary.Graphics.Images;
 using HyperPdfLibrary.Objects;
-using SkiaSharp;
 
 namespace HyperPdfLibrary.Tests.Graphics;
 
@@ -183,7 +182,7 @@ public sealed class ImageDecoderTests
         await Assert.That(image.Pixels).IsEquivalentTo(new byte[Square * BytesPerPixel]);
     }
 
-    /// <summary>A JPEG made with SkiaSharp decodes back to its colour.</summary>
+    /// <summary>A JPEG decodes back to its original colour within the expected tolerance.</summary>
     /// <returns>A task.</returns>
     [Test]
     public async Task DecodesJpeg()
@@ -310,14 +309,8 @@ public sealed class ImageDecoderTests
         return new(dictionary, data);
     }
 
-    /// <summary>Encodes a solid colour JPEG with SkiaSharp.</summary>
+    /// <summary>Encodes a solid colour JPEG for the decode test.</summary>
     /// <returns>The JPEG bytes.</returns>
-    private static byte[] EncodeJpeg()
-    {
-        using var bitmap = new SKBitmap(new SKImageInfo(JpegSize, JpegSize, SKColorType.Bgra8888, SKAlphaType.Opaque));
-        bitmap.Erase(new(JpegRed, JpegGreen, JpegBlue));
-        using var image = SKImage.FromBitmap(bitmap);
-        using var data = image.Encode(SKEncodedImageFormat.Jpeg, JpegQuality);
-        return data.ToArray();
-    }
+    private static byte[] EncodeJpeg() =>
+        RasterTestPixels.SolidJpeg(JpegSize, JpegRed, JpegGreen, JpegBlue, JpegQuality, CancellationToken.None);
 }

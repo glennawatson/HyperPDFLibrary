@@ -42,7 +42,7 @@ public sealed class UnknownFilterImageTests
             MiniPdf.Stream(string.Empty, "q 32 0 0 32 0 0 cm /Im0 Do Q"),
             MiniPdf.Stream("/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /NoSuchDecode", "\0ÿÿ\0"));
         var found = new ConcurrentQueue<PdfDiagnostic>();
-        using var document = PdfDocumentReader.OpenWith(file, new PdfOpenOptions { Diagnostics = found.Enqueue, DrawingServices = SkiaTestRegistration.CreateServices() });
+        using var document = PdfDocumentReader.OpenWith(file, new PdfOpenOptions { Diagnostics = found.Enqueue, DrawingServices = ManagedTestRegistration.CreateServices() });
         using var renderer = new PdfPageRenderer(document);
         var pixels = new byte[Side * Side * BytesPerPixel];
 

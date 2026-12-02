@@ -13,6 +13,9 @@ namespace HyperPdfLibrary.Export;
 /// </summary>
 public static class PdfRasterFiles
 {
+    /// <summary>The number of bytes in a BGRA pixel.</summary>
+    private const int BgraBytes = 4;
+
     /// <summary>Gets the file name extension, with no dot, that goes with a format.</summary>
     /// <param name="format">The format.</param>
     /// <returns>The extension.</returns>
@@ -41,6 +44,31 @@ public static class PdfRasterFiles
     public static PdfRasterImage FromPremultipliedBgra(ReadOnlySpan<byte> premultiplied, int width, int height) =>
         RasterSamples.ToStraight(premultiplied, width, height);
 
+    /// <summary>Encodes a page renderer's premultiplied BGRA pixels directly as PNG.</summary>
+    /// <param name="pixels">The borrowed pixels, top row first.</param>
+    /// <param name="width">The width in pixels.</param>
+    /// <param name="height">The height in pixels.</param>
+    /// <param name="stride">The bytes between row starts, including any padding.</param>
+    /// <param name="cancellationToken">Cancels the encoding.</param>
+    /// <returns>The PNG bytes, with straight alpha when the image has transparency.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The dimensions are not positive or the stride is too short.</exception>
+    /// <exception cref="ArgumentException">The pixels do not fill the specified rows.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public static byte[] EncodePremultipliedBgra(ReadOnlySpan<byte> pixels, int width, int height, int stride, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        var rowBytes = (long)width * BgraBytes;
+        ArgumentOutOfRangeException.ThrowIfLessThan((long)stride, rowBytes, nameof(stride));
+        if (pixels.Length < ((long)stride * (height - 1)) + rowBytes)
+        {
+            throw new ArgumentException("The pixels do not fill the specified rows.", nameof(pixels));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return PdfPngWriter.Encode(pixels, width, height, stride, cancellationToken);
+    }
+
     /// <summary>Encodes an image as a picture file.</summary>
     /// <param name="image">The image: grey, RGB, BGRA with straight alpha, or one-bit.</param>
     /// <param name="format">The file format.</param>
@@ -58,7 +86,7 @@ public static class PdfRasterFiles
         var samples = RasterSamples.From(image);
         return format switch
         {
-            PdfRasterFileFormat.Png => PdfPngWriter.Encode(samples),
+            PdfRasterFileFormat.Png => PdfPngWriter.Encode(samples, cancellationToken),
             PdfRasterFileFormat.Jpeg => PdfJpegEncoder.Encode(ToJpegInput(samples), PdfJpegOptions.Default, cancellationToken),
             PdfRasterFileFormat.Tiff => TiffRasterWriter.Write(samples),
             PdfRasterFileFormat.Bmp => BmpRasterWriter.Write(samples),

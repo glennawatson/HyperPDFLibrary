@@ -8,7 +8,7 @@ using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Drawing;
 using HyperPdfLibrary.Fonts.Embedding;
 using HyperPdfLibrary.IO;
-using HyperPdfLibrary.Render.Skia;
+using HyperPdfLibrary.Render.Managed;
 using HyperPdfLibrary.Tests.Conformance;
 using HyperPdfLibrary.Tests.Fonts;
 using HyperPdfLibrary.Tests.Optimizing;
@@ -190,7 +190,7 @@ public sealed class BundledFontCreationTests
     /// <param name="handler">The transport that fails every request.</param>
     /// <returns>The services.</returns>
     private static PdfDrawingServices OfflineServices(NoNetworkHandler handler) =>
-        new(new PdfRenderBackendRegistration().UseSkia()) { FontDataMode = PdfFontDataMode.Offline, FontDataHandler = handler };
+        new(new PdfRenderBackendRegistration().UseManaged()) { FontDataMode = PdfFontDataMode.Offline, FontDataHandler = handler };
 
     /// <summary>Creates the document: one line each in a sans, a serif and a fixed font.</summary>
     /// <returns>The file.</returns>

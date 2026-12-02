@@ -8,8 +8,8 @@ using System.Text;
 using HyperPdfLibrary.Creation;
 using HyperPdfLibrary.Export;
 using HyperPdfLibrary.Fonts.Embedding;
+using HyperPdfLibrary.ImageFiles;
 using HyperPdfLibrary.Rendering;
-using SkiaSharp;
 
 namespace HyperPdfLibrary.Tests.Rendering;
 
@@ -63,7 +63,7 @@ public sealed class PostScriptExportTests
     [Test]
     public async Task PageBecomesAPostScriptDocument()
     {
-        using var document = SkiaTestRegistration.Open(CreateDocument(), null);
+        using var document = ManagedTestRegistration.Open(CreateDocument(), null);
         using var renderer = new PdfPageRenderer(document);
         await using var output = new MemoryStream();
 
@@ -85,7 +85,7 @@ public sealed class PostScriptExportTests
     [Test]
     public async Task EpsHasNoShowpage()
     {
-        using var document = SkiaTestRegistration.Open(CreateDocument(), null);
+        using var document = ManagedTestRegistration.Open(CreateDocument(), null);
         using var renderer = new PdfPageRenderer(document);
         await using var output = new MemoryStream();
 
@@ -101,7 +101,7 @@ public sealed class PostScriptExportTests
     [Test]
     public async Task EpsWithTwoPagesIsRefused()
     {
-        using var document = SkiaTestRegistration.Open(CreateDocument(), null);
+        using var document = ManagedTestRegistration.Open(CreateDocument(), null);
         using var renderer = new PdfPageRenderer(document);
         await using var output = new MemoryStream();
 
@@ -114,7 +114,7 @@ public sealed class PostScriptExportTests
     [Test]
     public async Task GhostscriptDrawsTheSquareInPlace(CancellationToken cancellationToken)
     {
-        using var document = SkiaTestRegistration.Open(CreateDocument(), null);
+        using var document = ManagedTestRegistration.Open(CreateDocument(), null);
         using var renderer = new PdfPageRenderer(document);
         var folder = Path.Combine(Path.GetTempPath(), $"postscript-{Guid.NewGuid():N}");
         _ = Directory.CreateDirectory(folder);
@@ -135,10 +135,11 @@ public sealed class PostScriptExportTests
             }
 
             await Assert.That(run).IsEqualTo(string.Empty);
-            using var bitmap = SKBitmap.Decode(picture);
+            await using var raster = File.OpenRead(picture);
+            var bitmap = await PdfImageFiles.DecodeAsync(raster, cancellationToken);
 
             // PDF y runs up from the bottom, the picture's y runs down from the top.
-            var pixel = bitmap.GetPixel((int)SquareCentre, PageSize - (int)SquareCentre);
+            var pixel = RasterTestPixels.At(bitmap, (int)SquareCentre, PageSize - (int)SquareCentre);
             await Assert.That(pixel.Red).IsGreaterThan((byte)StrongChannel);
             await Assert.That(pixel.Green).IsLessThan((byte)WeakChannel);
             await Assert.That(pixel.Blue).IsLessThan((byte)WeakChannel);

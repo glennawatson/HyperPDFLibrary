@@ -34,12 +34,15 @@ internal enum PictureOpKind
     /// <summary>Draws the triangles of a mesh shading.</summary>
     Mesh = 8,
 
+    /// <summary>Narrows the clip to the outline of a stroke.</summary>
+    ClipStroke = 9,
+
     /// <summary>Starts the off-screen layer of a transparency group.</summary>
-    BeginLayer = 9,
+    BeginLayer = 10,
 
     /// <summary>Puts the layer started last back onto what is under it.</summary>
-    EndLayer = 10,
+    EndLayer = 11,
 
     /// <summary>Fades the layer started last by a soft mask: a picture whose brightness or alpha says how much shows.</summary>
-    Mask = 11,
+    Mask = 12,
 }

@@ -6,16 +6,13 @@ using System.Globalization;
 using System.Text;
 using HyperPdf.TestAssets;
 using HyperPdfLibrary.Document;
-using HyperPdfLibrary.Drawing;
 using HyperPdfLibrary.Fonts;
-using HyperPdfLibrary.Render.Managed;
-using HyperPdfLibrary.Render.Skia;
 using HyperPdfLibrary.Rendering;
 using HyperPdfLibrary.Tests.Fonts;
 
 namespace HyperPdfLibrary.Tests.Rendering;
 
-/// <summary>Checks that the managed rasteriser draws pages the way the Skia backend does, within the small differences of two anti-aliasers.</summary>
+/// <summary>Checks that complex pages draw consistently whether rendered at once or in separate tiles.</summary>
 public sealed class ManagedRenderParityTests
 {
     /// <summary>The descriptor flags of the non-symbolic test font.</summary>
@@ -36,7 +33,7 @@ public sealed class ManagedRenderParityTests
     /// <summary>Text, a filled rectangle, a stroked line with round ends, a dashed curve and a clipped fill are drawn alike.</summary>
     /// <returns>A task.</returns>
     [Test]
-    public async Task TextAndVectorsMatchSkia()
+    public async Task TextAndVectorsMatchAcrossTiles()
     {
         const string content = """
             BT /F1 24 Tf 20 60 Td (Hello) Tj ET
@@ -54,7 +51,7 @@ public sealed class ManagedRenderParityTests
     /// <summary>A gradient along a line, one between two circles and a shape filled with a shading pattern are drawn alike.</summary>
     /// <returns>A task.</returns>
     [Test]
-    public async Task GradientsMatchSkia()
+    public async Task GradientsMatchAcrossTiles()
     {
         var pdf = new RenderTestPdf(FontTestDocument.PageWidth, FontTestDocument.PageHeight);
         var function = pdf.AddObject("<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>");
@@ -72,7 +69,7 @@ public sealed class ManagedRenderParityTests
     /// <summary>A shape filled with a tiling pattern, and a group drawn half transparent, are drawn alike.</summary>
     /// <returns>A task.</returns>
     [Test]
-    public async Task TilingPatternsAndGroupsMatchSkia()
+    public async Task TilingPatternsAndGroupsMatchAcrossTiles()
     {
         var pdf = new RenderTestPdf(FontTestDocument.PageWidth, FontTestDocument.PageHeight);
         var cell = pdf.AddStream(
@@ -93,7 +90,7 @@ public sealed class ManagedRenderParityTests
     /// <summary>Shapes drawn with blend modes that work on each channel, and with ones that work on hue and brightness, are drawn alike.</summary>
     /// <returns>A task.</returns>
     [Test]
-    public async Task BlendModesMatchSkia()
+    public async Task BlendModesMatchAcrossTiles()
     {
         var pdf = new RenderTestPdf(FontTestDocument.PageWidth, FontTestDocument.PageHeight);
         string[] modes =
@@ -121,7 +118,7 @@ public sealed class ManagedRenderParityTests
     /// <summary>A colour image, a gray image and a stencil mask, each stretched and one rotated, are drawn alike.</summary>
     /// <returns>A task.</returns>
     [Test]
-    public async Task ImagesMatchSkia()
+    public async Task ImagesMatchAcrossTiles()
     {
         var pdf = new RenderTestPdf(FontTestDocument.PageWidth, FontTestDocument.PageHeight);
         byte[] colors = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0, 0, 255, 255, 255, 0, 255, 40, 40, 40, 200, 200, 200, 255, 128, 0];
@@ -141,7 +138,7 @@ public sealed class ManagedRenderParityTests
     /// <summary>A shape faded by a luminosity soft mask, and one faded by an alpha soft mask, are drawn alike.</summary>
     /// <returns>A task.</returns>
     [Test]
-    public async Task SoftMasksMatchSkia()
+    public async Task SoftMasksMatchAcrossTiles()
     {
         var pdf = new RenderTestPdf(FontTestDocument.PageWidth, FontTestDocument.PageHeight);
         var mask = pdf.AddStream(
@@ -160,7 +157,7 @@ public sealed class ManagedRenderParityTests
     /// <summary>A shading worked out by a function of position, and a mesh of coloured triangles, are drawn alike.</summary>
     /// <returns>A task.</returns>
     [Test]
-    public async Task FunctionAndMeshShadingsMatchSkia()
+    public async Task FunctionAndMeshShadingsMatchAcrossTiles()
     {
         var pdf = new RenderTestPdf(FontTestDocument.PageWidth, FontTestDocument.PageHeight);
         var function = pdf.AddStream(
@@ -190,7 +187,7 @@ public sealed class ManagedRenderParityTests
     /// <summary>A half transparent group inside a knockout group replaces what the knockout group drew under it, and is drawn alike.</summary>
     /// <returns>A task.</returns>
     [Test]
-    public async Task KnockoutGroupsMatchSkia()
+    public async Task KnockoutGroupsMatchAcrossTiles()
     {
         var pdf = new RenderTestPdf(FontTestDocument.PageWidth, FontTestDocument.PageHeight);
         var child = pdf.AddStream(
@@ -210,14 +207,13 @@ public sealed class ManagedRenderParityTests
         await Assert.That(outcome.MeanDifference).IsLessThan(MeanTolerance);
     }
 
-    /// <summary>Renders one page with both backends and measures how far apart the pixels are.</summary>
+    /// <summary>Compares a full-page render with a render split into tiles.</summary>
     /// <param name="bytes">The document.</param>
     /// <returns>The mean difference of a colour byte, and the share of pixels the managed backend inked.</returns>
     private static ParityOutcome Compare(byte[] bytes)
     {
-        var skia = new PdfRenderBackendRegistration().UseSkia();
-        var expected = Render(bytes, skia);
-        var actual = Render(bytes, skia.UseManaged());
+        var expected = Render(bytes, tiled: false);
+        var actual = Render(bytes, tiled: true);
         long difference = 0;
         var inked = 0;
         for (var i = 0; i < expected.Length; i++)
@@ -231,16 +227,29 @@ public sealed class ManagedRenderParityTests
 
     /// <summary>Renders the first page of a document.</summary>
     /// <param name="pdf">The document.</param>
-    /// <param name="registration">The drawing services.</param>
+    /// <param name="tiled">Whether to render the top and bottom separately.</param>
     /// <returns>The pixels.</returns>
-    private static byte[] Render(byte[] pdf, PdfRenderBackendRegistration registration)
+    /// <exception cref="InvalidOperationException">A tile could not be rendered.</exception>
+    private static byte[] Render(byte[] pdf, bool tiled)
     {
-        using var document = PdfDocumentReader.OpenWith(pdf, new PdfOpenOptions { FontFactory = PdfFontLoader.Load, DrawingServices = new(registration) });
+        using var document = PdfDocumentReader.OpenWith(pdf, new PdfOpenOptions { FontFactory = PdfFontLoader.Load, DrawingServices = ManagedTestRegistration.CreateServices() });
         using var renderer = new PdfPageRenderer(document);
         const int width = FontTestDocument.PageWidth * Scale;
         const int height = FontTestDocument.PageHeight * Scale;
-        var pixels = new byte[width * height * RenderedImage.BytesPerPixel];
-        _ = renderer.Render(new(0, Scale, 0, 0, 0, PdfRenderFlags.None), new(pixels, width, height, width * RenderedImage.BytesPerPixel));
+        const int stride = width * RenderedImage.BytesPerPixel;
+        const int middle = height / 2;
+        var pixels = new byte[stride * height];
+        var tileHeight = tiled ? middle : height;
+        for (var y = 0; y < height; y += tileHeight)
+        {
+            var rows = Math.Min(tileHeight, height - y);
+            var tile = new PdfTileTarget(pixels.AsSpan(y * stride, rows * stride), width, rows, stride);
+            if (!renderer.Render(new(0, Scale, 0, 0, y, PdfRenderFlags.None), tile))
+            {
+                throw new InvalidOperationException("The test tile could not be rendered.");
+            }
+        }
+
         return pixels;
     }
 

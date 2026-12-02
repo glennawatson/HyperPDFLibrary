@@ -110,7 +110,7 @@ public sealed class AsyncCancellationTests
     [Test]
     public async Task WarmAsyncReadersCompleteWithoutAllocating()
     {
-        using var document = SkiaTestRegistration.Open(Sample, null);
+        using var document = ManagedTestRegistration.Open(Sample, null);
         _ = await PdfDocumentPages.GetPageAsync(document, 0, CancellationToken.None);
         _ = await PdfDocumentText.GetTextPageAsync(document, 0, CancellationToken.None);
         _ = await PdfDocumentNavigation.GetOutlineAsync(document, CancellationToken.None);
@@ -143,7 +143,7 @@ public sealed class AsyncCancellationTests
     [Test]
     public async Task CancelledTokenStopsEveryOperation()
     {
-        using var document = SkiaTestRegistration.Open(Sample, null);
+        using var document = ManagedTestRegistration.Open(Sample, null);
         using var renderer = new PdfPageRenderer(document);
         using var source = new CancellationTokenSource();
         await source.CancelAsync();
@@ -152,7 +152,7 @@ public sealed class AsyncCancellationTests
         var pixels = new byte[width * height * BytesPerPixel];
         await using var output = new MemoryStream();
 
-        await Assert.That(await Cancelled(() => SkiaTestRegistration.OpenAsync(Sample, null, token).AsTask())).IsTrue();
+        await Assert.That(await Cancelled(() => ManagedTestRegistration.OpenAsync(Sample, null, token).AsTask())).IsTrue();
         await Assert.That(await Cancelled(() => PdfDocumentText.GetTextPageAsync(document, 0, token).AsTask())).IsTrue();
         await Assert.That(await Cancelled(() => PdfDocumentPages.GetPageAsync(document, 0, token).AsTask())).IsTrue();
         await Assert.That(await Cancelled(() => PdfDocumentNavigation.GetOutlineAsync(document, token).AsTask())).IsTrue();
@@ -171,7 +171,7 @@ public sealed class AsyncCancellationTests
         await using var stream = new ThrottledStream(Heavy, TimeSpan.FromMilliseconds(ReadLatencyMilliseconds));
         using var source = new CancellationTokenSource();
         var start = Stopwatch.GetTimestamp();
-        var opening = SkiaTestRegistration.OpenAsync(stream, null, source.Token).AsTask();
+        var opening = ManagedTestRegistration.OpenAsync(stream, null, source.Token).AsTask();
         source.CancelAfter(CancelAfterMilliseconds);
         await Assert.That(await Cancelled(() => opening)).IsTrue();
         var stopped = Elapsed(start);
@@ -188,7 +188,7 @@ public sealed class AsyncCancellationTests
     public async Task CancelWhileWalkingThePageTreeStopsTheWalk()
     {
         var baseline = Stopwatch.GetTimestamp();
-        using (var whole = SkiaTestRegistration.Open(ManyPages, null))
+        using (var whole = ManagedTestRegistration.Open(ManyPages, null))
         {
             await Assert.That(whole.PageCount).IsEqualTo(ManyPageCount);
         }
@@ -197,7 +197,7 @@ public sealed class AsyncCancellationTests
         using var source = new CancellationTokenSource();
         source.CancelAfter(WalkCancelAfterMilliseconds);
         var start = Stopwatch.GetTimestamp();
-        await Assert.That(await Cancelled(() => SkiaTestRegistration.OpenAsync(ManyPages, null, source.Token).AsTask())).IsTrue();
+        await Assert.That(await Cancelled(() => ManagedTestRegistration.OpenAsync(ManyPages, null, source.Token).AsTask())).IsTrue();
         var elapsed = Elapsed(start);
 
         await Assert.That(uncancelled).IsGreaterThan(WalkMinimumMilliseconds);
@@ -210,7 +210,7 @@ public sealed class AsyncCancellationTests
     [Test]
     public async Task CancelWhileRenderingStopsRecording()
     {
-        using var document = SkiaTestRegistration.Open(Heavy, null);
+        using var document = ManagedTestRegistration.Open(Heavy, null);
         using var renderer = new PdfPageRenderer(document);
         PdfPageRenderer.GetPixelSize(PdfDocumentPages.GetPage(document, 0), 0, 1F, out var width, out var height);
         var pixels = new byte[width * height * BytesPerPixel];
@@ -223,7 +223,7 @@ public sealed class AsyncCancellationTests
         await Assert.That(Elapsed(start)).IsLessThan(CancelAfterMilliseconds + StopLimitMilliseconds);
 
         // A fresh token on a lighter document of the same renderer family still draws.
-        using var light = SkiaTestRegistration.Open(Sample, null);
+        using var light = ManagedTestRegistration.Open(Sample, null);
         using var lightRenderer = new PdfPageRenderer(light);
         PdfPageRenderer.GetPixelSize(PdfDocumentPages.GetPage(light, 0), 0, 1F, out var lightWidth, out var lightHeight);
         var lightPixels = new byte[lightWidth * lightHeight * BytesPerPixel];
@@ -235,7 +235,7 @@ public sealed class AsyncCancellationTests
     [Test]
     public async Task CancelWhileExtractingTextStopsExtraction()
     {
-        using var document = SkiaTestRegistration.Open(Heavy, null);
+        using var document = ManagedTestRegistration.Open(Heavy, null);
         using var source = new CancellationTokenSource();
         source.CancelAfter(CancelAfterMilliseconds);
         var start = Stopwatch.GetTimestamp();
@@ -251,10 +251,10 @@ public sealed class AsyncCancellationTests
     {
         using var first = new CancellationTokenSource();
         await using var slow = new ThrottledStream(Heavy, TimeSpan.FromMilliseconds(ReadLatencyMilliseconds));
-        var opening = SkiaTestRegistration.OpenAsync(slow, null, first.Token).AsTask();
+        var opening = ManagedTestRegistration.OpenAsync(slow, null, first.Token).AsTask();
         await first.CancelAsync();
         var start = Stopwatch.GetTimestamp();
-        using var next = await SkiaTestRegistration.OpenAsync(Sample, null, CancellationToken.None);
+        using var next = await ManagedTestRegistration.OpenAsync(Sample, null, CancellationToken.None);
         var nextText = await PdfDocumentText.GetTextPageAsync(next, 0, CancellationToken.None);
         var openTime = Elapsed(start);
 

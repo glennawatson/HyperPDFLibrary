@@ -4,7 +4,6 @@
 
 using System.Globalization;
 using HyperPdfLibrary.Fonts;
-using SkiaSharp;
 
 namespace HyperPdfLibrary.Tests.Fonts;
 
@@ -149,16 +148,11 @@ public sealed class Type1FontTests
         await Assert.That(dingbats.Font.GetWidth(CodeFirstDingbat)).IsEqualTo(DingbatWidth).Within(Tolerance);
     }
 
-    /// <summary>A standard font draws with a system font when the machine has any font at all.</summary>
+    /// <summary>A standard font has a drawable bundled substitute without a system font provider.</summary>
     /// <returns>A task.</returns>
     [Test]
-    public async Task StandardFontDrawsWithASystemFont()
+    public async Task StandardFontDrawsWithABundledFont()
     {
-        if (SKFontManager.Default.FontFamilyCount == 0)
-        {
-            Skip.Test("The machine has no system fonts.");
-        }
-
         using var document = new FontTestDocument(new() { Subtype = Type1Subtype, BaseFont = "Helvetica", Flags = -1 });
         var bounds = FontProbe.Bounds(document.Font, CodeA);
 

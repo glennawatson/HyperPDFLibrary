@@ -2,9 +2,8 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using HyperPdfLibrary.Document;
+using HyperPdfLibrary.Render.Managed;
 using HyperPdfLibrary.Rendering;
-using SkiaSharp;
 
 namespace HyperPdfLibrary.Tests.Rendering;
 
@@ -38,8 +37,8 @@ public sealed class PdfPageRendererBufferTests
     /// <summary>The page edge in points.</summary>
     private const int PageEdge = 200;
 
-    /// <summary>The deliberately unaligned row stride.</summary>
-    private const int UnalignedStride = RowBytes + 1;
+    /// <summary>The stride that cannot hold one full row.</summary>
+    private const int ShortStride = RowBytes - 1;
 
     /// <summary>Rotated, offset tiles preserve every pixel while leaving row padding and span guards untouched.</summary>
     /// <param name="turns">The clockwise quarter turns.</param>
@@ -51,7 +50,7 @@ public sealed class PdfPageRendererBufferTests
     [MatrixDataSource]
     public async Task StridedSubspanMatchesPackedPixels(
         [Matrix(0, 1, 2, 3)] int turns,
-        [Matrix(4, 12)] int padding,
+        [Matrix(1, 4, 12)] int padding,
         [Matrix(false, true)] bool progressive,
         [Matrix(PdfRenderFlags.None, PdfRenderFlags.Grayscale, PdfRenderFlags.Annotations, PdfRenderFlags.Annotations | PdfRenderFlags.Grayscale)] PdfRenderFlags flags)
     {
@@ -117,20 +116,20 @@ public sealed class PdfPageRendererBufferTests
         await Assert.That(matched).IsTrue();
     }
 
-    /// <summary>A stride not aligned to BGRA pixels fails without writing caller memory.</summary>
+    /// <summary>A stride shorter than one row fails without writing caller memory.</summary>
     /// <param name="progressive">Whether to use progressive rendering.</param>
     /// <returns>A task.</returns>
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task UnalignedStrideFailsWithoutWriting(bool progressive)
+    public async Task ShortStrideFailsWithoutWriting(bool progressive)
     {
         using var page = new RenderTestPage(CreatePage());
         var request = new PdfTileRequest(0, Scale, 0, OffsetX, OffsetY, PdfRenderFlags.None);
-        var pixels = new byte[UnalignedStride * Height];
+        var pixels = new byte[RowBytes * Height];
         pixels.AsSpan().Fill(Sentinel);
 
-        var rendered = Render(page.Renderer, request, pixels, UnalignedStride, progressive);
+        var rendered = Render(page.Renderer, request, pixels, ShortStride, progressive);
 
         await Assert.That(rendered).IsFalse();
         await Assert.That(pixels.AsSpan().IndexOfAnyExcept(Sentinel)).IsEqualTo(-1);
@@ -154,49 +153,21 @@ public sealed class PdfPageRendererBufferTests
         return pdf.ToBytes();
     }
 
-    /// <summary>Replays identical page recordings through the original allocated surface and copy path.</summary>
+    /// <summary>Renders identical page content through the packed managed target.</summary>
     /// <param name="testPage">The test document.</param>
     /// <param name="request">The tile request.</param>
     /// <param name="width">The tile width.</param>
     /// <param name="height">The tile height.</param>
     /// <returns>The packed reference pixels.</returns>
-    /// <exception cref="InvalidOperationException">The reference surface copy fails.</exception>
-    private static unsafe byte[] CopiedPixels(RenderTestPage testPage, PdfTileRequest request, int width, int height)
+    /// <exception cref="InvalidOperationException">The target render fails.</exception>
+    private static byte[] CopiedPixels(RenderTestPage testPage, PdfTileRequest request, int width, int height)
     {
-        var page = PdfDocumentPages.GetPage(testPage.Document, 0);
-        var cache = PdfDocumentRendering.GetRenderCache(testPage.Document);
-        var printing = (request.Flags & PdfRenderFlags.Printing) != 0;
-        using var content = PageRecorder.RecordContent(cache, page, printing, out _, out _);
-        using var annotations = (request.Flags & PdfRenderFlags.Annotations) != 0
-            ? PageRecorder.RecordAnnotations(cache, page, printing, out _, out _)
-            : null;
-        using var surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
-        using var paints = new RenderSurface();
-        var canvas = surface.Canvas;
-        var saved = canvas.Save();
-        canvas.ClipRect(new(0, 0, width, height));
-        canvas.Clear(SKColors.White);
-        if ((request.Flags & PdfRenderFlags.Grayscale) != 0)
-        {
-            _ = canvas.SaveLayer(paints.GrayPaint);
-        }
-
-        var matrix = SkiaConversions.ToSkMatrix(PdfPageRenderer.GetMatrix(page, request));
-        canvas.DrawPicture(SkiaResources.Picture(content), in matrix);
-        if (annotations is not null)
-        {
-            canvas.DrawPicture(SkiaResources.Picture(annotations), in matrix);
-        }
-
-        canvas.RestoreToCount(saved);
         var rowBytes = width * RenderedImage.BytesPerPixel;
         var pixels = new byte[rowBytes * height];
-        fixed (byte* pointer = pixels)
+        using var target = new ManagedRenderTarget(pixels, width, height, rowBytes);
+        if (!testPage.Renderer.RenderToTarget(request, target))
         {
-            if (!surface.ReadPixels(new(width, height, SKColorType.Bgra8888, SKAlphaType.Premul), (nint)pointer, rowBytes, 0, 0))
-            {
-                throw new InvalidOperationException("The reference surface copy failed.");
-            }
+            throw new InvalidOperationException("The packed target could not be rendered.");
         }
 
         return pixels;

@@ -131,13 +131,13 @@ internal sealed class GraphicsStateRecorder : IContentDevice
         return Run(document, new());
     }
 
-    /// <summary>Runs a prepared test document's first page with Skia drawing services, so images decode, and records what it paints.</summary>
+    /// <summary>Runs a prepared test document's first page with drawing services and records what it paints.</summary>
     /// <param name="pdf">The document.</param>
     /// <param name="readsPixels">Whether the recorder reads image pixels.</param>
     /// <returns>The recorder.</returns>
     internal static GraphicsStateRecorder RunWithImages(RenderTestPdf pdf, bool readsPixels)
     {
-        using var document = PdfDocumentReader.OpenWith(pdf.ToBytes(), new PdfOpenOptions { DrawingServices = SkiaTestRegistration.CreateServices() });
+        using var document = PdfDocumentReader.OpenWith(pdf.ToBytes(), new PdfOpenOptions { DrawingServices = ManagedTestRegistration.CreateServices() });
         return Run(document, new() { ReadsImagePixels = readsPixels });
     }
 

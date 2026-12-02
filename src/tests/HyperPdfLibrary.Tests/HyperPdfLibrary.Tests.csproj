@@ -46,6 +46,7 @@
   <!-- Small PNG, GIF, BMP and TIFF pictures made with ImageMagick, read by ImageFiles/ImageFileTests.cs. The pictures are 4 by 2 pixels (red, lime, blue, white; black, grey, yellow, cyan) unless the test says otherwise. -->
   <ItemGroup>
     <EmbeddedResource Include="ImageFiles\Data\*" LogicalName="HyperPdfLibrary.Tests.ImageFiles.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Graphics\Jpeg\Data\*" LogicalName="HyperPdfLibrary.Tests.Jpeg.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- OpenSSL's SHA-3 and SHAKE256 signatures over one prepared file, read by Signatures/Sha3Signatures.cs. -->

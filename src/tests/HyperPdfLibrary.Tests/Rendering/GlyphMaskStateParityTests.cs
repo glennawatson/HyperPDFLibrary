@@ -165,8 +165,8 @@ public sealed class GlyphMaskStateParityTests
     private static byte[] RenderText(PdfRenderQuality quality, string content)
     {
         var bytes = FontTestDocument.Build(new() { Subtype = "TrueType", Program = TestFont.Create(), Flags = FontFlags, Entries = "/Encoding /WinAnsiEncoding", Content = content });
-        using var page = new RenderTestPage(bytes);
-        using var renderer = new PdfPageRenderer(page.Document, PdfRenderOptions.Default with { Quality = quality });
+        using var document = SkiaTestRegistration.Open(bytes, null);
+        using var renderer = new PdfPageRenderer(document, PdfRenderOptions.Default with { Quality = quality });
         var pixels = new byte[FontTestDocument.PageWidth * FontTestDocument.PageHeight * RenderedImage.BytesPerPixel];
         _ = renderer.Render(new(0, 1, 0, 0, 0, PdfRenderFlags.None), new(pixels, FontTestDocument.PageWidth, FontTestDocument.PageHeight, FontTestDocument.PageWidth * RenderedImage.BytesPerPixel));
         return pixels;

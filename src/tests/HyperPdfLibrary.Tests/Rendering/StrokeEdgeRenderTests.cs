@@ -91,7 +91,7 @@ public sealed class StrokeEdgeRenderTests
         await RenderCheck.Near(image, Middle, MiterTipRow, Rgb.White, Tolerance, nameof(CornersBeyondTheMiterLimitAreBevelled));
     }
 
-    /// <summary>A negative miter limit is treated as bevelling every corner rather than keeping Skia's default.</summary>
+    /// <summary>A negative miter limit bevels every corner.</summary>
     /// <returns>A task.</returns>
     [Test]
     public async Task NegativeMiterLimitBevels()

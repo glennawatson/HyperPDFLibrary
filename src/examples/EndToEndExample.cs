@@ -2,22 +2,20 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Buffers;
 using System.Diagnostics;
 using HyperPdfLibrary.Creation;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Drawing;
+using HyperPdfLibrary.Export;
 using HyperPdfLibrary.Fonts.Embedding;
 using HyperPdfLibrary.IO;
-using HyperPdfLibrary.Render.Skia;
+using HyperPdfLibrary.Render.Managed;
 using HyperPdfLibrary.Rendering;
-using SkiaSharp;
 
 namespace HyperPdf.Examples;
 
-/// <summary>
-/// Demonstrates creating a PDF document with bundled fonts, SkiaSharp raster images, flow layout blocks, and
-/// rendering it back to a PNG image via the Skia backend.
-/// </summary>
+/// <summary>Creates a PDF with bundled fonts, raster images and flow blocks, then renders it to PNG on the CPU.</summary>
 public static class EndToEndExample
 {
     /// <summary>The banner image width in pixels.</summary>
@@ -48,10 +46,10 @@ public static class EndToEndExample
     private const byte BannerAccentBlue = 239;
 
     /// <summary>The accent bar inset in pixels.</summary>
-    private const float AccentInset = 12F;
+    private const int AccentInset = 12;
 
     /// <summary>The accent bar width in pixels.</summary>
-    private const float AccentWidth = 48F;
+    private const int AccentWidth = 48;
 
     /// <summary>The rule thickness in PDF points.</summary>
     private const float RuleThickness = 1.5F;
@@ -80,16 +78,17 @@ public static class EndToEndExample
     /// <summary>The number of bytes per BGRA32 pixel.</summary>
     private const int BytesPerPixel = 4;
 
-    /// <summary>The PNG encoding quality.</summary>
-    private const int PngQuality = 100;
+    /// <summary>The number of bytes in an RGB pixel.</summary>
+    private const int RgbBytes = 3;
 
     /// <summary>Creates a multi-block PDF document in memory, reads back its text, and renders its first page to a PNG image.</summary>
     /// <param name="cancellationToken">A token used to cancel asynchronous reading and rendering.</param>
     /// <returns>The generated PDF bytes, extracted text, and rendered first-page PNG bytes.</returns>
+    /// <exception cref="InvalidOperationException">The first page could not be rendered.</exception>
     public static async ValueTask<EndToEndExampleReport> RunAsync(CancellationToken cancellationToken)
     {
         var pdfBytes = CreateDocumentBytes(cancellationToken);
-        var drawing = new PdfDrawingServices(new PdfRenderBackendRegistration().UseSkia());
+        var drawing = new PdfDrawingServices(new PdfRenderBackendRegistration().UseManaged());
         using var document = await PdfDocumentReader.OpenWithAsync(
             new MemoryPdfByteSource(pdfBytes),
             ownsSource: true,
@@ -98,22 +97,33 @@ public static class EndToEndExample
 
         var textPage = await PdfDocumentText.GetTextPageAsync(document, 0, cancellationToken).ConfigureAwait(false);
         var page = PdfDocumentPages.GetPage(document, 0);
-        var width = (int)MathF.Ceiling(page.Width * RenderScale);
-        var height = (int)MathF.Ceiling(page.Height * RenderScale);
-        var stride = width * BytesPerPixel;
-        var pixels = new byte[height * stride];
+        PdfPageRenderer.GetPixelSize(page, 0, RenderScale, out var width, out var height);
+        var stride = checked(width * BytesPerPixel);
+        var length = checked(height * stride);
+        var pixels = ArrayPool<byte>.Shared.Rent(length);
 
-        using var renderer = new PdfPageRenderer(document);
-        await renderer.RenderAsync(
-            new(0, RenderScale, 0, 0, 0, PdfRenderFlags.Annotations),
-            pixels,
-            width,
-            height,
-            stride,
-            cancellationToken).ConfigureAwait(false);
+        try
+        {
+            using var renderer = new PdfPageRenderer(document);
+            var rendered = await renderer.RenderAsync(
+                new(0, RenderScale, 0, 0, 0, PdfRenderFlags.Annotations),
+                pixels.AsMemory(0, length),
+                width,
+                height,
+                stride,
+                cancellationToken).ConfigureAwait(false);
+            if (!rendered)
+            {
+                throw new InvalidOperationException("The first page could not be rendered.");
+            }
 
-        var pngBytes = EncodeBgraToPng(pixels, width, height);
-        return new(pdfBytes, document.PageCount, textPage.Text, pngBytes, width, height);
+            var pngBytes = PdfRasterFiles.EncodePremultipliedBgra(pixels.AsSpan(0, length), width, height, stride, cancellationToken);
+            return new(pdfBytes, document.PageCount, textPage.Text, pngBytes, width, height);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(pixels);
+        }
     }
 
     /// <summary>Creates the sample PDF document in memory using <see cref="PdfDocumentCreator"/> and <see cref="PdfTextFlow"/>.</summary>
@@ -128,13 +138,13 @@ public static class EndToEndExample
             BodyColor = style.BodyTextColor,
             HeadingColor = style.HeaderBackground,
         };
-        var bannerImage = CreateSkiaBannerImage(creator, cancellationToken);
+        var bannerImage = CreateBannerImage(creator, cancellationToken);
 
         PdfFlowBlock[] blocks =
         [
             new PdfFlowHeading(1, "HyperPDF End-to-End Report"),
             new PdfFlowRule { Thickness = RuleThickness, Color = new(RuleRed, RuleGreen, RuleBlue) },
-            new PdfFlowParagraph("This document was created with PdfDocumentCreator and PdfTextFlow, including a SkiaSharp raster image, a horizontal rule, and an available-width table."),
+            new PdfFlowParagraph("This document was created with PdfDocumentCreator and PdfTextFlow, including a raster image, a horizontal rule, and an available-width table."),
             new PdfFlowImage(bannerImage, "Decorative blue banner", BannerDisplayWidth) { Alignment = PdfTableAlignment.Center, Fit = PdfFlowImageFit.ScaleToPage },
             new PdfFlowHeading(1, "Component Status"),
             CreateSummaryTable(cancellationToken).WithStyle(style, cancellationToken),
@@ -144,26 +154,29 @@ public static class EndToEndExample
         return creator.ToArray();
     }
 
-    /// <summary>
-    /// Draws a raster banner in <see cref="SKColorType.Bgra8888"/> with SkiaSharp and embeds its raw pixel bytes into
-    /// <paramref name="creator"/> via <see cref="PdfDocumentCreator.AddRaster"/>.
-    /// </summary>
+    /// <summary>Embeds a banner made from packed RGB pixels.</summary>
     /// <param name="creator">The PDF document creator.</param>
     /// <param name="cancellationToken">A token used to cancel image encoding.</param>
     /// <returns>The embedded PDF image handle.</returns>
-    private static PdfCreatedImage CreateSkiaBannerImage(PdfDocumentCreator creator, CancellationToken cancellationToken)
+    private static PdfCreatedImage CreateBannerImage(PdfDocumentCreator creator, CancellationToken cancellationToken)
     {
-        var info = new SKImageInfo(BannerWidth, BannerHeight, SKColorType.Bgra8888, SKAlphaType.Premul);
-        using var bitmap = new SKBitmap(info);
-        using (var canvas = new SKCanvas(bitmap))
+        ReadOnlySpan<byte> background = [BannerBgRed, BannerBgGreen, BannerBgBlue];
+        ReadOnlySpan<byte> accent = [BannerAccentRed, BannerAccentGreen, BannerAccentBlue];
+        var pixels = new byte[BannerWidth * BannerHeight * RgbBytes];
+        const int stride = BannerWidth * RgbBytes;
+        for (var y = 0; y < BannerHeight; y++)
         {
-            canvas.Clear(new(BannerBgRed, BannerBgGreen, BannerBgBlue));
-            using var paint = new SKPaint { Color = new(BannerAccentRed, BannerAccentGreen, BannerAccentBlue), IsAntialias = true };
-            canvas.DrawRect(AccentInset, AccentInset, AccentWidth, BannerHeight - (AccentInset + AccentInset), paint);
+            cancellationToken.ThrowIfCancellationRequested();
+            var row = pixels.AsSpan(y * stride, stride);
+            var inside = y is >= AccentInset and < BannerHeight - AccentInset;
+            for (var x = 0; x < BannerWidth; x++)
+            {
+                var color = inside && x is >= AccentInset and < AccentInset + AccentWidth ? accent : background;
+                color.CopyTo(row[(x * RgbBytes)..]);
+            }
         }
 
-        var raster = new PdfRasterImage(PdfRasterFormat.Bgra32, bitmap.Width, bitmap.Height, bitmap.Bytes);
-        return creator.AddRaster(raster, PdfImageOptions.Default, cancellationToken);
+        return creator.AddRaster(new(PdfRasterFormat.Rgb24, BannerWidth, BannerHeight, pixels), PdfImageOptions.Default, cancellationToken);
     }
 
     /// <summary>Builds a sample <see cref="PdfFlowTable"/> that fills the available content width.</summary>
@@ -175,7 +188,7 @@ public static class EndToEndExample
         [
             new("PdfDocumentCreator", "Creates PDF 1.7 / 2.0 documents with bundled fonts and tagged structure."),
             new("PdfTextFlow", "Flows headings, paragraphs, rules, images, code blocks, and tables across pages."),
-            new("PdfPageRenderer", "Renders PDF pages to premultiplied BGRA pixel buffers via SkiaSharp."),
+            new("PdfPageRenderer", "Renders PDF pages to premultiplied BGRA pixel buffers on the CPU."),
         ];
         return PdfFlowTable.FromRecords(
             components,
@@ -185,21 +198,6 @@ public static class EndToEndExample
                 new("Status", static _ => StatusReady) { Width = PdfTableColumnWidth.Fixed(StatusColumnWidth) },
             ],
             cancellationToken);
-    }
-
-    /// <summary>Encodes a premultiplied BGRA8888 pixel buffer to PNG bytes using SkiaSharp.</summary>
-    /// <param name="pixels">The premultiplied BGRA8888 pixel buffer.</param>
-    /// <param name="width">The image width in pixels.</param>
-    /// <param name="height">The image height in pixels.</param>
-    /// <returns>The encoded PNG bytes.</returns>
-    private static byte[] EncodeBgraToPng(ReadOnlySpan<byte> pixels, int width, int height)
-    {
-        var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
-        using var bitmap = new SKBitmap(info);
-        pixels.CopyTo(bitmap.GetPixelSpan());
-        using var image = SKImage.FromBitmap(bitmap);
-        using var data = image.Encode(SKEncodedImageFormat.Png, PngQuality);
-        return data.ToArray();
     }
 
     /// <summary>Describes a component in the example's summary table.</summary>

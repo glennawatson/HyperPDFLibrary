@@ -2,16 +2,13 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using SkiaSharp;
+using HyperPdfLibrary.Export;
 
 namespace HyperPdfLibrary.Tests.Rendering;
 
 /// <summary>Pixel assertions that save the rendered image when they fail, as the parity tests do.</summary>
 internal static class RenderCheck
 {
-    /// <summary>The quality given to the PNG encoder; PNG ignores it.</summary>
-    private const int PngQuality = 100;
-
     /// <summary>Asserts a pixel is near a colour, saving the image as a PNG in the test output when it is not.</summary>
     /// <param name="image">The rendered image.</param>
     /// <param name="x">The pixel's x.</param>
@@ -57,9 +54,7 @@ internal static class RenderCheck
     {
         var folder = Path.Combine(AppContext.BaseDirectory, "render-failures");
         _ = Directory.CreateDirectory(folder);
-        using var encoded = SKImage.FromPixelCopy(new(image.Width, image.Height, SKColorType.Bgra8888, SKAlphaType.Premul), image.Pixels, image.Width * RenderedImage.BytesPerPixel);
-        using var data = encoded.Encode(SKEncodedImageFormat.Png, PngQuality);
-        using var file = File.Create(Path.Combine(folder, $"{name}.png"));
-        data.SaveTo(file);
+        var data = PdfRasterFiles.EncodePremultipliedBgra(image.Pixels, image.Width, image.Height, image.Width * RenderedImage.BytesPerPixel, CancellationToken.None);
+        File.WriteAllBytes(Path.Combine(folder, $"{name}.png"), data);
     }
 }

@@ -6,7 +6,7 @@ using System.Buffers.Binary;
 using System.Text;
 using HyperPdfLibrary.Creation;
 using HyperPdfLibrary.Export;
-using SkiaSharp;
+using HyperPdfLibrary.ImageFiles;
 using TUnit.Assertions.Enums;
 
 namespace HyperPdfLibrary.Tests.Export;
@@ -99,12 +99,35 @@ public sealed class PdfRasterFilesTests
     {
         var file = PdfRasterFiles.Encode(Image, PdfRasterFileFormat.Png, CancellationToken.None);
 
-        using var bitmap = SKBitmap.Decode(file);
+        var bitmap = PdfImageFiles.Decode(file, CancellationToken.None);
         await Assert.That(bitmap.Width).IsEqualTo(Width);
         await Assert.That(bitmap.Height).IsEqualTo(Height);
-        var unpremultiplied = bitmap.GetPixel(0, 0);
+        var unpremultiplied = RasterTestPixels.At(bitmap, 0, 0);
         await Assert.That(Math.Abs(unpremultiplied.Red - Red)).IsLessThanOrEqualTo(1);
         await Assert.That(unpremultiplied.Alpha).IsEqualTo(Alpha);
+    }
+
+    /// <summary>Direct PNG encoding reads padded rows without copying the padding or losing alpha.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task PremultipliedPngReadsPaddedRows()
+    {
+        byte[] pixels = [Blue / Halve, Green / Halve, HalfRed, Alpha, 0, Blue, Green, Red, White];
+        const int stride = Bgra + 1;
+
+        var file = PdfRasterFiles.EncodePremultipliedBgra(pixels, 1, Height, stride, CancellationToken.None);
+
+        var bitmap = PdfImageFiles.Decode(file, CancellationToken.None);
+        await Assert.That(bitmap.Width).IsEqualTo(1);
+        await Assert.That(bitmap.Height).IsEqualTo(Height);
+        var top = RasterTestPixels.At(bitmap, 0, 0);
+        var bottom = RasterTestPixels.At(bitmap, 0, 1);
+        await Assert.That(Math.Abs(top.Red - Red)).IsLessThanOrEqualTo(1);
+        await Assert.That(top.Alpha).IsEqualTo(Alpha);
+        await Assert.That(bottom.Red).IsEqualTo(Red);
+        await Assert.That(bottom.Green).IsEqualTo(Green);
+        await Assert.That(bottom.Blue).IsEqualTo(Blue);
+        await Assert.That(bottom.Alpha).IsEqualTo(White);
     }
 
     /// <summary>A BMP file with alpha decodes to the same size and keeps the colour of an opaque pixel.</summary>
@@ -114,11 +137,11 @@ public sealed class PdfRasterFilesTests
     {
         var file = PdfRasterFiles.Encode(Image, PdfRasterFileFormat.Bmp, CancellationToken.None);
 
-        using var bitmap = SKBitmap.Decode(file);
+        var bitmap = PdfImageFiles.Decode(file, CancellationToken.None);
         await Assert.That(bitmap).IsNotNull();
         await Assert.That(bitmap.Width).IsEqualTo(Width);
         await Assert.That(bitmap.Height).IsEqualTo(Height);
-        var opaque = bitmap.GetPixel(1, 0);
+        var opaque = RasterTestPixels.At(bitmap, 1, 0);
         await Assert.That(opaque.Green).IsEqualTo(Green);
         await Assert.That(opaque.Blue).IsEqualTo(Blue);
     }
@@ -132,7 +155,7 @@ public sealed class PdfRasterFilesTests
 
         var file = PdfRasterFiles.Encode(grey, PdfRasterFileFormat.Bmp, CancellationToken.None);
 
-        using var bitmap = SKBitmap.Decode(file);
+        var bitmap = PdfImageFiles.Decode(file, CancellationToken.None);
         await Assert.That(bitmap).IsNotNull();
         await Assert.That(bitmap.Width).IsEqualTo(Width);
     }
@@ -144,9 +167,9 @@ public sealed class PdfRasterFilesTests
     {
         var file = PdfRasterFiles.Encode(Image, PdfRasterFileFormat.Jpeg, CancellationToken.None);
 
-        using var bitmap = SKBitmap.Decode(file);
+        var bitmap = RasterTestPixels.DecodeJpeg(file, CancellationToken.None);
         await Assert.That(bitmap.Width).IsEqualTo(Width);
-        var opaque = bitmap.GetPixel(1, 1);
+        var opaque = RasterTestPixels.At(bitmap, 1, 1);
         await Assert.That(Math.Abs(opaque.Red - Red)).IsLessThan(JpegTolerance);
     }
 

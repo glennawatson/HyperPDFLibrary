@@ -145,7 +145,7 @@ public sealed class PdfPngWriterTests
     /// <returns>A task.</returns>
     private static async Task AssertImage(PdfImageData image, byte type)
     {
-        var file = PdfPngWriter.Encode(image);
+        var file = PdfPngWriter.Encode(image, CancellationToken.None);
         await Assert.That(file.AsSpan(0, SignatureLength).SequenceEqual(FileMagic)).IsTrue();
 
         var chunks = ReadChunks(file);

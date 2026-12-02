@@ -5,6 +5,7 @@
 using System.Diagnostics;
 using System.Numerics;
 using HyperPdfLibrary.Drawing;
+using HyperPdfLibrary.Render.Managed.Raster;
 
 namespace HyperPdfLibrary.Render.Managed;
 
@@ -44,8 +45,20 @@ internal sealed record ManagedRenderShader(
     /// <summary>The colours along the gradient, made the first time they are asked for.</summary>
     private uint[]? _ramp;
 
+    /// <summary>The colour ramp rounded at the low phase of ordered dithering.</summary>
+    private uint[]? _lowRamp;
+
+    /// <summary>The colour ramp rounded at the high phase of ordered dithering.</summary>
+    private uint[]? _highRamp;
+
     /// <summary>Gets the premultiplied colours along a gradient, from its start to its end. Empty for an image pattern.</summary>
     internal uint[] Ramp => Volatile.Read(ref _ramp) ?? Interlocked.CompareExchange(ref _ramp, BuildRamp(), null) ?? Volatile.Read(ref _ramp)!;
+
+    /// <summary>Gets the ramp rounded down more often than the plain ramp.</summary>
+    internal uint[] LowRamp => Volatile.Read(ref _lowRamp) ?? Interlocked.CompareExchange(ref _lowRamp, BuildRamp(OrderedDither.Low), null) ?? Volatile.Read(ref _lowRamp)!;
+
+    /// <summary>Gets the ramp rounded up more often than the plain ramp.</summary>
+    internal uint[] HighRamp => Volatile.Read(ref _highRamp) ?? Interlocked.CompareExchange(ref _highRamp, BuildRamp(OrderedDither.High), null) ?? Volatile.Read(ref _highRamp)!;
 
     /// <summary>Gets the premultiplied colour painted before the start of a gradient: its first stop, which is clear when the gradient is not extended.</summary>
     internal uint Before => Colors.Length > 0 ? Mix(Colors[0], Colors[0], 0F) : 0;
@@ -69,19 +82,21 @@ internal sealed record ManagedRenderShader(
     /// <param name="from">The colour at weight 0.</param>
     /// <param name="to">The colour at weight 1.</param>
     /// <param name="weight">The weight of the second colour.</param>
+    /// <param name="rounding">The amount added before truncating each colour channel.</param>
     /// <returns>The premultiplied pixel, with blue in the lowest byte.</returns>
-    private static uint Mix(PdfColor from, PdfColor to, float weight)
+    private static uint Mix(PdfColor from, PdfColor to, float weight, float rounding = OrderedDither.Centre)
     {
         var alpha = (from.Alpha + ((to.Alpha - from.Alpha) * weight)) / Full;
-        var red = (uint)MathF.Round((from.Red + ((to.Red - from.Red) * weight)) * alpha);
-        var green = (uint)MathF.Round((from.Green + ((to.Green - from.Green) * weight)) * alpha);
-        var blue = (uint)MathF.Round((from.Blue + ((to.Blue - from.Blue) * weight)) * alpha);
+        var red = (uint)(((from.Red + ((to.Red - from.Red) * weight)) * alpha) + rounding);
+        var green = (uint)(((from.Green + ((to.Green - from.Green) * weight)) * alpha) + rounding);
+        var blue = (uint)(((from.Blue + ((to.Blue - from.Blue) * weight)) * alpha) + rounding);
         return blue | (green << GreenShift) | (red << RedShift) | ((uint)MathF.Round(alpha * Full) << AlphaShift);
     }
 
     /// <summary>Works out the colours along the gradient by mixing each pair of stops.</summary>
+    /// <param name="rounding">The amount added before truncating each colour channel.</param>
     /// <returns>The premultiplied colours, or none when the gradient has no stops.</returns>
-    private uint[] BuildRamp()
+    private uint[] BuildRamp(float rounding = OrderedDither.Centre)
     {
         if (Colors.Length == 0)
         {
@@ -101,7 +116,7 @@ internal sealed record ManagedRenderShader(
             var next = Math.Min(stop + 1, Colors.Length - 1);
             var span = PositionOf(next) - PositionOf(stop);
             var weight = span > 0 ? Math.Clamp((at - PositionOf(stop)) / span, 0F, 1F) : 0F;
-            ramp[i] = Mix(Colors[stop], Colors[next], weight);
+            ramp[i] = Mix(Colors[stop], Colors[next], weight, rounding);
         }
 
         return ramp;

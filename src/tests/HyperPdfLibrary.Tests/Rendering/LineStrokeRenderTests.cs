@@ -16,7 +16,7 @@ public sealed class LineStrokeRenderTests
     /// <summary>The segment, with fractional ends so edge pixels carry partial coverage.</summary>
     private const string Segment = "10.3 12.7 m 90.45 60.2 l";
 
-    /// <summary>The same segment with its end repeated, which Skia's stroker skips but which is three commands to the recogniser.</summary>
+    /// <summary>The same segment with its end repeated as a third path command.</summary>
     private const string RepeatedEnd = "10.3 12.7 m 90.45 60.2 l 90.45 60.2 l";
 
     /// <summary>Strokes of different widths, caps and dashes give the same pixels as the equal path.</summary>

@@ -85,10 +85,10 @@ public sealed class RecordingReuseTests
     public async Task InterpreterReuseBelongsToTheHostServices()
     {
         var bytes = new RenderTestPdf(Size, Size).ToBytes();
-        var shared = SkiaTestRegistration.CreateServices();
+        var shared = ManagedTestRegistration.CreateServices();
         using var firstDocument = PdfDocumentReader.OpenWith(bytes, new PdfOpenOptions { DrawingServices = shared });
         using var secondDocument = PdfDocumentReader.OpenWith(bytes, new PdfOpenOptions { DrawingServices = shared });
-        using var isolatedDocument = PdfDocumentReader.OpenWith(bytes, new PdfOpenOptions { DrawingServices = SkiaTestRegistration.CreateServices() });
+        using var isolatedDocument = PdfDocumentReader.OpenWith(bytes, new PdfOpenOptions { DrawingServices = ManagedTestRegistration.CreateServices() });
         var device = new NullPictureDevice(new(0, 0, Size, Size));
         var first = ContentInterpreter.Rent(PdfDocumentRendering.GetRenderCache(firstDocument), device, 0);
         first.Dispose();
@@ -105,9 +105,9 @@ public sealed class RecordingReuseTests
     public async Task TextBuildReuseBelongsToTheHostServices()
     {
         var bytes = new RenderTestPdf(Size, Size).ToBytes();
-        var shared = SkiaTestRegistration.CreateServices();
+        var shared = ManagedTestRegistration.CreateServices();
         using var secondDocument = PdfDocumentReader.OpenWith(bytes, new PdfOpenOptions { DrawingServices = shared });
-        using var isolatedDocument = PdfDocumentReader.OpenWith(bytes, new PdfOpenOptions { DrawingServices = SkiaTestRegistration.CreateServices() });
+        using var isolatedDocument = PdfDocumentReader.OpenWith(bytes, new PdfOpenOptions { DrawingServices = ManagedTestRegistration.CreateServices() });
         TextPageBuildState first;
         using (var firstDocument = PdfDocumentReader.OpenWith(bytes, new PdfOpenOptions { DrawingServices = shared }))
         {
@@ -159,8 +159,8 @@ public sealed class RecordingReuseTests
     {
         var page = new PdfRect(0, 0, Size, Size);
         var other = new PdfRect(0, 0, Size, Size + 1);
-        var clips = SkiaTestRegistration.CreateServices().PageClips;
-        var separate = SkiaTestRegistration.CreateServices().PageClips;
+        var clips = ManagedTestRegistration.CreateServices().PageClips;
+        var separate = ManagedTestRegistration.CreateServices().PageClips;
 
         await Assert.That(clips.Get(page)).IsSameReferenceAs(clips.Get(page));
         await Assert.That(clips.Get(other).Bounds.Bottom).IsEqualTo(Size + 1);
@@ -191,10 +191,10 @@ public sealed class RecordingReuseTests
     public async Task MarkedContentReuseBelongsToTheHostServices()
     {
         var bytes = new RenderTestPdf(Size, Size) { Content = "/Span << /MCID 0 >> BDC 0 0 50 50 re f EMC" }.ToBytes();
-        var shared = SkiaTestRegistration.CreateServices();
+        var shared = ManagedTestRegistration.CreateServices();
         using var firstDocument = PdfDocumentReader.OpenWith(bytes, new PdfOpenOptions { DrawingServices = shared });
         using var secondDocument = PdfDocumentReader.OpenWith(bytes, new PdfOpenOptions { DrawingServices = shared });
-        var isolated = SkiaTestRegistration.CreateServices();
+        var isolated = ManagedTestRegistration.CreateServices();
         using var isolatedDocument = PdfDocumentReader.OpenWith(bytes, new PdfOpenOptions { DrawingServices = isolated });
         _ = MarkedContentRecorder.Record(firstDocument, PdfDocumentPages.GetPage(firstDocument, 0));
         var first = shared.MarkedContentRecorders.Take();

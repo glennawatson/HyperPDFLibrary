@@ -26,7 +26,7 @@ internal static class OptimizerTestKit
     /// <returns>The output and report.</returns>
     internal static OptimizedFile Optimize(byte[] pdf, in PdfOptimizeOptions options)
     {
-        using var document = SkiaTestRegistration.Open(pdf, null);
+        using var document = ManagedTestRegistration.Open(pdf, null);
         using var output = new MemoryStream();
         var report = PdfOptimizer.Optimize(document, output, options);
         return new(output.ToArray(), report);

@@ -26,7 +26,7 @@ internal sealed class RenderTestPage : IDisposable
     /// <param name="fontFactory">The document's font loader.</param>
     internal RenderTestPage(byte[] pdf, Func<PdfDictionary, PdfFont?>? fontFactory)
     {
-        Document = PdfDocumentReader.OpenWith(pdf, new PdfOpenOptions { FontFactory = fontFactory, DrawingServices = SkiaTestRegistration.CreateServices() });
+        Document = PdfDocumentReader.OpenWith(pdf, new PdfOpenOptions { FontFactory = fontFactory, DrawingServices = ManagedTestRegistration.CreateServices() });
         Renderer = new(Document);
     }
 

@@ -14,4 +14,8 @@ namespace HyperPdfLibrary.Render.Managed.Raster;
 /// <param name="Alpha">How opaque the mesh is, where 255 is fully.</param>
 /// <param name="Blend">How the mesh mixes with what is under it.</param>
 [DebuggerDisplay("MeshJob: alpha {Alpha}")]
-internal readonly record struct MeshJob(ManagedRenderShader? Ramp, Matrix3x2 ToDevice, uint Alpha, PdfBlendMode Blend);
+internal readonly record struct MeshJob(ManagedRenderShader? Ramp, Matrix3x2 ToDevice, uint Alpha, PdfBlendMode Blend)
+{
+    /// <summary>Gets a value indicating whether the mesh asks for colour dithering.</summary>
+    internal bool Dither { get; init; }
+}

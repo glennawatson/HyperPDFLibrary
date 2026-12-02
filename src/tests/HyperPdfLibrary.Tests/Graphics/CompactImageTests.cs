@@ -5,12 +5,11 @@
 using HyperPdfLibrary.Drawing;
 using HyperPdfLibrary.Graphics.Images;
 using HyperPdfLibrary.Objects;
-using HyperPdfLibrary.Rendering;
-using SkiaSharp;
+using HyperPdfLibrary.Render.Managed.Images;
 
 namespace HyperPdfLibrary.Tests.Graphics;
 
-/// <summary>Checks that greyscale and bilevel images decode to one gray byte per pixel with the same pixels as BGRA, and that Skia owns the decoder's memory.</summary>
+/// <summary>Checks compact greyscale decoding and the managed renderer's use of the decoded pixels.</summary>
 public sealed class CompactImageTests
 {
     /// <summary>The bytes in a BGRA pixel.</summary>
@@ -149,26 +148,22 @@ public sealed class CompactImageTests
         await Assert.That(image.Pixels.Length).IsEqualTo(AlignedWidth * Height * BytesPerPixel);
     }
 
-    /// <summary>A large gray image becomes a Skia gray image that uses the decoder's own memory.</summary>
+    /// <summary>A large gray image uses the decoder's array without expanding it to colour pixels.</summary>
     /// <returns>A task.</returns>
     [Test]
-    public async Task SkiaOwnsThePinnedPixels()
+    public async Task ManagedImageReusesDecodedPixels()
     {
         var gray = PdfImageDecoder.DecodeCompact(GrayImage(ByteBits, AlignedWidth, false))!;
 
-        using var wrapper = SkiaTestRegistration.CreateServices().Backend.CreateImage(gray);
+        using var wrapper = ManagedTestRegistration.CreateServices().Backend.CreateImage(gray);
         await Assert.That(wrapper).IsNotNull();
-        var image = SkiaResources.Image(wrapper!);
-
-        await Assert.That(gray.IsPinned).IsTrue();
-        await Assert.That(image.ColorType).IsEqualTo(SKColorType.Gray8);
-        await Assert.That(image.Info.BytesPerPixel).IsEqualTo(1);
-        using var pixmap = image.PeekPixels();
-        await Assert.That(SharesPixelMemory(pixmap, gray.Pixels)).IsTrue();
-        await Assert.That(pixmap.GetPixelSpan<byte>()[..AlignedWidth].SequenceEqual(gray.Pixels.AsSpan(0, AlignedWidth))).IsTrue();
+        var image = (ManagedRenderImage)wrapper!;
+        await Assert.That(image.Kind).IsEqualTo(ImagePixelKind.Gray);
+        await Assert.That(image.RowBytes).IsEqualTo(AlignedWidth);
+        await Assert.That(image.Pixels).IsSameReferenceAs(gray.Pixels);
     }
 
-    /// <summary>Skia draws a gray image the same way as the equal BGRA pixels, including when it is scaled down.</summary>
+    /// <summary>Downscaled grey and equivalent BGRA images draw alike.</summary>
     /// <returns>A task.</returns>
     [Test]
     public async Task GrayAndBgraImagesDrawAlike()
@@ -184,11 +179,13 @@ public sealed class CompactImageTests
             bgra[(i * BytesPerPixel) + AlphaByte] = White;
         }
 
-        using var grayImage = SKImage.FromPixelCopy(new(Side, Side, SKColorType.Gray8, SKAlphaType.Opaque), gray, Side);
-        using var bgraImage = SKImage.FromPixelCopy(new(Side, Side, SKColorType.Bgra8888, SKAlphaType.Premul), bgra, Side * BytesPerPixel);
+        var backend = ManagedTestRegistration.CreateServices().Backend;
+        using var grayImage = backend.CreateImage(new(Side, Side, PdfImagePixelFormat.Gray8), gray, Side);
+        using var bgraImage = backend.CreateImage(new(Side, Side, PdfImagePixelFormat.Bgra8888), bgra, Side * BytesPerPixel);
 
-        var fromGray = Draw(grayImage);
-        var fromBgra = Draw(bgraImage);
+        var session = backend.GetDrawingSession();
+        var fromGray = Draw(session, grayImage);
+        var fromBgra = Draw(session, bgraImage);
 
         var worst = 0;
         for (var i = 0; i < fromGray.Length; i++)
@@ -199,32 +196,20 @@ public sealed class CompactImageTests
         await Assert.That(worst).IsLessThanOrEqualTo(Tolerance);
     }
 
-    /// <summary>Checks that the native pixmap uses the decoder's pixel array without copying.</summary>
-    /// <param name="pixmap">The borrowed native pixels.</param>
-    /// <param name="pixels">The decoder's managed pixels.</param>
-    /// <returns>True when both buffers have the same address.</returns>
-    private static unsafe bool SharesPixelMemory(SKPixmap pixmap, byte[] pixels)
-    {
-        fixed (byte* pointer = pixels)
-        {
-            return pixmap.GetPixels() == (nint)pointer;
-        }
-    }
-
-    /// <summary>Draws an image scaled down with mipmapped linear sampling, as the renderer draws scans.</summary>
+    /// <summary>Draws an image scaled down as the renderer draws scans.</summary>
+    /// <param name="session">The drawing session.</param>
     /// <param name="image">The image.</param>
     /// <returns>The BGRA pixels.</returns>
-    private static byte[] Draw(SKImage image)
+    /// <exception cref="InvalidOperationException">The image could not be drawn.</exception>
+    private static byte[] Draw(IPdfDrawingSession session, IPdfRenderImage image)
     {
-        using var bitmap = new SKBitmap(Target, Target, SKColorType.Bgra8888, SKAlphaType.Premul);
-        using var canvas = new SKCanvas(bitmap);
-        canvas.Clear(SKColors.White);
-        using var paint = new SKPaint { IsAntialias = true };
-        SKRect source = new(0, 0, Side, Side);
-        SKRect destination = new(0, 0, Target, Target);
-        SKSamplingOptions sampling = new(SKFilterMode.Linear, SKMipmapMode.Linear);
-        canvas.DrawImage(image, source, destination, sampling, paint);
-        return bitmap.GetPixelSpan().ToArray();
+        var pixels = new byte[Target * Target * BytesPerPixel];
+        if (!session.DrawImage(image, new(pixels, Target, Target, Target * BytesPerPixel)))
+        {
+            throw new InvalidOperationException("The test image could not be drawn.");
+        }
+
+        return pixels;
     }
 
     /// <summary>Creates a gray image stream of scattered samples.</summary>

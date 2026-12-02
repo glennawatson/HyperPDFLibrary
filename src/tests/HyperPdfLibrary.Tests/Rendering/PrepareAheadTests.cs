@@ -30,7 +30,7 @@ public sealed class PrepareAheadTests
     [Test]
     public async Task PreparedNeighbourIsCached()
     {
-        using var document = SkiaTestRegistration.Open(TestPdf.Create(PageCount), null);
+        using var document = ManagedTestRegistration.Open(TestPdf.Create(PageCount), null);
         using var renderer = new PdfPageRenderer(document);
         Draw(renderer, 0);
 
@@ -48,7 +48,7 @@ public sealed class PrepareAheadTests
     [Test]
     public async Task NeighbourDoesNotDisplaceTheDrawnPage()
     {
-        using var document = SkiaTestRegistration.Open(TestPdf.Create(PageCount), null);
+        using var document = ManagedTestRegistration.Open(TestPdf.Create(PageCount), null);
         using var renderer = new PdfPageRenderer(document, PdfRenderOptions.Default with { PictureCacheBytes = 1 });
         Draw(renderer, 0);
         var drawnBytes = renderer.PictureBytes;
@@ -65,7 +65,7 @@ public sealed class PrepareAheadTests
     [Test]
     public async Task OrdinaryPrepareTakesTheNewestPlace()
     {
-        using var document = SkiaTestRegistration.Open(TestPdf.Create(PageCount), null);
+        using var document = ManagedTestRegistration.Open(TestPdf.Create(PageCount), null);
         using var renderer = new PdfPageRenderer(document, PdfRenderOptions.Default with { PictureCacheBytes = 1 });
         Draw(renderer, 0);
 
@@ -81,7 +81,7 @@ public sealed class PrepareAheadTests
     [Test]
     public async Task MissingPageIsNotPrepared()
     {
-        using var document = SkiaTestRegistration.Open(TestPdf.Create(1), null);
+        using var document = ManagedTestRegistration.Open(TestPdf.Create(1), null);
         using var renderer = new PdfPageRenderer(document);
 
         await Assert.That(renderer.PrepareAhead(Request(PageCount), CancellationToken.None)).IsFalse();
@@ -92,7 +92,7 @@ public sealed class PrepareAheadTests
     [Test]
     public async Task CancelledTokenStopsPreparation()
     {
-        using var document = SkiaTestRegistration.Open(TestPdf.Create(PageCount), null);
+        using var document = ManagedTestRegistration.Open(TestPdf.Create(PageCount), null);
         using var renderer = new PdfPageRenderer(document);
         using var source = new CancellationTokenSource();
         await source.CancelAsync();

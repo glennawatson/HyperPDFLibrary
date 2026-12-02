@@ -19,13 +19,13 @@ internal static class TaggedTestDocument
         FontFactory = static dictionary => IsTestFont(dictionary) ? new TaggedTestFont(dictionary) : PdfFontLoader.Load(dictionary),
     });
 
-    /// <summary>Opens PDF bytes with the tagged test font and Skia drawing services, so images are decoded and their places recorded.</summary>
+    /// <summary>Opens PDF bytes with the tagged test font and drawing services so image positions are recorded.</summary>
     /// <param name="bytes">The PDF bytes.</param>
     /// <returns>The opened document.</returns>
     internal static PdfDocument OpenWithImages(byte[] bytes) => PdfDocumentReader.OpenWith(bytes, new PdfOpenOptions
     {
         FontFactory = static dictionary => IsTestFont(dictionary) ? new TaggedTestFont(dictionary) : null,
-        DrawingServices = SkiaTestRegistration.CreateServices(),
+        DrawingServices = ManagedTestRegistration.CreateServices(),
     });
 
     /// <summary>Determines whether a font dictionary names the test font.</summary>

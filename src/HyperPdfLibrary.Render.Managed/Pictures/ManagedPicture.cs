@@ -32,6 +32,12 @@ internal sealed class ManagedPicture(PictureOp[] ops, RasterStyle style) : IPdfR
     /// <inheritdoc/>
     public long ApproximateBytesUsed => (long)_ops.Length * BytesPerOp;
 
+    /// <summary>Gets the drawing steps in order.</summary>
+    internal ReadOnlySpan<PictureOp> Operations => _ops;
+
+    /// <summary>Gets the bounds actually occupied by a tiling cell when it does not fill its period.</summary>
+    internal PdfRect? TileContentBounds { get; init; }
+
     /// <inheritdoc/>
     public void Dispose()
     {
@@ -100,7 +106,7 @@ internal sealed class ManagedPicture(PictureOp[] ops, RasterStyle style) : IPdfR
             return default;
         }
 
-        canvas.Gradients.Set(gradient, toGradient, alpha);
+        canvas.Gradients.Set(gradient, toGradient, alpha, op.Dither);
         return new(0, RasterShaderKind.Gradient) { Blend = op.Blend };
     }
 
@@ -158,6 +164,13 @@ internal sealed class ManagedPicture(PictureOp[] ops, RasterStyle style) : IPdfR
                     break;
                 }
 
+            case PictureOpKind.ClipStroke when op.Path is { } path:
+                {
+                    var width = canvas.Style.FitStroke(path, op.Stroke.Width, ref matrix, op.Flag);
+                    canvas.ClipStroke(path, matrix, op.Stroke with { Width = width });
+                    break;
+                }
+
             case PictureOpKind.Fill when op.Path is { } path && op.IsText:
                 {
                     canvas.FillText(path, matrix, paint);
@@ -172,7 +185,8 @@ internal sealed class ManagedPicture(PictureOp[] ops, RasterStyle style) : IPdfR
 
             case PictureOpKind.Stroke when op.Path is { } path:
                 {
-                    canvas.StrokePath(path, matrix, op.Stroke with { Width = canvas.Style.FitWidth(op.Stroke.Width, matrix, op.Flag) }, paint);
+                    var width = canvas.Style.FitStroke(path, op.Stroke.Width, ref matrix, op.Flag);
+                    canvas.StrokePath(path, matrix, op.Stroke with { Width = width }, paint);
                     break;
                 }
 
@@ -190,7 +204,7 @@ internal sealed class ManagedPicture(PictureOp[] ops, RasterStyle style) : IPdfR
 
             case PictureOpKind.Mesh when op.Vertices is { } chunks:
                 {
-                    canvas.DrawMesh(chunks, new(op.Shader, matrix, (uint)MathF.Round(Math.Clamp(op.Alpha, 0F, 1F) * Full), op.Blend));
+                    canvas.DrawMesh(chunks, new(op.Shader, matrix, (uint)MathF.Round(Math.Clamp(op.Alpha, 0F, 1F) * Full), op.Blend) { Dither = op.Dither });
                     break;
                 }
 
