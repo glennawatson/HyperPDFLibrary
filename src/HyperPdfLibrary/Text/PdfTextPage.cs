@@ -357,6 +357,37 @@ public sealed class PdfTextPage
         TextSearch.FindAll(FoldedFor(options), query, options, matches, static (visitor, first, last) => visitor.Report(first, last));
     }
 
+    /// <summary>
+    /// Appends the words of the page in character order. A word is a run of characters between whitespace, generated spaces and
+    /// line breaks, and glyphs with neither text nor a code. Characters are in logical order, so a right-to-left word reads in
+    /// logical order and combining marks stay with their base letter. A word's text is the page text of its characters, so a
+    /// line-end hyphen that splits a word is left out and the two halves are separate words. A run with no text is not a word.
+    /// </summary>
+    /// <param name="output">The list receiving the words.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="output"/> is null.</exception>
+    public void GetWords(List<PdfTextWord> output)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        TextWords.Visit(
+            this,
+            (Page: this, Output: output),
+            static (state, range, box) => state.Output.Add(new(state.Page.GetText(range.Start, range.Count), box, range.Start, range.Count)));
+    }
+
+    /// <summary>Visits the words of the page in character order without building their text or an intermediate list.</summary>
+    /// <typeparam name="TState">The caller's state passed to each visit.</typeparam>
+    /// <param name="state">The caller's state.</param>
+    /// <param name="visit">
+    /// Receives each word's characters and its box in user space; the box joins the shown characters and is empty when the
+    /// word has none. <see cref="GetTextSpan"/> reads the text.
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="visit"/> is null.</exception>
+    public void GetWords<TState>(TState state, Action<TState, PdfTextRange, PdfRectangle> visit)
+    {
+        ArgumentNullException.ThrowIfNull(visit);
+        TextWords.Visit(this, state, visit);
+    }
+
     /// <summary>Gets the web and email addresses written on the page.</summary>
     /// <returns>The links, in page order.</returns>
     public IReadOnlyList<PdfWebLink> GetWebLinks()
