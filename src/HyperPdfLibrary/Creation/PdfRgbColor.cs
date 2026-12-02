@@ -13,6 +13,15 @@ namespace HyperPdfLibrary.Creation;
 [DebuggerDisplay("PdfRgbColor: rgb({Red}, {Green}, {Blue})")]
 public readonly record struct PdfRgbColor(float Red, float Green, float Blue)
 {
+    /// <summary>The highest packed RGB value.</summary>
+    private const uint MaxRgb24 = 0xFFFFFF;
+
+    /// <summary>The red channel's shift in a packed RGB value.</summary>
+    private const int RedShift = 16;
+
+    /// <summary>The green channel's shift in a packed RGB value.</summary>
+    private const int GreenShift = 8;
+
     /// <summary>Gets black (<c>0, 0, 0</c>).</summary>
     public static PdfRgbColor Black => new(0F, 0F, 0F);
 
@@ -21,6 +30,19 @@ public readonly record struct PdfRgbColor(float Red, float Green, float Blue)
 
     /// <summary>Gets a value indicating whether every channel is zero (black).</summary>
     internal bool IsBlack => Red == 0F && Green == 0F && Blue == 0F;
+
+    /// <summary>Converts a packed RGB colour such as 0x336699 to unit-range components.</summary>
+    /// <param name="rgb">A 24-bit colour in 0xRRGGBB order, without an alpha channel.</param>
+    /// <returns>The RGB colour.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The value is greater than 0xFFFFFF.</exception>
+    public static PdfRgbColor FromRgb24(uint rgb)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rgb, MaxRgb24);
+        return new(
+            (rgb >> RedShift) / (float)byte.MaxValue,
+            ((rgb >> GreenShift) & byte.MaxValue) / (float)byte.MaxValue,
+            (rgb & byte.MaxValue) / (float)byte.MaxValue);
+    }
 
     /// <summary>Validates that every colour channel is between 0 and 1 inclusive.</summary>
     /// <exception cref="ArgumentOutOfRangeException">A channel is outside <c>[0, 1]</c> or <see cref="float.NaN"/>.</exception>

@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 
 namespace HyperPdfLibrary.Creation;
 
@@ -31,7 +32,7 @@ namespace HyperPdfLibrary.Creation;
 public sealed record PdfFlowTable(IReadOnlyList<PdfTableRow> Rows) : PdfFlowBlock
 {
     /// <summary>The default cell padding in points.</summary>
-    private const float DefaultPadding = 4F;
+    internal const float DefaultPadding = 4F;
 
     /// <summary>The default border width in points.</summary>
     private const float DefaultBorderWidth = 0.5F;
@@ -69,6 +70,9 @@ public sealed record PdfFlowTable(IReadOnlyList<PdfTableRow> Rows) : PdfFlowBloc
     /// <summary>Gets the stroke of the cell borders, or <see langword="null"/> for a table with no borders.</summary>
     public PdfStroke? Border { get; init; } = PdfStroke.Black(DefaultBorderWidth);
 
+    /// <summary>Gets which lines the border draws; the default is a full grid.</summary>
+    public PdfTableBorderMode BorderMode { get; init; }
+
     /// <summary>Gets the default font for body cells, or <see langword="null"/> to use <see cref="PdfFlowOptions.BodyFont"/>.</summary>
     public PdfCanvasFont? BodyFont { get; init; }
 
@@ -83,4 +87,158 @@ public sealed record PdfFlowTable(IReadOnlyList<PdfTableRow> Rows) : PdfFlowBloc
 
     /// <summary>Gets the ordered fallback fonts for cells in this table, or <see langword="null"/> to inherit <see cref="PdfFlowOptions.FallbackFonts"/>.</summary>
     public IReadOnlyList<PdfCanvasFont>? FallbackFonts { get; init; }
+
+    /// <summary>Builds a full-width table with one repeating header row and one body row per record.</summary>
+    /// <typeparam name="T">The type of record in each body row.</typeparam>
+    /// <param name="records">The records in display order, enumerated once.</param>
+    /// <param name="columns">One or more columns in display order; each selector runs once per record.</param>
+    /// <param name="cancellationToken">Cancels the conversion between rows.</param>
+    /// <returns>A table that contains only the header if the sequence is empty.</returns>
+    /// <exception cref="ArgumentNullException">The records sequence, a column or the result of a cell style callback is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">There are no columns, a width is invalid or a styled cell spans more or less than one row or column.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public static PdfFlowTable FromRecords<T>(IEnumerable<T> records, ReadOnlySpan<PdfTableColumn<T>> columns, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+        ArgumentOutOfRangeException.ThrowIfZero(columns.Length, nameof(columns));
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var header = new PdfTableCell[columns.Length];
+        var sizes = new PdfTableColumnWidth[columns.Length];
+        var alignments = new PdfTableAlignment[columns.Length];
+        for (var i = 0; i < columns.Length; i++)
+        {
+            var column = columns[i];
+            ArgumentNullException.ThrowIfNull(column, nameof(columns));
+            column.Width.Validate();
+            header[i] = new(column.Header);
+            sizes[i] = column.Width;
+            alignments[i] = column.Alignment;
+        }
+
+        var rows = new List<PdfTableRow> { new(header) };
+        foreach (var record in records)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var cells = new PdfTableCell[columns.Length];
+            for (var i = 0; i < columns.Length; i++)
+            {
+                var column = columns[i];
+                var cell = new PdfTableCell(column.TextSelector(record) ?? string.Empty);
+                if (column.StyleCell is { } style)
+                {
+                    cell = style(record, cell);
+                    ArgumentNullException.ThrowIfNull(cell);
+                    ArgumentOutOfRangeException.ThrowIfNotEqual(cell.ColumnSpan, 1);
+                    ArgumentOutOfRangeException.ThrowIfNotEqual(cell.RowSpan, 1);
+                }
+
+                cells[i] = cell;
+            }
+
+            rows.Add(new(cells));
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return new(rows) { FillAvailableWidth = true, ColumnSizing = sizes, ColumnAlignments = alignments };
+    }
+
+    /// <summary>Returns a copy with backgrounds applied to header rows and every second body row.</summary>
+    /// <param name="header">The header background, or null to leave header cells unchanged.</param>
+    /// <param name="alternatingBody">The background for the second, fourth and subsequent even body rows, or null for no banding.</param>
+    /// <param name="cancellationToken">Cancels the colouring between rows.</param>
+    /// <returns>The styled table. Explicit cell backgrounds take precedence, and spanning cells use their starting row.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">A colour component is not between zero and one.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public PdfFlowTable WithRowShading(PdfRgbColor? header, PdfRgbColor? alternatingBody, CancellationToken cancellationToken) =>
+        WithRowColors(header, alternatingBody, null, cancellationToken);
+
+    /// <summary>Applies reusable table colours, padding and borders without overriding explicitly coloured cells.</summary>
+    /// <param name="style">The appearance to apply to the table and its header and body cells.</param>
+    /// <param name="cancellationToken">Cancels the styling between rows.</param>
+    /// <returns>A styled copy of the table.</returns>
+    /// <exception cref="ArgumentNullException">The style is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A colour is invalid or a dimension is negative or not finite.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public PdfFlowTable WithStyle(PdfFlowTableStyle style, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(style);
+        style.BodyTextColor.Validate();
+        ValidateDimension(style.CellPadding, nameof(style.CellPadding));
+        if (style.Border is { } border)
+        {
+            new PdfRgbColor(border.Red, border.Green, border.Blue).Validate();
+            ValidateDimension(border.Width, nameof(border.Width));
+        }
+
+        var table = WithRowColors(style.HeaderBackground, style.AlternatingBodyBackground, style.HeaderTextColor, cancellationToken);
+        return table with { TextColor = style.BodyTextColor, CellPadding = style.CellPadding, Border = style.Border, BorderMode = style.BorderMode };
+    }
+
+    /// <summary>Applies row colours without replacing explicit cell colours.</summary>
+    /// <param name="row">The row to shade.</param>
+    /// <param name="background">The background colour.</param>
+    /// <param name="text">The text colour.</param>
+    /// <returns>The coloured row.</returns>
+    private static PdfTableRow ColorRow(PdfTableRow row, PdfRgbColor? background, PdfRgbColor? text)
+    {
+        if (background is null && text is null)
+        {
+            return row;
+        }
+
+        var cells = new PdfTableCell[row.Cells.Count];
+        for (var i = 0; i < cells.Length; i++)
+        {
+            var cell = row.Cells[i];
+            var fill = cell.BackgroundColor ?? background;
+            var ink = cell.TextColor ?? text;
+            cells[i] = fill == cell.BackgroundColor && ink == cell.TextColor
+                ? cell
+                : cell with { BackgroundColor = fill, TextColor = ink };
+        }
+
+        return row with { Cells = cells };
+    }
+
+    /// <summary>Rejects invalid dimensions before applying a style.</summary>
+    /// <param name="value">The dimension in points.</param>
+    /// <param name="name">The name used if the dimension is invalid.</param>
+    private static void ValidateDimension(float value, string name)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(value, name);
+        ArgumentOutOfRangeException.ThrowIfEqual(float.IsFinite(value), false, name);
+    }
+
+    /// <summary>Applies row colours to cells with no explicit colour.</summary>
+    /// <param name="header">The header background.</param>
+    /// <param name="alternatingBody">The background of alternating body rows.</param>
+    /// <param name="headerText">The colour of header text.</param>
+    /// <param name="cancellationToken">Cancels the colouring between rows.</param>
+    /// <returns>A copy with the row colours applied.</returns>
+    private PdfFlowTable WithRowColors(PdfRgbColor? header, PdfRgbColor? alternatingBody, PdfRgbColor? headerText, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        header?.Validate();
+        alternatingBody?.Validate();
+        headerText?.Validate();
+        if (header is null && alternatingBody is null && headerText is null)
+        {
+            return this;
+        }
+
+        var headerRows = Math.Clamp(HeaderRows, 0, Rows.Count);
+        var rows = new PdfTableRow[Rows.Count];
+        for (var i = 0; i < rows.Length; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var row = Rows[i];
+            var bodyBackground = ((i - headerRows) & 1) == 1 ? alternatingBody : null;
+            rows[i] = i < headerRows ? ColorRow(row, header, headerText) : ColorRow(row, bodyBackground, null);
+        }
+
+        return this with { Rows = rows };
+    }
 }

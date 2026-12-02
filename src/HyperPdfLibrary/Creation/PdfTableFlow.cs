@@ -354,11 +354,21 @@ internal static class PdfTableFlow
     /// <param name="height">The height of the row slice.</param>
     private static void DrawBackgrounds(ref FlowRun run, ref TableLayout layout, PdfTableRow row, float top, float height)
     {
-        for (var c = 0; c < layout.Columns && c < row.Cells.Count; c++)
+        var columnCount = Math.Min(layout.Columns, row.Cells.Count);
+        var mergeFills = layout.Table.BorderMode == PdfTableBorderMode.Horizontal;
+        for (var c = 0; c < columnCount; c++)
         {
             if (row.Cells[c].BackgroundColor is not { } bg)
             {
                 continue;
+            }
+
+            var left = layout.Lefts[c];
+
+            // Paint adjoining cells as one fill so antialiasing cannot show seams in an otherwise continuous band.
+            while (mergeFills && c + 1 < columnCount && row.Cells[c + 1].BackgroundColor == bg)
+            {
+                c++;
             }
 
             run.CloseContent();
@@ -368,7 +378,7 @@ internal static class PdfTableFlow
                 run.Canvas.BeginArtifact(PdfArtifactKind.Layout);
             }
 
-            run.Canvas.FillRectangle(bg.Red, bg.Green, bg.Blue, layout.Lefts[c], top - height, layout.GetWidth(c), height);
+            run.Canvas.FillRectangle(bg.Red, bg.Green, bg.Blue, left, top - height, layout.Lefts[c + 1] - left, height);
             if (wrap)
             {
                 run.Canvas.EndArtifact();
@@ -444,8 +454,16 @@ internal static class PdfTableFlow
         }
 
         var left = layout.Lefts[0];
-        var dividers = layout.Lefts.AsSpan(1, layout.Columns - 1);
-        canvas.StrokeRectangleWithDividers(stroke, left, top, layout.Lefts[layout.Columns] - left, height, dividers);
+        var right = layout.Lefts[layout.Columns];
+        if (layout.Table.BorderMode == PdfTableBorderMode.Horizontal)
+        {
+            canvas.StrokeHorizontalEdges(stroke, left, right, top, top - height);
+        }
+        else
+        {
+            var dividers = layout.Lefts.AsSpan(1, layout.Columns - 1);
+            canvas.StrokeRectangleWithDividers(stroke, left, top, right - left, height, dividers);
+        }
 
         if (wrap)
         {

@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Diagnostics;
 using HyperPdfLibrary.Creation;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Drawing;
@@ -121,11 +122,13 @@ public static class EndToEndExample
     public static byte[] CreateDocumentBytes(CancellationToken cancellationToken)
     {
         var creator = new PdfDocumentCreator(new() { Title = "HyperPDF End-to-End Example", Author = "HyperPDF", Language = "en-AU", Tagged = true, UaClaim = PdfUaConformance.Part2 });
-
-        var bodyFont = creator.EmbedFont(PdfBundledFonts.Open(PdfBundledFontFamily.Sans, bold: false, italic: false).Source!);
-        var headingFont = creator.EmbedFont(PdfBundledFonts.Open(PdfBundledFontFamily.Sans, bold: true, italic: false).Source!);
+        var style = PdfFlowTableStyle.Report;
+        var options = creator.CreateFlowOptions(PdfBundledFontFamily.Sans, PdfBundledFontFamily.Serif) with
+        {
+            BodyColor = style.BodyTextColor,
+            HeadingColor = style.HeaderBackground,
+        };
         var bannerImage = CreateSkiaBannerImage(creator, cancellationToken);
-        var flowOptions = new PdfFlowOptions(bodyFont) { HeadingFont = headingFont };
 
         PdfFlowBlock[] blocks =
         [
@@ -134,11 +137,10 @@ public static class EndToEndExample
             new PdfFlowParagraph("This document was created with PdfDocumentCreator and PdfTextFlow, including a SkiaSharp raster image, a horizontal rule, and an available-width table."),
             new PdfFlowImage(bannerImage, "Decorative blue banner", BannerDisplayWidth) { Alignment = PdfTableAlignment.Center, Fit = PdfFlowImageFit.ScaleToPage },
             new PdfFlowHeading(1, "Component Status"),
-            CreateSummaryTable(),
+            CreateSummaryTable(cancellationToken).WithStyle(style, cancellationToken),
         ];
 
-        _ = PdfTextFlow.Add(creator, blocks, flowOptions, cancellationToken);
-        _ = creator.Finish();
+        _ = PdfTextFlow.Add(creator, blocks, options, cancellationToken);
         return creator.ToArray();
     }
 
@@ -165,15 +167,25 @@ public static class EndToEndExample
     }
 
     /// <summary>Builds a sample <see cref="PdfFlowTable"/> that fills the available content width.</summary>
+    /// <param name="cancellationToken">Cancels the conversion between records.</param>
     /// <returns>The configured flow table.</returns>
-    private static PdfFlowTable CreateSummaryTable() =>
-        new(
+    private static PdfFlowTable CreateSummaryTable(CancellationToken cancellationToken)
+    {
+        ComponentSummary[] components =
+        [
+            new("PdfDocumentCreator", "Creates PDF 1.7 / 2.0 documents with bundled fonts and tagged structure."),
+            new("PdfTextFlow", "Flows headings, paragraphs, rules, images, code blocks, and tables across pages."),
+            new("PdfPageRenderer", "Renders PDF pages to premultiplied BGRA pixel buffers via SkiaSharp."),
+        ];
+        return PdfFlowTable.FromRecords(
+            components,
             [
-                PdfTableRow.FromText("Component", "Description", "Status"),
-                PdfTableRow.FromText("PdfDocumentCreator", "Creates PDF 1.7 / 2.0 documents with bundled fonts and tagged structure.", StatusReady),
-                PdfTableRow.FromText("PdfTextFlow", "Flows headings, paragraphs, rules, images, code blocks, and tables across pages.", StatusReady),
-                PdfTableRow.FromText("PdfPageRenderer", "Renders PDF pages to premultiplied BGRA pixel buffers via SkiaSharp.", StatusReady),
-            ]) { FillAvailableWidth = true, ColumnSizing = [PdfTableColumnWidth.Auto, PdfTableColumnWidth.Proportional(DescriptionWeight), PdfTableColumnWidth.Fixed(StatusColumnWidth)] };
+                new("Component", static row => row.Component),
+                new("Description", static row => row.Description) { Width = PdfTableColumnWidth.Proportional(DescriptionWeight) },
+                new("Status", static _ => StatusReady) { Width = PdfTableColumnWidth.Fixed(StatusColumnWidth) },
+            ],
+            cancellationToken);
+    }
 
     /// <summary>Encodes a premultiplied BGRA8888 pixel buffer to PNG bytes using SkiaSharp.</summary>
     /// <param name="pixels">The premultiplied BGRA8888 pixel buffer.</param>
@@ -189,4 +201,10 @@ public static class EndToEndExample
         using var data = image.Encode(SKEncodedImageFormat.Png, PngQuality);
         return data.ToArray();
     }
+
+    /// <summary>Describes a component in the example's summary table.</summary>
+    /// <param name="Component">The component's name.</param>
+    /// <param name="Description">What the component does.</param>
+    [DebuggerDisplay("{Component}")]
+    private sealed record ComponentSummary(string Component, string Description);
 }

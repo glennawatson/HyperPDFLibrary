@@ -99,6 +99,8 @@ internal ref struct FlowRun
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.BodySize);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.LineSpacing);
         ArgumentNullException.ThrowIfNull(options.BodyFont);
+        options.BodyColor.Validate();
+        options.HeadingColor?.Validate();
         ArgumentNullException.ThrowIfNull(options.PageNumberPrefix);
         ArgumentNullException.ThrowIfNull(options.PageNumberSuffix);
         if (options.PageNumberOffset is { } offset)
@@ -382,7 +384,7 @@ internal ref struct FlowRun
 
             case PdfFlowParagraph paragraph:
             {
-                WriteText(_options.BodyFont, _options.BodySize, paragraph.Text, "P", nextKeepHeight);
+                WriteText(_options.BodyFont, _options.BodySize, paragraph.Text, "P", _options.BodyColor, _options.BodyAlignment, nextKeepHeight);
                 break;
             }
 
@@ -623,7 +625,7 @@ internal ref struct FlowRun
         _headingLevel = Math.Clamp(heading.Level, 1, Math.Min(_headingLevel + 1, MaxHeadingLevel));
         var font = _options.HeadingFont ?? _options.BodyFont;
         var type = HeadingTypes[_headingLevel - 1];
-        WriteText(font, _options.BodySize * GetHeadingScale(_headingLevel), heading.Text, type, nextKeepHeight);
+        WriteText(font, _options.BodySize * GetHeadingScale(_headingLevel), heading.Text, type, _options.HeadingColor ?? _options.BodyColor, _options.HeadingAlignment, nextKeepHeight);
     }
 
     /// <summary>Writes wrapped text as one structure element, starting a new page when the page is full.</summary>
@@ -631,8 +633,10 @@ internal ref struct FlowRun
     /// <param name="size">The font size.</param>
     /// <param name="text">The text.</param>
     /// <param name="type">The structure type.</param>
+    /// <param name="color">The text colour.</param>
+    /// <param name="alignment">How lines align within the page margins.</param>
     /// <param name="nextKeepHeight">The vertical space required after the last line when keeping with the next block.</param>
-    private void WriteText(PdfCanvasFont font, float size, string text, string type, float nextKeepHeight)
+    private void WriteText(PdfCanvasFont font, float size, string text, string type, PdfRgbColor color, PdfTableAlignment alignment, float nextKeepHeight)
     {
         var leading = size * _options.LineSpacing;
         _lines.Clear();
@@ -651,7 +655,7 @@ internal ref struct FlowRun
             if (line.Length > 0)
             {
                 var baseline = _top - ((leading - (font.GetAscent(size) - font.GetDescent(size))) * Half) - font.GetAscent(size);
-                _canvas.DrawText(font, size, _options.Margin, baseline, text.AsSpan(line.Start, line.Length));
+                _canvas.DrawText(font, size, color, GetAlignedX(line.Width, alignment), baseline, text.AsSpan(line.Start, line.Length));
             }
 
             _top -= leading;
@@ -880,16 +884,13 @@ internal ref struct FlowRun
     /// <param name="width">The element width in points.</param>
     /// <param name="alignment">The requested horizontal alignment.</param>
     /// <returns>The left X coordinate in points.</returns>
-    private readonly float GetAlignedX(float width, PdfTableAlignment alignment)
-    {
-        var slack = Math.Max(0F, TextWidth - width);
-        return alignment switch
+    private readonly float GetAlignedX(float width, PdfTableAlignment alignment) =>
+        alignment switch
         {
-            PdfTableAlignment.Right => _options.Margin + slack,
-            PdfTableAlignment.Center => _options.Margin + (slack * Half),
+            PdfTableAlignment.Right => _options.Margin + Math.Max(0F, TextWidth - width),
+            PdfTableAlignment.Center => _options.Margin + (Math.Max(0F, TextWidth - width) * Half),
             _ => _options.Margin,
         };
-    }
 
     /// <summary>Starts a page.</summary>
     private void StartPage()
@@ -937,7 +938,7 @@ internal ref struct FlowRun
             var width = _options.BodyFont.Measure(label, size);
             var x = GetPageNumberX(width);
             var y = Math.Clamp(_options.PageNumberOffset ?? (_options.Margin * Half), 0F, Math.Max(0F, _options.PageHeight - size));
-            _canvas.DrawText(_options.BodyFont, size, x, y, label);
+            _canvas.DrawText(_options.BodyFont, size, _options.BodyColor, x, y, label);
             if (tagged)
             {
                 _canvas.EndArtifact();

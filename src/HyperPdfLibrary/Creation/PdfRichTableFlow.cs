@@ -846,7 +846,10 @@ internal static class PdfRichTableFlow
 
         var bottom = top - height;
         DrawHorizontalBorders(ref run.Canvas, grid, rowIndex, top, bottom, isTopOfPageSlice, isBottomOfPageSlice);
-        DrawVerticalBorders(ref run.Canvas, grid, stroke, rowIndex, top, bottom);
+        if (grid.Table.BorderMode != PdfTableBorderMode.Horizontal)
+        {
+            DrawVerticalBorders(ref run.Canvas, grid, stroke, rowIndex, top, bottom);
+        }
 
         if (wrapArtifact)
         {

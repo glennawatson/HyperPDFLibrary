@@ -168,6 +168,59 @@ public sealed class FlowTableStylingTests
         await Assert.That(text.Contains("Blue", StringComparison.Ordinal)).IsTrue();
     }
 
+    /// <summary>Horizontal table rules leave the column divider clear in both table layout paths.</summary>
+    /// <param name="rich">Whether to use a styled cell that takes the rich layout path.</param>
+    /// <param name="cancellationToken">Cancels the layout.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task HorizontalBorders_RenderWithoutVerticalDividers(bool rich, CancellationToken cancellationToken)
+    {
+        var creator = CreateCreator(tagged: false);
+        var font = creator.EmbedFont(CreationTestKit.OpenFont());
+        var cell = new PdfTableCell("A") { FontSize = rich ? BodySize : null };
+        var style = PdfFlowTableStyle.Report with { HeaderBackground = null, HeaderTextColor = null, Border = PdfStroke.Black(BorderWidth) };
+        var table = new PdfFlowTable([new([cell, new("B")])]) { ColumnWidths = [FirstWidth, SecondWidth] };
+
+        _ = PdfTextFlow.Add(creator, [table.WithStyle(style, cancellationToken)], CreateOptions(font), cancellationToken);
+        var render = RenderAt(creator.ToArray(), 0);
+        var top = CreationTestKit.PixelAt(render, ColumnDivider, (int)Margin);
+        var interior = CreationTestKit.PixelAt(render, ColumnDivider, BackgroundSampleY);
+
+        await Assert.That((int)top.Red).IsLessThan(DarkChannel);
+        await Assert.That((int)interior.Red).IsGreaterThan(BrightChannel);
+    }
+
+    /// <summary>Uses separate heading and body colours and aligns their lines within the page margins.</summary>
+    /// <param name="cancellationToken">Cancels the layout.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task FlowText_UsesConfiguredColoursAndAlignment(CancellationToken cancellationToken)
+    {
+        const uint red = 0xFF0000;
+        const uint blue = 0x0000FF;
+        var creator = CreateCreator(tagged: false);
+        var font = creator.EmbedFont(CreationTestKit.OpenFont());
+        var options = CreateOptions(font) with
+        {
+            BodyAlignment = PdfTableAlignment.Center,
+            HeadingAlignment = PdfTableAlignment.Right,
+            BodyColor = PdfRgbColor.FromRgb24(blue),
+            HeadingColor = PdfRgbColor.FromRgb24(red),
+        };
+
+        _ = PdfTextFlow.Add(creator, [new PdfFlowHeading(1, "Title"), new PdfFlowParagraph("Body")], options, cancellationToken);
+        var render = RenderAt(creator.ToArray(), 0);
+        const int right = (int)(PageWidth - Margin);
+        var headingX = FirstDominantRedColumn(render, TableLeft, right, (int)Margin, (int)PageHeight - 1);
+        var bodyX = FirstDominantBlueColumn(render, TableLeft, right, (int)Margin, (int)PageHeight - 1);
+
+        await Assert.That(bodyX).IsGreaterThan(FirstCellSampleX);
+        await Assert.That(headingX).IsGreaterThan(bodyX);
+        await Assert.That(headingX).IsGreaterThan(ColumnDivider);
+    }
+
     /// <summary>Multi-run rich text wraps within a narrow column and paginates cleanly across pages in a tagged PDF/UA-2 document.</summary>
     /// <param name="cancellationToken">Cancels the check.</param>
     /// <returns>A task.</returns>
