@@ -751,7 +751,7 @@ public sealed class PageObjectEditTests
     /// <param name="expected">Whether it reads right to left.</param>
     /// <returns>A task.</returns>
     [Test]
-    [Arguments("iPhone ‏مرحبا بالعالم الجميل", true)]
+    [Arguments("iPhone \u200Fمرحبا بالعالم الجميل", true)]
     [Arguments("Hello world مرحبا", false)]
     [Arguments("مرحبا abcde", true)]
     [Arguments("abcde مرحبا", false)]

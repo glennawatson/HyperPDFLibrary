@@ -15,12 +15,12 @@ public sealed class XmpExtensionSchemaTests
     private const string Namespace = "https://example.com/ns/test/1.0/";
 
     /// <summary>Gets a packet with no extension schemas.</summary>
-    private static string Plain => "<?xpacket begin=\"﻿\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?><x:xmpmeta xmlns:x=\"adobe:ns:meta/\">"
+    private static string Plain => "<?xpacket begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?><x:xmpmeta xmlns:x=\"adobe:ns:meta/\">"
         + "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"uuid:1\" xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\">"
         + "<pdfaid:part>2</pdfaid:part></rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end=\"w\"?>";
 
     /// <summary>Gets a packet whose container already describes another schema.</summary>
-    private static string WithContainer => "<?xpacket begin=\"﻿\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?><x:xmpmeta xmlns:x=\"adobe:ns:meta/\">"
+    private static string WithContainer => "<?xpacket begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?><x:xmpmeta xmlns:x=\"adobe:ns:meta/\">"
         + "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" xmlns:pdfaExtension=\"http://www.aiim.org/pdfa/ns/extension/\""
         + " xmlns:pdfaSchema=\"http://www.aiim.org/pdfa/ns/schema#\"><pdfaExtension:schemas><rdf:Bag><rdf:li rdf:parseType=\"Resource\">"
         + "<pdfaSchema:namespaceURI>https://example.com/ns/other/</pdfaSchema:namespaceURI><pdfaSchema:prefix>other</pdfaSchema:prefix>"

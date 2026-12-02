@@ -71,7 +71,7 @@ internal static class PdfAConversionXmp
         using var memory = new PooledWriteStream();
         using (var writer = XmlWriter.Create(memory, WriterSettings))
         {
-            writer.WriteProcessingInstruction("xpacket", "begin=\"﻿\" id=\"W5M0MpCehiHzreSzNTczkc9d\"");
+            writer.WriteProcessingInstruction("xpacket", "begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"");
             writer.WriteStartElement("x", "xmpmeta", Meta);
             writer.WriteStartElement(RdfPrefix, "RDF", Rdf);
             writer.WriteStartElement(RdfPrefix, "Description", Rdf);

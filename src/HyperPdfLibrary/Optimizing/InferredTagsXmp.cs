@@ -106,7 +106,7 @@ internal static class InferredTagsXmp
         using var memory = new PooledWriteStream();
         using (var writer = XmlWriter.Create(memory, WriterSettings))
         {
-            writer.WriteProcessingInstruction("xpacket", "begin=\"﻿\" id=\"W5M0MpCehiHzreSzNTczkc9d\"");
+            writer.WriteProcessingInstruction("xpacket", "begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"");
             writer.WriteStartElement("x", "xmpmeta", Meta);
             writer.WriteStartElement("rdf", "RDF", Rdf);
             writer.WriteStartElement("rdf", "Description", Rdf);

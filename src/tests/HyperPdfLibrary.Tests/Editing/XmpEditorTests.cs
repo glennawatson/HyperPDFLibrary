@@ -26,7 +26,7 @@ public sealed class XmpEditorTests
 
     /// <summary>The packet text: a wrapper, a three-language title and padding.</summary>
     private const string Packet =
-        "<?xpacket begin=\"﻿\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n"
+        "<?xpacket begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n"
         + "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
         + "<rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\">"
         + "<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">Old Title</rdf:li><rdf:li xml:lang=\"de\">Alter Titel</rdf:li>"
@@ -58,7 +58,7 @@ public sealed class XmpEditorTests
         await Assert.That(text).Contains(">New Title</rdf:li>");
         await Assert.That(text).DoesNotContain(">Old Title<");
         await Assert.That(text).Contains(GermanTitle);
-        await Assert.That(text).Contains("<?xpacket begin=\"﻿\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>");
+        await Assert.That(text).Contains("<?xpacket begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>");
         await Assert.That(text).EndsWith("<?xpacket end=\"w\"?>");
     }
 

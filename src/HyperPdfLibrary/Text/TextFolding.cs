@@ -221,7 +221,7 @@ internal static class TextFolding
     /// <summary>Determines whether a character is a no-break, typographic or ideographic space.</summary>
     /// <param name="value">The character.</param>
     /// <returns><see langword="true"/> for those spaces.</returns>
-    private static bool IsSpaceVariant(char value) => value is ' ' or (>= ' ' and <= ' ') or ' ' or ' ' or '　';
+    private static bool IsSpaceVariant(char value) => value is ' ' or (>= ' ' and <= ' ') or ' ' or ' ' or '\u3000';
 
     /// <summary>Determines whether a character is a curly or low single quote.</summary>
     /// <param name="value">The character.</param>

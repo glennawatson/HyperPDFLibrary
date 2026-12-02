@@ -263,7 +263,7 @@ internal static class PdfAFixtures
         var identification = level.Part == Part4
             ? string.Create(CultureInfo.InvariantCulture, $"<pdfaid:part>{Part4}</pdfaid:part><pdfaid:rev>{Part4Revision}</pdfaid:rev>")
             : string.Create(CultureInfo.InvariantCulture, $"<pdfaid:part>{level.Part}</pdfaid:part><pdfaid:conformance>{level.Conformance}</pdfaid:conformance>");
-        var packet = "<?xpacket begin=\"﻿\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n"
+        var packet = "<?xpacket begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n"
             + "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n"
             + "<rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\""
             + " xmlns:pdf=\"http://ns.adobe.com/pdf/1.3/\" xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\">\n"

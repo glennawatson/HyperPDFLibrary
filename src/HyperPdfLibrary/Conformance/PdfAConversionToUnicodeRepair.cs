@@ -108,7 +108,7 @@ internal static class PdfAConversionToUnicodeRepair
         for (var code = 0; code < codes; code++)
         {
             var length = Math.Min(font.GetUnicode(code, text), MaxText);
-            texts[code] = existing?.Text(code) ?? (length > 0 && text[..length].IndexOfAny('\0', '￾', '﻿') < 0 ? text[..length].ToString() : null);
+            texts[code] = existing?.Text(code) ?? (length > 0 && text[..length].IndexOfAny('\0', '￾', '\uFEFF') < 0 ? text[..length].ToString() : null);
         }
 
         return texts;
