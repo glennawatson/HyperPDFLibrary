@@ -56,7 +56,7 @@ public sealed class ArabicShapingTests
     [Test]
     public async Task NonJoinerBreaksTheJoin()
     {
-        var shaped = Fixture().Shape("ب‌ب");
+        var shaped = Fixture().Shape("ب\u200Cب");
 
         await Assert.That(shaped.Letters).IsEqualTo("SS");
     }

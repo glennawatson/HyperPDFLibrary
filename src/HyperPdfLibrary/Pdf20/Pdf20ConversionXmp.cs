@@ -21,7 +21,7 @@ internal static class Pdf20ConversionXmp
 
     /// <summary>Gets an empty packet: the envelope and one description, ready for properties.</summary>
     private static ReadOnlySpan<byte> EmptyPacket =>
-        "<?xpacket begin=\""u8 + "﻿"u8 + "\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n"u8
+        "<?xpacket begin=\""u8 + "\uFEFF"u8 + "\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n"u8
         + "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n"u8
         + "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n"u8
         + "<rdf:Description rdf:about=\"\"></rdf:Description>\n"u8

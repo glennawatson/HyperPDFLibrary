@@ -138,7 +138,7 @@ internal static class TextClusters
         const char lineFeed = '\n';
         const char firstAscii = ' ';
         const char lastAscii = '~';
-        const char firstLatin = ' ';
+        const char firstLatin = '\u00A0';
         const char lastLatin = 'ÿ';
         var builder = new System.Text.StringBuilder();
         _ = builder.Append(tab).Append(lineFeed);

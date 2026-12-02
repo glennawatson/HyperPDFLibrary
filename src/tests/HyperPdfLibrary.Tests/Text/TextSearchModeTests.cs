@@ -91,7 +91,7 @@ public sealed class TextSearchModeTests
     [Test]
     public async Task CompatibilityFoldingMapsVariantsToPlainCharacters()
     {
-        var folded = TextFolding.Fold("“Hi” – ｆｕｌｌ ’s", PdfTextSearchOptions.FoldCompatibility);
+        var folded = TextFolding.Fold("“Hi” – ｆｕｌｌ\u00A0’s", PdfTextSearchOptions.FoldCompatibility);
         var searched = new List<PdfTextMatch>();
         TextSearch.FindAll(folded, "\"hi\" - full 's", PdfTextSearchOptions.FoldCompatibility, searched, static (list, first, last) => list.Add(new(first, last)));
 

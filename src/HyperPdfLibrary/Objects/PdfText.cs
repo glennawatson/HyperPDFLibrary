@@ -36,7 +36,7 @@ public static class PdfText
     private const char LatinLast = 'ÿ';
 
     /// <summary>The soft hyphen, which PDFDocEncoding leaves undefined.</summary>
-    private const char SoftHyphen = '­';
+    private const char SoftHyphen = '\u00AD';
 
     /// <summary>The undefined code at 0x9F, which has a placeholder in the high table.</summary>
     private const char UndefinedHigh = '\u009F';

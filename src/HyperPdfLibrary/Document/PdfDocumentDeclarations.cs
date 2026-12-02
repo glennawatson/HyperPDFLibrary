@@ -22,7 +22,7 @@ public static class PdfDocumentDeclarations
 
     /// <summary>Gets the packet written when a file has no XMP metadata.</summary>
     private static ReadOnlySpan<byte> EmptyPacket =>
-        "<?xpacket begin=\"﻿\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n"u8
+        "<?xpacket begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n"u8
         + "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"></rdf:RDF></x:xmpmeta>\n"u8
         + "<?xpacket end=\"w\"?>"u8;
 
