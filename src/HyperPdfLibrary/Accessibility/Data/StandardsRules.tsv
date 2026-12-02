@@ -13,7 +13,7 @@ a01	ISO_14289_1	7.1	5	machine,major,structure	All non-standard structure types s
 a01	ISO_14289_1	7.1	6	machine,major,structure	A circular mapping shall not exist
 a01	ISO_14289_1	7.1	7	machine,major,structure	Standard tags defined in ISO 32000-1:2008, 14.8.4, shall not be remapped
 a01	ISO_14289_1	7.1	8	critical,machine,metadata	The Catalog dictionary of a conforming file shall contain the Metadata key whose value is a metadata stream as defined in ISO 32000-1:2008, 14.3.2. The metadata stream dictionary shall contain entry Type with value /Metadata and entry Subtype with value /XML
-a01	ISO_14289_1	7.1	9	machine,major,metadata	The Metadata stream in the document's catalog dictionary shall contain a dc:title entry, where dc is the recommended prefix for the Dublin Core metadata schema as defined in the XMP specification, which clearly identifies the document
+201	ISO_14289_1	7.1	9	machine,major,metadata	The Metadata stream in the document's catalog dictionary shall contain a dc:title entry, where dc is the recommended prefix for the Dublin Core metadata schema as defined in the XMP specification, which clearly identifies the document
 a01	ISO_14289_1	7.1	10	machine,minor,syntax	The document catalog dictionary shall include a ViewerPreferences dictionary containing a DisplayDocTitle key, whose value shall be true
 a01	ISO_14289_1	7.1	11	critical,machine,structure	The logical structure of the conforming file shall be described by a structure hierarchy rooted in the StructTreeRoot entry of the document catalog dictionary, as described in ISO 32000-1:2008, 14.7
 a01	ISO_14289_1	7.1	12	critical,machine,structure	A structure element dictionary shall contain the P (parent) entry according to ISO 32000-1:2008, 14.7.2, Table 355
@@ -192,7 +192,7 @@ a01	ISO_14289_1	7.21.8	1	font,machine,major	A PDF/UA compliant document shall no
 1402	ISO_14289_2	8.10.2.3	2	alt-text,annotation,machine,major	If an additional action (AA) entry is present in a widget annotation dictionary, the respective widget's Contents entry shall be present
 1402	ISO_14289_2	8.10.3.3	1	alt-text,machine,major,text	For text fields, when an RV entry is present a V entry shall also be present, and they shall be textually equivalent
 1402	ISO_14289_2	8.10.3.5	1	alt-text,machine,major	If a portion of the appearance of a signature is represented by a graphic, alternative text shall be provided for that graphic
-1402	ISO_14289_2	8.11.1	1	machine,major,metadata	The Metadata stream as specified in ISO 32000-2:2020, 14.3 in the document catalog dictionary shall contain a dc:title entry
+402	ISO_14289_2	8.11.1	1	machine,major,metadata	The Metadata stream as specified in ISO 32000-2:2020, 14.3 in the document catalog dictionary shall contain a dc:title entry
 1402	ISO_14289_2	8.11.1	2	critical,machine,metadata	The Catalog dictionary of a conforming file shall contain the Metadata key whose value is a metadata stream as defined in ISO 32000-2:2020, 14.3. The metadata stream dictionary shall contain entry Type with value /Metadata and entry Subtype with value /XML
 1402	ISO_14289_2	8.11.2	1	machine,minor,syntax	The ViewerPreferences dictionary of the document catalog dictionary shall be present and shall contain at least the DisplayDocTitle key with a value of true, as described in ISO 32000-2:2020, Table 147
 1402	ISO_14289_2	8.14.1	1	machine,major,syntax	The Desc entry shall be present on all file specification dictionaries present in the EmbeddedFiles name tree of a conforming document
@@ -4780,14 +4780,14 @@ a01	ISO_14289_1	7.21.8	1	font,machine,major	A PDF/UA compliant document shall no
 70	ISO_32005	Table 5. Warichu-Table	1	structure,table	<Warichu> shall not contain <Table>
 70	ISO_32005	Table 5. Warichu-Title	1	structure	<Warichu> shall not contain <Title>
 70	ISO_32005	Table 5. Warichu-Warichu	1	structure	<Warichu> shall not contain <Warichu>
-1e80	WCAG_2_2	1.3.1	1	cosmetic,machine,text	Text should not contain repeated non space characters
-1e80	WCAG_2_2	1.3.1	2	cosmetic,machine,text	Text should not contain repeated space characters
+1880	WCAG_2_2	1.3.1	1	cosmetic,human,text	Text should not contain repeated non space characters
+1880	WCAG_2_2	1.3.1	2	cosmetic,human,text	Text should not contain repeated space characters
 1880	WCAG_2_2	1.3.1	3	cosmetic,human,text	Underlined text
 1880	WCAG_2_2	1.3.1	4	minor,human,text,structure	If text has a different style, it shall be tagged as Span, Em, Strong or other appropriate inline element
 100	WCAG_2_2	1.3.1	5		If text has a different background color, it shall be tagged as Span
 1e80	WCAG_2_2	1.4.3	1	major,machine,contrast	The visual presentation of text and images of text has a contrast ratio of at least 4.5:1. Large-scale text and images of large-scale text have a contrast ratio of at least 3:1
 1e80	WCAG_2_2	1.4.10	1	minor,machine,structure,figure	Bounding box should be present for a figure appearing in its entirety on a single page to indicate the area of the figure on the page
-1e80	WCAG_2_2	2.4.9	1	major,machine,alt-text,structure,annotation	Links shall contain an alternate description via their Contents or Alt keys or in the text value
+1880	WCAG_2_2	2.4.2	1	major,human,metadata	The Metadata stream as specified in ISO 32000-2:2020, 14.3 in the document catalog dictionary shall contain a non-blank dc:title entry
 1880	WCAG_2_2	4.1.2	1	minor,human,structure,paragraph	Incorrect use of a paragraph
 1880	WCAG_2_2	4.1.2	2	minor,human,structure,span	Incorrect use of a span
 1880	WCAG_2_2	4.1.2	4	minor,human,structure,heading	Incorrect use of a heading
@@ -4800,8 +4800,6 @@ a01	ISO_14289_1	7.21.8	1	font,machine,major	A PDF/UA compliant document shall no
 1880	WCAG_2_2	4.1.2	13	minor,human,structure,heading,span	This structure element should be a heading instead of a span
 1880	WCAG_2_2	4.1.2	14	minor,human,structure,heading,paragraph	This structure element should be a paragraph instead of a heading
 1880	WCAG_2_2	4.1.2	15	minor,human,structure,paragraph,heading	This structure element should be a paragraph instead of a numbered heading
-1e80	WCAG_2_2	4.1.2	16	minor,machine,structure,paragraph	Redundant paragraph
-1e80	WCAG_2_2	4.1.2	17	minor,machine,structure,span	Redundant span
 1e80	WCAG_2_2	4.1.2	18	minor,machine,structure,heading	Redundant heading
 1e80	WCAG_2_2	4.1.2	19	minor,machine,structure,heading	Redundant numbered heading
 1880	WCAG_2_2	4.1.2	20	minor,human,structure,caption,paragraph	This structure element should be a caption instead of a paragraph
@@ -4837,6 +4835,9 @@ a01	ISO_14289_1	7.21.8	1	font,machine,major	A PDF/UA compliant document shall no
 1880	WCAG_2_2	4.1.2	53	minor,human,structure,note,span	This structure element should be a note instead of a span
 1880	WCAG_2_2	4.1.2	54	minor,human,structure,note,paragraph	This structure element should be a note instead of a paragraph
 1880	WCAG_2_2	4.1.2	55	minor,human,structure,heading	The structure type and attributes of a heading shall be semantically appropriate
+1e80	WCAG_2_2	4.1.2	56	minor,machine,structure,caption	Redundant caption
+1e80	WCAG_2_2	4.1.2	57	minor,machine,structure	Redundant title
+1880	WCAG_2_2	4.1.2	58	minor,human,alt-text	Alt value shall not be empty or contain only whitespace
 100	WCAG_2_2	4.1.2.1	1		The structure type and attributes of a paragraph shall be semantically appropriate
 100	WCAG_2_2	4.1.2.1	2		The structure type and attributes of a span shall be semantically appropriate
 100	WCAG_2_2	4.1.2.1	3		The structure type and attributes of a table shall be semantically appropriate

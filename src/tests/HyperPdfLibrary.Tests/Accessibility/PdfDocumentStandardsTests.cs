@@ -29,10 +29,10 @@ public sealed class PdfDocumentStandardsTests
     [Arguments(PdfStandardsProfile.Iso32005, 1645)]
     [Arguments(PdfStandardsProfile.WtpdfReuse, 1711)]
     [Arguments(PdfStandardsProfile.WtpdfAccessibility, 1724)]
-    [Arguments(PdfStandardsProfile.Wcag22, 56)]
+    [Arguments(PdfStandardsProfile.Wcag22, 57)]
     [Arguments(PdfStandardsProfile.Wcag22Development, 23)]
-    [Arguments(PdfStandardsProfile.Wcag22Machine, 106)]
-    [Arguments(PdfStandardsProfile.Wcag22MachinePdf20, 96)]
+    [Arguments(PdfStandardsProfile.Wcag22Machine, 103)]
+    [Arguments(PdfStandardsProfile.Wcag22MachinePdf20, 93)]
     [Arguments(PdfStandardsProfile.Wcag22Complete, 152)]
     [Arguments(PdfStandardsProfile.Wcag22CompletePdf20, 142)]
     public async Task ProfileListsEveryRule(PdfStandardsProfile profile, int count)

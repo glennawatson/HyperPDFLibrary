@@ -1,135 +1,89 @@
 name: Release
+
 on:
   workflow_dispatch:
     inputs:
       bump:
-        description: Release level for the new tag.
+        description: 'Release level'
         required: true
         type: choice
-        options: [major, minor, patch]
-      preRelease:
-        description: Pre-release channel. Leave empty for a stable release.
+        options:
+          - patch
+          - minor
+          - major
+
+      version:
+        description: 'Optional exact version to release, for example 4.8.0. When set it is used instead of the release level.'
+        required: false
         type: string
         default: ''
+
+      sourceRef:
+        description: 'Optional git ref (tag/branch/SHA) to release from. Leave blank to release from this branch (normally main).'
+        required: false
+        type: string
+        default: ''
+
 permissions:
   contents: read
-concurrency:
-  group: hyperpdflibrary-release
+  packages: read
 
 jobs:
-  version:
-    name: Resolve release version
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.bump.outputs.version }}
-      tag: ${{ steps.bump.outputs.tag }}
-      prerelease: ${{ steps.bump.outputs.prerelease }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: glennawatson/actions-common/.github/actions/dotnet-environment@804f9721db60cf942baca54589e93202bcf2ab1c # main
-        with:
-          src-folder: src
-          stamp-version: 'false'
-          dotnet-versions: 11.0.x
-      - name: Compute version and tag
-        id: bump
-        uses: glennawatson/actions-common/.github/actions/compute-version-and-tag@804f9721db60cf942baca54589e93202bcf2ab1c # main
-        with:
-          bump: ${{ inputs.bump }}
-          tag-prefix: ''
-          pre-release-id: ${{ inputs.preRelease }}
-          push-tag: 'false'
-
-  pack:
-    name: Test and pack
-    needs: version
-    runs-on: ubuntu-latest
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: glennawatson/actions-common/.github/actions/dotnet-environment@804f9721db60cf942baca54589e93202bcf2ab1c # main
-        with:
-          src-folder: src
-          stamp-version: 'false'
-          dotnet-versions: |
-            11.x
-            10.x
-      - name: Test both target frameworks
-        working-directory: src
-        run: dotnet test --solution HyperPdfLibrary.slnx -c Release
-      - name: Refresh repository license before packing
-        working-directory: src
-        run: dotnet msbuild HyperPdfLibrary.slnx -target:RefreshRepositoryThirdPartyNotices -property:Configuration=Release
-      - name: Pack HyperPdfLibrary
-        run: dotnet pack src/HyperPdfLibrary/HyperPdfLibrary.csproj -c Release -o artifacts/nuget "-p:MinVerVersionOverride=$VERSION"
-      - name: Pack HyperPdfLibrary.Render.Skia
-        run: dotnet pack src/HyperPdfLibrary.Render.Skia/HyperPdfLibrary.Render.Skia.csproj -c Release -o artifacts/nuget "-p:MinVerVersionOverride=$VERSION"
-      - name: Pack HyperPdfLibrary.Render.Managed
-        run: dotnet pack src/HyperPdfLibrary.Render.Managed/HyperPdfLibrary.Render.Managed.csproj -c Release -o artifacts/nuget "-p:MinVerVersionOverride=$VERSION"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: unsigned-nuget
-          path: artifacts/nuget/*.nupkg
-          if-no-files-found: error
-
-  publish:
-    name: Sign and publish to NuGet
-    needs: pack
-    runs-on: ubuntu-latest
-    environment: release
+  release:
     permissions:
-      contents: read
+      contents: write
+      id-token: write
+      packages: read
+    uses: glennawatson/actions-common/.github/workflows/workflow-common-release.yml@804f9721db60cf942baca54589e93202bcf2ab1c # main
+    with:
+      solutionFile: HyperPdfLibrary.slnx
+      buildOs: ubuntu-latest
+      minverTagPrefix: ''
+      minverMinimumMajorMinor: '0.1'
+      minverAutoIncrement: patch
+      bump: ${{ inputs.version == '' && inputs.bump || '' }}
+      versionOverride: ${{ inputs.version }}
+      sourceRef: ${{ inputs.sourceRef }}
+    secrets:
+      CERTUM_USER_ID: ${{ secrets.CERTUM_USER_ID }}
+      CERTUM_OTP_URI: ${{ secrets.CERTUM_OTP_URI }}
+      CERTUM_CERT_FINGERPRINT: ${{ secrets.CERTUM_CERT_FINGERPRINT }}
+
+  publish-nuget:
+    needs: release
+    runs-on: ubuntu-latest
+    environment:
+      name: release
+    permissions:
       id-token: write
     steps:
-      - uses: glennawatson/actions-common/.github/actions/dotnet-environment@804f9721db60cf942baca54589e93202bcf2ab1c # main
+      - name: Download signed packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          stamp-version: 'false'
-          dotnet-versions: 11.0.x
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+          name: signed-nuget
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          name: unsigned-nuget
-          path: release
-      - name: Sign and verify packages
-        uses: glennawatson/actions-common/.github/actions/simplysign@804f9721db60cf942baca54589e93202bcf2ab1c # main
-        env:
-          CERTUM_USER_ID: ${{ secrets.CERTUM_USER_ID }}
-          CERTUM_OTP_URI: ${{ secrets.CERTUM_OTP_URI }}
-          CERTUM_CERT_FINGERPRINT: ${{ secrets.CERTUM_CERT_FINGERPRINT }}
-        with:
-          nuget: 'release/*.nupkg'
-          checksums: 'release/*.nupkg'
-      - name: Sign in to NuGet
+          dotnet-version: 11.0.x
+
+      - name: NuGet login (OIDC trusted publishing)
         id: nuget-login
         uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         with:
           user: ${{ secrets.NUGET_USER }}
-      - name: Push the signed packages
+
+      - name: Push to NuGet
+        shell: bash
         env:
           NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
-        run: dotnet nuget push "release/*.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-assets
-          path: release/
-          if-no-files-found: error
-
-  release:
-    name: Create release
-    needs: [version, publish]
+        run: dotnet nuget push "*.nupkg" --source https://api.nuget.org/v3/index.json --skip-duplicate --api-key "$NUGET_API_KEY"
+  create-release:
     permissions:
       contents: write
+    needs: [release, publish-nuget]
     uses: glennawatson/actions-common/.github/workflows/workflow-common-create-release.yml@804f9721db60cf942baca54589e93202bcf2ab1c # main
     with:
-      version: ${{ needs.version.outputs.version }}
-      tag: ${{ needs.version.outputs.tag }}
-      artifactName: release-assets
-      assetGlob: '*'
-      prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
+      version: ${{ needs.release.outputs.semver2 }}
+      tag: ${{ needs.release.outputs.tag }}
+      target: ${{ needs.release.outputs.sourceSha }}
