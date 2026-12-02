@@ -14,6 +14,21 @@ const string LibraryNotices = "src/licenses/notices/HyperPdfLibrary.md";
 
 const string RepositoryNotices = "LICENSE_THIRDPARTY";
 
+const string NoticesBranch = "chore/refresh-third-party-notices";
+
+const string CommitMessage = "chore(deps): refresh third-party notices";
+
+const string PullRequestBody = """
+    ## Summary
+    Refreshes the third-party notices from the packages the library restores now.
+
+    ## Why
+    A change on `main` altered the package set or versions, so the notices no longer matched.
+
+    ## Breaking changes
+    None.
+    """;
+
 const int TimeoutMinutes = 20;
 
 var root = ScriptProcess.Root();
@@ -41,19 +56,21 @@ if (string.IsNullOrWhiteSpace(changed))
     return 0;
 }
 
-var branch = (await ScriptProcess.CaptureAsync("git", ["symbolic-ref", "--short", "HEAD"], root, token)).Trim();
+var baseBranch = (await ScriptProcess.CaptureAsync("git", ["symbolic-ref", "--short", "HEAD"], root, token)).Trim();
 
-string[][] steps =
+// The branch ruleset blocks direct pushes, so the notices go through a pull request that merges itself once CI passes.
+// Reusing one branch means a newer refresh replaces the open pull request instead of opening another.
+string[][] gitSteps =
 [
     ["add", "--", LibraryNotices, RepositoryNotices],
     [
         "-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-        "commit", "-m", "chore(deps): refresh third-party notices", "--", LibraryNotices, RepositoryNotices,
+        "commit", "-m", CommitMessage, "--", LibraryNotices, RepositoryNotices,
     ],
-    ["push", "origin", $"HEAD:{branch}"],
+    ["push", "--force", "origin", $"HEAD:refs/heads/{NoticesBranch}"],
 ];
 
-foreach (var step in steps)
+foreach (var step in gitSteps)
 {
     result = await ScriptProcess.RunAsync("git", step, root, token);
     if (result != 0)
@@ -62,4 +79,19 @@ foreach (var step in steps)
     }
 }
 
-return 0;
+var open = (await ScriptProcess.CaptureAsync("gh", ["pr", "list", "--head", NoticesBranch, "--base", baseBranch, "--state", "open", "--json", "number", "--jq", "length"], root, token)).Trim();
+
+if (open == "0")
+{
+    result = await ScriptProcess.RunAsync(
+        "gh",
+        ["pr", "create", "--head", NoticesBranch, "--base", baseBranch, "--title", CommitMessage, "--body", PullRequestBody],
+        root,
+        token);
+    if (result != 0)
+    {
+        return result;
+    }
+}
+
+return await ScriptProcess.RunAsync("gh", ["pr", "merge", NoticesBranch, "--auto", "--squash"], root, token);
