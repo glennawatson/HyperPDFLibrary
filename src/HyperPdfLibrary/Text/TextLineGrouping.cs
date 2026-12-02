@@ -24,21 +24,27 @@ internal static class TextLineGrouping
     /// <param name="state">The build state, holding the runs the device collected.</param>
     internal static void Assemble(TextPageBuildState state)
     {
-        var runs = state.Runs;
+        var runs = state.Runs.AsSpan();
         if (state.Device.Options.Order == PdfTextOrder.Layout)
         {
             TextLayoutOrder.Sort(runs);
         }
 
-        for (var i = 0; i < runs.Count; i++)
+        if (runs.IsEmpty)
         {
-            state.Frames.Add(TextRunFrame.Of(runs[i]));
+            return;
+        }
+
+        var frames = state.Frames.Append(runs.Length);
+        for (var i = 0; i < runs.Length; i++)
+        {
+            frames[i] = TextRunFrame.Of(runs[i]);
         }
 
         var first = 0;
-        for (var i = 1; i <= runs.Count; i++)
+        for (var i = 1; i <= runs.Length; i++)
         {
-            if (i < runs.Count && SameLine(state, first, i))
+            if (i < runs.Length && SameLine(state, first, i))
             {
                 continue;
             }

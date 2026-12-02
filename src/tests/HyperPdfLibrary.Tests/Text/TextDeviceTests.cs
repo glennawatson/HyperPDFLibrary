@@ -58,10 +58,10 @@ public sealed class TextDeviceTests
     [Test]
     public async Task GlyphsOnABaselineFormOneRun()
     {
-        var device = Collect(false);
+        var collected = Collect(false);
 
-        await Assert.That(device.Runs.Count).IsEqualTo(1);
-        await Assert.That(device.Glyphs[2].Pen).IsEqualTo(ExpectedThirdPen).Within(Tolerance);
+        await Assert.That(collected.Runs.Length).IsEqualTo(1);
+        await Assert.That(collected.Glyphs[2].Pen).IsEqualTo(ExpectedThirdPen).Within(Tolerance);
     }
 
     /// <summary>With text object starts, each text object is its own run.</summary>
@@ -69,10 +69,10 @@ public sealed class TextDeviceTests
     [Test]
     public async Task TextObjectStartsSplitRuns()
     {
-        var device = Collect(true);
+        var collected = Collect(true);
 
-        await Assert.That(device.Runs.Count).IsEqualTo(HookedRuns);
-        await Assert.That(device.Runs[1].GlyphCount).IsEqualTo(SecondRunGlyphs);
+        await Assert.That(collected.Runs.Length).IsEqualTo(HookedRuns);
+        await Assert.That(collected.Runs[1].GlyphCount).IsEqualTo(SecondRunGlyphs);
     }
 
     /// <summary>Nested replacement sequences retain their identities and restore the outer replacement on exit.</summary>
@@ -104,21 +104,23 @@ public sealed class TextDeviceTests
         Draw(device, font, FirstX, ref state);
         device.Finish();
 
-        var first = device.Runs[0].Marks;
-        var nested = device.Runs[1].Marks;
+        var runs = device.Runs.AsSpan().ToArray();
+        device.Clear();
+        var first = runs[0].Marks;
+        var nested = runs[1].Marks;
         await Assert.That(first.ActualText).IsEqualTo("outer");
         await Assert.That(nested.ActualText).IsEqualTo("inner");
         await Assert.That(nested.Id).IsNotEqualTo(first.Id);
-        await Assert.That(device.Runs[RestoredRunIndex].Marks).IsEqualTo(first);
-        await Assert.That(device.Runs[UnmarkedRunIndex].Marks).IsEqualTo(TextMarks.None);
+        await Assert.That(runs[RestoredRunIndex].Marks).IsEqualTo(first);
+        await Assert.That(runs[UnmarkedRunIndex].Marks).IsEqualTo(TextMarks.None);
     }
 
-    /// <summary>Draws three glyphs, the third after a kerning gap, and returns the device.</summary>
+    /// <summary>Draws three glyphs, the third after a kerning gap.</summary>
     /// <param name="hooked">Whether to report a text object start before the first and third glyphs.</param>
-    /// <returns>The device with its runs closed.</returns>
-    private static TextDevice Collect(bool hooked)
+    /// <returns>The collected runs and glyphs.</returns>
+    private static CollectedText Collect(bool hooked)
     {
-        var document = PdfDocumentReader.Open(TextTestDocument.Create(string.Empty).ToBytes(), null);
+        using var document = PdfDocumentReader.Open(TextTestDocument.Create(string.Empty).ToBytes(), null);
         var page = PdfDocumentPages.GetPage(document, 0);
         var font = new TextTestFont(new PdfDictionary(document.Objects), false, false);
         var device = new TextDevice();
@@ -136,7 +138,9 @@ public sealed class TextDeviceTests
         }
 
         device.Finish();
-        return device;
+        var collected = new CollectedText(device.Runs.AsSpan().ToArray(), device.Glyphs.AsSpan().ToArray());
+        device.Clear();
+        return collected;
     }
 
     /// <summary>Draws one glyph of code A at a position.</summary>
@@ -151,4 +155,9 @@ public sealed class TextDeviceTests
         var glyph = new GlyphEvent(font, 'A', "A", new(glyphMatrix, textMatrix, GlyphAdvance), FontSize, false);
         device.DrawGlyph(glyph, ref state);
     }
+
+    /// <summary>The runs and glyphs collected by the test device.</summary>
+    /// <param name="Runs">The text runs.</param>
+    /// <param name="Glyphs">The glyphs in order.</param>
+    private sealed record CollectedText(TextRun[] Runs, TextGlyph[] Glyphs);
 }

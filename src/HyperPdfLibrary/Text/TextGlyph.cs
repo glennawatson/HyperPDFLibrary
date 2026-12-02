@@ -10,7 +10,7 @@ namespace HyperPdfLibrary.Text;
 
 /// <summary>One shown glyph, in the space of its <see cref="TextRun"/>. Lengths are text space units, already scaled by the font size.</summary>
 /// <param name="Code">The character code.</param>
-/// <param name="UnicodeStart">The start of the glyph's text in the device's character buffer.</param>
+/// <param name="UnicodeValue">The single code unit, or the offset of a longer mapping in the device's character buffer.</param>
 /// <param name="UnicodeLength">The length of the glyph's text; 0 when the font gives none.</param>
 /// <param name="Pen">The text position where the glyph is shown, along the writing direction (the x axis, or the y axis for vertical writing).</param>
 /// <param name="Advance">How far the text position moved after the glyph, including character and word spacing; negative for vertical writing.</param>
@@ -20,7 +20,7 @@ namespace HyperPdfLibrary.Text;
 [DebuggerDisplay("TextGlyph: {Code} at {Pen}")]
 internal readonly record struct TextGlyph(
     int Code,
-    int UnicodeStart,
+    int UnicodeValue,
     int UnicodeLength,
     float Pen,
     float Advance,

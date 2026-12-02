@@ -14,7 +14,7 @@ internal static class TextPageBuild
     /// <summary>The font size reported for characters that have no run.</summary>
     private const float DefaultFontSize = 1;
 
-    /// <summary>The most glyphs or characters a state's lists may have grown to and still be kept for other documents: 64 Ki.</summary>
+    /// <summary>The most characters a state's list may hold and still be kept for other documents.</summary>
     private const int MaxSharedItems = 1 << 16;
 
     /// <summary>Gets a cleaned state from the document, then from closed documents, or makes one when none is free.</summary>
@@ -112,7 +112,7 @@ internal static class TextPageBuild
     /// <param name="state">The cleaned state.</param>
     private static void Share(PdfDocument document, TextPageBuildState state)
     {
-        if (state.Glyphs.Capacity > MaxSharedItems || state.Unicode.Capacity > MaxSharedItems || state.Chars.Capacity > MaxSharedItems)
+        if (state.Chars.Capacity > MaxSharedItems)
         {
             return;
         }

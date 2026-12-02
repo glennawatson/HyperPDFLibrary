@@ -119,7 +119,7 @@ internal static class TextLineAssembly
     /// <returns><see langword="true"/> when every code matches.</returns>
     private static bool SameCodes(TextPageBuildState state, in TextRun first, in TextRun second)
     {
-        var glyphs = CollectionsMarshal.AsSpan(state.Glyphs);
+        var glyphs = state.Glyphs.AsSpan();
         for (var i = 0; i < first.GlyphCount; i++)
         {
             if (glyphs[first.FirstGlyph + i].Code != glyphs[second.FirstGlyph + i].Code)
@@ -158,7 +158,7 @@ internal static class TextLineAssembly
             return;
         }
 
-        var glyphs = CollectionsMarshal.AsSpan(state.Glyphs).Slice(run.FirstGlyph, run.GlyphCount);
+        var glyphs = state.Glyphs.AsSpan().Slice(run.FirstGlyph, run.GlyphCount);
         foreach (var glyph in glyphs)
         {
             AppendGlyph(state, index, run, glyph);
@@ -179,7 +179,13 @@ internal static class TextLineAssembly
             return;
         }
 
-        var text = CollectionsMarshal.AsSpan(state.Unicode).Slice(glyph.UnicodeStart, glyph.UnicodeLength);
+        var single = (char)glyph.UnicodeValue;
+        ReadOnlySpan<char> text = glyph.UnicodeLength switch
+        {
+            0 => [],
+            1 => new(ref single),
+            _ => state.Unicode.AsSpan().Slice(glyph.UnicodeValue, glyph.UnicodeLength)
+        };
         var pen = TextGeometry.Transform(run.Matrix, PenPoint(run, glyph.Pen));
         if (state.HasPrevious && NeedsSpace(state, pen, text))
         {
@@ -380,7 +386,7 @@ internal static class TextLineAssembly
     /// <param name="run">The run.</param>
     private static void AppendReplacementText(TextPageBuildState state, int index, in TextRun run)
     {
-        var glyphs = CollectionsMarshal.AsSpan(state.Glyphs).Slice(run.FirstGlyph, run.GlyphCount);
+        var glyphs = state.Glyphs.AsSpan().Slice(run.FirstGlyph, run.GlyphCount);
         var extent = glyphs[0].Cell;
         foreach (var glyph in glyphs)
         {
