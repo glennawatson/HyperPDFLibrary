@@ -38,6 +38,9 @@ internal sealed class ManagedPicture(PictureOp[] ops, RasterStyle style) : IPdfR
     /// <summary>Gets the bounds actually occupied by a tiling cell when it does not fill its period.</summary>
     internal PdfRect? TileContentBounds { get; init; }
 
+    /// <summary>Gets the recording bounds used to identify a full-page draw.</summary>
+    internal PdfRect Bounds { get; init; }
+
     /// <inheritdoc/>
     public void Dispose()
     {
@@ -47,11 +50,13 @@ internal sealed class ManagedPicture(PictureOp[] ops, RasterStyle style) : IPdfR
     /// <summary>Draws the picture.</summary>
     /// <param name="canvas">The canvas to draw on.</param>
     /// <param name="transform">The matrix from the picture's space to device pixels.</param>
-    internal void Draw(RasterCanvas canvas, Matrix3x2 transform)
+    /// <param name="cull">Whether this recording is replayed onto a page tile.</param>
+    internal void Draw(RasterCanvas canvas, Matrix3x2 transform, bool cull = false)
     {
         // A picture drawn inside another, such as a pattern cell, keeps its own style and hands the outer one back.
         var outer = canvas.Style;
         canvas.Style = style;
+        var checkBounds = cull && TileCulling.IsPartial(Bounds, transform, canvas.ClipBounds);
         foreach (ref readonly var op in _ops.AsSpan())
         {
             if (op.Kind <= PictureOpKind.Restore)
@@ -64,7 +69,13 @@ internal sealed class ManagedPicture(PictureOp[] ops, RasterStyle style) : IPdfR
             }
             else
             {
-                DrawShape(canvas, op, op.Matrix * transform, PaintOf(canvas, op, transform));
+                var matrix = op.Matrix * transform;
+                if (checkBounds && TileCulling.MissesClip(canvas, op, matrix))
+                {
+                    continue;
+                }
+
+                DrawShape(canvas, op, matrix, PaintOf(canvas, op, transform));
             }
         }
 

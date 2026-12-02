@@ -94,6 +94,13 @@ internal sealed class Stroker : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Dispose() => _scratch.Dispose();
 
+    /// <summary>Returns the radius of the stroke in path units, including the one-pixel minimum.</summary>
+    /// <param name="width">The requested width in path units.</param>
+    /// <param name="scale">The geometric mean of the two stretches.</param>
+    /// <returns>The pen radius.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static float HalfWidth(float width, float scale) => MathF.Max(width, 1F / MathF.Max(scale, Tiny)) * Half;
+
     /// <summary>Adds the outline of a stroked path.</summary>
     /// <param name="path">The path.</param>
     /// <param name="matrix">The matrix from the path's space to device pixels.</param>
@@ -106,14 +113,13 @@ internal sealed class Stroker : IDisposable
             return;
         }
 
-        // The geometric mean of the two stretches is how many pixels one unit of the path covers.
-        var scale = MathF.Sqrt(MathF.Abs(matrix.GetDeterminant()));
         _matrix = matrix;
         _style = style;
         _output = output;
 
         // A line thinner than a pixel is drawn one pixel wide, the thinnest the device shows.
-        _half = MathF.Max(style.Width, 1F / MathF.Max(scale, Tiny)) * Half;
+        var scale = MathF.Sqrt(MathF.Abs(matrix.GetDeterminant()));
+        _half = HalfWidth(style.Width, scale);
         var radius = MathF.Max(_half * scale, MinArcRadius);
         _arcStep = MathF.Min(MaxArcStep, Two * MathF.Acos(1F - (ArcTolerance / radius)));
         _points.Clear();

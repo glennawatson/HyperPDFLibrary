@@ -12,13 +12,11 @@ namespace HyperPdfLibrary.Text;
 [DebuggerDisplay("TextPageBuildState: {Chars.Count} chars")]
 internal sealed class TextPageBuildState
 {
-    /// <summary>Initializes a new instance of the <see cref="TextPageBuildState"/> class.</summary>
-    internal TextPageBuildState()
-    {
-        Runs = Device.Runs;
-        Glyphs = Device.Glyphs;
-        Unicode = Device.Unicode;
-    }
+    /// <summary>The minimum number of run frames to rent.</summary>
+    private const int InitialFrames = 16;
+
+    /// <summary>The rented run frames.</summary>
+    private TextBuffer<TextRunFrame> _frames = new(InitialFrames);
 
     /// <summary>Gets the characters of the page, in reading order.</summary>
     internal List<TextBuildChar> Chars { get; } = [];
@@ -36,7 +34,7 @@ internal sealed class TextPageBuildState
     internal List<RecentGlyph> Recent { get; } = [];
 
     /// <summary>Gets the frame of each run.</summary>
-    internal List<TextRunFrame> Frames { get; } = [];
+    internal ref TextBuffer<TextRunFrame> Frames => ref _frames;
 
     /// <summary>Gets the index in <see cref="LineChars"/> where each glyph group starts, and a final end index.</summary>
     internal List<int> GroupStarts { get; } = [];
@@ -60,13 +58,13 @@ internal sealed class TextPageBuildState
     internal HashSet<int> PlacedSequences { get; } = [];
 
     /// <summary>Gets the runs collected by <see cref="Device"/>.</summary>
-    internal List<TextRun> Runs { get; }
+    internal ref TextBuffer<TextRun> Runs => ref Device.Runs;
 
     /// <summary>Gets the glyphs collected by <see cref="Device"/>.</summary>
-    internal List<TextGlyph> Glyphs { get; }
+    internal ref TextBuffer<TextGlyph> Glyphs => ref Device.Glyphs;
 
     /// <summary>Gets the Unicode characters collected by <see cref="Device"/>.</summary>
-    internal List<char> Unicode { get; }
+    internal ref TextBuffer<char> Unicode => ref Device.Unicode;
 
     /// <summary>Gets the device that collects the page's glyphs.</summary>
     internal TextDevice Device { get; } = new();

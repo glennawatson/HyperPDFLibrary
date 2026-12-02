@@ -25,6 +25,9 @@ internal sealed class TextDevice : ITextObjectDevice
     /// <summary>The initial capacity of the glyph list.</summary>
     private const int GlyphCapacity = 1024;
 
+    /// <summary>The first rental size for mappings with more than one UTF-16 code unit.</summary>
+    private const int UnicodeCapacity = 16;
+
     /// <summary>The initial capacity of the run list.</summary>
     private const int RunCapacity = 128;
 
@@ -57,6 +60,15 @@ internal sealed class TextDevice : ITextObjectDevice
 
     /// <summary>The parent group opacities, reused with this device.</summary>
     private readonly List<float> _groupAlphas = [];
+
+    /// <summary>The runs being collected.</summary>
+    private TextBuffer<TextRun> _runs = new(RunCapacity);
+
+    /// <summary>The glyphs being collected.</summary>
+    private TextBuffer<TextGlyph> _glyphs = new(GlyphCapacity);
+
+    /// <summary>The Unicode characters being collected.</summary>
+    private TextBuffer<char> _unicode = new(UnicodeCapacity);
 
     /// <summary>The matrix from the device space the interpreter draws in back to user space.</summary>
     private Matrix3x2 _userTransform = Matrix3x2.Identity;
@@ -104,13 +116,13 @@ internal sealed class TextDevice : ITextObjectDevice
     internal CancellationToken CancellationToken { get; private set; }
 
     /// <summary>Gets the runs, in content order.</summary>
-    internal List<TextRun> Runs { get; } = [with(RunCapacity)];
+    internal ref TextBuffer<TextRun> Runs => ref _runs;
 
     /// <summary>Gets the glyphs of every run.</summary>
-    internal List<TextGlyph> Glyphs { get; } = [with(GlyphCapacity)];
+    internal ref TextBuffer<TextGlyph> Glyphs => ref _glyphs;
 
-    /// <summary>Gets the Unicode text of every glyph.</summary>
-    internal List<char> Unicode { get; } = [with(GlyphCapacity)];
+    /// <summary>Gets the Unicode text of glyphs with multi-character mappings.</summary>
+    internal ref TextBuffer<char> Unicode => ref _unicode;
 
     /// <summary>Gets the small lines and boxes the page draws, in the order it draws them.</summary>
     internal List<TextMark> Marks { get; } = [];
@@ -424,6 +436,8 @@ internal sealed class TextDevice : ITextObjectDevice
 
         var move = _vertical || scaling == 0 ? glyph.Advance : glyph.Advance / scaling;
         var outline = OutlineOf(font, glyph.Code, fontSize);
+        var unicode = glyph.Unicode;
+        var unicodeValue = unicode.Length == 1 ? unicode[0] : Unicode.Count;
         TextGlyph entry;
         if (_vertical)
         {
@@ -431,17 +445,20 @@ internal sealed class TextDevice : ITextObjectDevice
             var origin = new Vector2(-originX * fontSize, along - (originY * fontSize));
             var half = fontSize * Half;
             var cell = new PdfRectangle(-half, along + (advance * fontSize), half, along);
-            entry = new(glyph.Code, Unicode.Count, glyph.Unicode.Length, along, move, origin, Offset(outline, origin), cell);
+            entry = new(glyph.Code, unicodeValue, unicode.Length, along, move, origin, Offset(outline, origin), cell);
         }
         else
         {
             var cell = new PdfRectangle(along, font.Descent * fontSize, along + (font.GetWidth(glyph.Code) * fontSize), font.Ascent * fontSize);
-            entry = new(glyph.Code, Unicode.Count, glyph.Unicode.Length, along, move, new(along, 0), Offset(outline, new(along, 0)), cell);
+            entry = new(glyph.Code, unicodeValue, unicode.Length, along, move, new(along, 0), Offset(outline, new(along, 0)), cell);
         }
 
         _nextPen = along + move;
         Glyphs.Add(entry);
-        Unicode.AddRange(glyph.Unicode);
+        if (unicode.Length > 1)
+        {
+            unicode.CopyTo(Unicode.Append(unicode.Length));
+        }
     }
 
     /// <summary>Gets the replacement text that covers the open marked-content levels: the innermost level that has some.</summary>

@@ -68,6 +68,24 @@ public sealed class TextPageBuildTests
         await Assert.That(PdfDocumentText.ExtractText(second, 0).Text).IsEqualTo("B");
     }
 
+    /// <summary>Documents sharing drawing services can extract on different threads without sharing live text buffers.</summary>
+    /// <param name="cancellationToken">Cancels the test.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task DocumentsExtractIndependentlyOnDifferentThreads(CancellationToken cancellationToken)
+    {
+        var options = new PdfOpenOptions { DrawingServices = ManagedTestRegistration.CreateServices(), FontFactory = static dictionary => new TextTestFont(dictionary, false, false) };
+        using var first = PdfDocumentReader.OpenWith(TextTestDocument.Create("BT /F1 10 Tf 10 100 Td (FIRST) Tj ET").ToBytes(), options);
+        using var second = PdfDocumentReader.OpenWith(TextTestDocument.Create("BT /F1 10 Tf 10 100 Td (SECOND) Tj ET").ToBytes(), options);
+
+        var firstRead = Task.Run(() => PdfDocumentText.GetTextPage(first, 0).Text, cancellationToken);
+        var secondRead = Task.Run(() => PdfDocumentText.GetTextPage(second, 0).Text, cancellationToken);
+        var text = await Task.WhenAll(firstRead, secondRead);
+
+        await Assert.That(text[0]).IsEqualTo("FIRST");
+        await Assert.That(text[1]).IsEqualTo("SECOND");
+    }
+
     /// <summary>Starts an independent extraction before the outer extraction draws its second glyph.</summary>
     /// <param name="dictionary">The font dictionary.</param>
     /// <param name="extractInner">Extracts the inner document.</param>

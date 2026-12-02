@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Buffers;
-using System.Runtime.InteropServices;
 
 namespace HyperPdfLibrary.Text;
 
@@ -26,9 +25,9 @@ internal static class TextLayoutOrder
 
     /// <summary>Sorts runs into layout order.</summary>
     /// <param name="runs">The runs, in drawing order; they are reordered in place.</param>
-    internal static void Sort(List<TextRun> runs)
+    internal static void Sort(Span<TextRun> runs)
     {
-        var count = runs.Count;
+        var count = runs.Length;
         if (count < MinimumRuns)
         {
             return;
@@ -50,8 +49,8 @@ internal static class TextLayoutOrder
             }
 
             order.AsSpan(0, count).Sort(new ByBaseline(frames));
-            Bands(CollectionsMarshal.AsSpan(runs), frames, order.AsSpan(0, count), sorted);
-            sorted.AsSpan(0, count).CopyTo(CollectionsMarshal.AsSpan(runs));
+            Bands(runs, frames, order.AsSpan(0, count), sorted);
+            sorted.AsSpan(0, count).CopyTo(runs);
         }
         finally
         {
@@ -65,9 +64,9 @@ internal static class TextLayoutOrder
     /// <param name="runs">The runs.</param>
     /// <param name="frames">Receives the frames.</param>
     /// <returns><see langword="true"/> when every run is horizontal and written left to right.</returns>
-    private static bool TryFrames(List<TextRun> runs, TextRunFrame[] frames)
+    private static bool TryFrames(ReadOnlySpan<TextRun> runs, TextRunFrame[] frames)
     {
-        for (var i = 0; i < runs.Count; i++)
+        for (var i = 0; i < runs.Length; i++)
         {
             frames[i] = TextRunFrame.Of(runs[i]);
             if (runs[i].Font.IsVertical || frames[i].Axis.X <= 0 || MathF.Abs(frames[i].Axis.Y) > MaxDirectionSine)
