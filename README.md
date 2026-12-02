@@ -10,7 +10,12 @@ HyperPdfLibrary is the engine behind [Hyper PDF Viewer](https://github.com/glenn
 dotnet add package HyperPdfLibrary
 ```
 
-For page rendering, also add `HyperPdfLibrary.Render.Managed`. The renderer runs on the CPU without a native drawing library.
+For page rendering, choose a backend:
+
+- `HyperPdfLibrary.Render.Managed` runs on the CPU without a native drawing library.
+- `HyperPdfLibrary.Render.Skia` uses Skia and supports Skia drawing surfaces.
+
+PDF creation only needs the core package. The managed backend does not reference the Skia package.
 
 ## Open a document and read its text
 
@@ -25,6 +30,8 @@ Console.WriteLine((await PdfDocumentText.GetTextPageAsync(document, 0, Cancellat
 ## Render a page
 
 Call `UseManaged()` when you configure drawing services, then pass them when you open the document. You can also supply your own backend through the contracts in `HyperPdfLibrary.Drawing`. Each document keeps the services selected when it opened.
+
+If you choose the Skia package, import `HyperPdfLibrary.Render.Skia` and call `UseSkia()` instead.
 
 For image formats the library cannot decode, set `PdfRenderBackendRegistration.UnsupportedImageDecoder`. The callback receives the image stream and the render operation's cancellation token.
 
@@ -57,7 +64,7 @@ if (await renderer.RenderAsync(new PdfTileRequest(0, scale, 0, 0, 0, PdfRenderFl
 
 A document can be used from many render threads at once. For drawing sessions that take an `IPdfRenderTarget`, use `ManagedRenderTarget` with memory you own.
 
-`WriteSvg` keeps text outlines and paths as vectors for pages made of solid fills and strokes. For drawings with images or effects that need the PDF compositor, it embeds a CPU-rendered preview instead.
+On the managed backend, `WriteSvg` keeps text outlines and paths as vectors for pages made of solid fills and strokes. For drawings with images or effects that need the PDF compositor, it embeds a CPU-rendered preview instead.
 
 ## Create a PDF report from records
 
