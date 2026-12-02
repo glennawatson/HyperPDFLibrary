@@ -5,6 +5,7 @@
 using System.Security.Cryptography;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Optimizing;
+using TUnit.Assertions.Enums;
 
 namespace HyperPdfLibrary.Tests.Optimizing;
 
@@ -65,6 +66,32 @@ public sealed class ImagePixelsConversionTests
     {
         await AssertBlocks(1);
         await AssertBlocks(Rgb);
+    }
+
+    /// <summary>Non-integral shrink ratios use the managed resampler when no image codec is registered.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task ResamplesGreyAtPixelCentresWithoutACodec()
+    {
+        const int sourceWidth = 3;
+        const int targetWidth = 2;
+        byte[] source = [0, 80, 160];
+        byte[] expected = [20, 140];
+        byte[] actual;
+        bool resized;
+        var output = default(PooledBuffer);
+        try
+        {
+            resized = ImagePixels.Downsample(null, source, new(sourceWidth, 1, 1), targetWidth, 1, ref output, CancellationToken.None);
+            actual = output.WrittenSpan.ToArray();
+        }
+        finally
+        {
+            output.Dispose();
+        }
+
+        await Assert.That(resized).IsTrue();
+        await Assert.That(actual).IsEquivalentTo(expected, CollectionOrdering.Matching);
     }
 
     /// <summary>Checks one widening.</summary>
@@ -166,7 +193,7 @@ public sealed class ImagePixelsConversionTests
         var output = default(PooledBuffer);
         try
         {
-            _ = ImagePixels.Downsample(null!, source, new(BlockWidth, BlockHeight, components), width, height, ref output);
+            _ = ImagePixels.Downsample(null, source, new(BlockWidth, BlockHeight, components), width, height, ref output, CancellationToken.None);
             return output.WrittenSpan.ToArray();
         }
         finally

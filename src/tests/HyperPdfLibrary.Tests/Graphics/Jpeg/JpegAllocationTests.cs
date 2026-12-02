@@ -2,9 +2,9 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using HyperPdfLibrary.Creation;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Graphics.Images.Jpeg;
-using SkiaSharp;
 
 namespace HyperPdfLibrary.Tests.Graphics.Jpeg;
 
@@ -69,18 +69,20 @@ public sealed class JpegAllocationTests
     /// <returns>The JPEG bytes.</returns>
     private static byte[] Encode()
     {
-        using var bitmap = new SKBitmap(new SKImageInfo(Side, Side, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        var pixels = new byte[Side * Side * RgbComponents];
         for (var y = 0; y < Side; y++)
         {
             for (var x = 0; x < Side; x++)
             {
                 var noise = (int)(((uint)((y * Side) + x) * NoiseMultiplier) >> NoiseShift) & NoiseMask;
-                bitmap.SetPixel(x, y, new((byte)((x * byte.MaxValue / Side) + noise), (byte)((y * byte.MaxValue / Side) + noise), (byte)(((x + y) * byte.MaxValue / (Side + Side)) + noise)));
+                var offset = ((y * Side) + x) * RgbComponents;
+                pixels[offset] = (byte)((x * byte.MaxValue / Side) + noise);
+                pixels[offset + 1] = (byte)((y * byte.MaxValue / Side) + noise);
+                pixels[offset + (RgbComponents - 1)] = (byte)(((x + y) * byte.MaxValue / (Side + Side)) + noise);
             }
         }
 
-        using var image = SKImage.FromBitmap(bitmap);
-        using var encoded = image.Encode(SKEncodedImageFormat.Jpeg, Quality);
-        return encoded.ToArray();
+        var options = new PdfJpegOptions { Quality = Quality, Subsampling = PdfJpegSubsampling.Chroma420 };
+        return PdfJpegEncoder.Encode(new(PdfRasterFormat.Rgb24, Side, Side, pixels), options, CancellationToken.None);
     }
 }

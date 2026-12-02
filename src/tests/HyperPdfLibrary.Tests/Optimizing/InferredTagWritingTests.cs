@@ -119,7 +119,7 @@ public sealed class InferredTagWritingTests
         PdfFigureAltTextProvider? provider = description is null ? null : (_, _, _) => description;
         var options = PdfOptimizeOptions.KeepQuality with { AddInferredTags = true, Language = Language, FigureAltText = provider };
         var result = OptimizerTestKit.Optimize(InferredSamples.TableListAndFigure(), options);
-        return SkiaTestRegistration.Open(result.Bytes, null);
+        return ManagedTestRegistration.Open(result.Bytes, null);
     }
 
     /// <summary>Lists a node's role and those of its descendants.</summary>

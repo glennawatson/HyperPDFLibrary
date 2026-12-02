@@ -4,13 +4,12 @@
 
 using HyperPdfLibrary.Graphics.Images;
 using HyperPdfLibrary.Graphics.Images.Jpeg;
-using SkiaSharp;
 
 namespace HyperPdfLibrary.Tests.Graphics.Jpeg;
 
 /// <summary>
 /// Tests for the encoder's tables and transform against ISO/IEC 10918-1 (the code words of Tables K.3 to K.6, the
-/// procedures of Annex K.2) and against Skia's quantization tables.
+/// procedures of Annex K.2) and against independent quantization tables.
 /// </summary>
 public sealed class JpegEncoderTableTests
 {
@@ -52,9 +51,6 @@ public sealed class JpegEncoderTableTests
 
     /// <summary>The sampling points on a side of a block.</summary>
     private const int Side = 8;
-
-    /// <summary>The side of the picture Skia writes to show its tables.</summary>
-    private const int SkiaSide = 16;
 
     /// <summary>The fixed-point scale of the Kraft sum: two to the power of the longest code.</summary>
     private const long KraftScale = 1L << MaxLength;
@@ -239,8 +235,9 @@ public sealed class JpegEncoderTableTests
         await Assert.That(values[0]).IsEqualTo((byte)LoneSymbol);
     }
 
-    /// <summary>The scaled quantization tables equal the ones Skia (libjpeg) writes for the same quality.</summary>
+    /// <summary>The scaled quantization tables equal the independent reference for the same quality.</summary>
     /// <param name="quality">The quality.</param>
+    /// <param name="cancellationToken">Cancels reading the reference.</param>
     /// <returns>A task.</returns>
     [Test]
     [Arguments(1)]
@@ -250,9 +247,9 @@ public sealed class JpegEncoderTableTests
     [Arguments(75)]
     [Arguments(90)]
     [Arguments(100)]
-    public async Task QuantizationTablesMatchSkia(int quality)
+    public async Task QuantizationTablesMatchReference(int quality, CancellationToken cancellationToken)
     {
-        var tables = SkiaQuantization(quality);
+        var tables = ReadQuantization(await ReferenceJpegFiles.ReadAsync($"tables-{quality}.jpg", cancellationToken));
         var luminance = new byte[JpegBlock.Length];
         var chrominance = new byte[JpegBlock.Length];
 
@@ -430,17 +427,11 @@ public sealed class JpegEncoderTableTests
         _ => JpegHuffmanBuilder.DcValues.ToArray(),
     };
 
-    /// <summary>Reads the two quantization tables of a JPEG that Skia writes.</summary>
-    /// <param name="quality">The quality.</param>
+    /// <summary>Reads the two quantization tables stored in a reference JPEG.</summary>
+    /// <param name="jpeg">The reference file.</param>
     /// <returns>The luminance table, then the chrominance table, in zigzag order.</returns>
-    /// <exception cref="InvalidOperationException">Skia could not make the picture.</exception>
-    private static byte[][] SkiaQuantization(int quality)
+    private static byte[][] ReadQuantization(byte[] jpeg)
     {
-        using var bitmap = new SKBitmap(new SKImageInfo(SkiaSide, SkiaSide, SKColorType.Bgra8888, SKAlphaType.Opaque));
-        using var pixmap = bitmap.PeekPixels() ?? throw new InvalidOperationException("The bitmap has no pixels.");
-        SKJpegEncoderOptions options = new(quality, SKJpegEncoderDownsample.Downsample444, SKJpegEncoderAlphaOption.Ignore);
-        using var data = pixmap.Encode(options) ?? throw new InvalidOperationException("Skia did not encode.");
-        var jpeg = data.ToArray();
         var tables = new byte[LengthBytes][];
         for (var position = LengthBytes; IsHeaderSegment(jpeg, position); position += LengthBytes + SegmentLength(jpeg, position))
         {

@@ -70,8 +70,6 @@ jobs:
         run: dotnet msbuild HyperPdfLibrary.slnx -target:RefreshRepositoryThirdPartyNotices -property:Configuration=Release
       - name: Pack HyperPdfLibrary
         run: dotnet pack src/HyperPdfLibrary/HyperPdfLibrary.csproj -c Release -o artifacts/nuget "-p:MinVerVersionOverride=$VERSION"
-      - name: Pack HyperPdfLibrary.Render.Skia
-        run: dotnet pack src/HyperPdfLibrary.Render.Skia/HyperPdfLibrary.Render.Skia.csproj -c Release -o artifacts/nuget "-p:MinVerVersionOverride=$VERSION"
       - name: Pack HyperPdfLibrary.Render.Managed
         run: dotnet pack src/HyperPdfLibrary.Render.Managed/HyperPdfLibrary.Render.Managed.csproj -c Release -o artifacts/nuget "-p:MinVerVersionOverride=$VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

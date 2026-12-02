@@ -128,7 +128,7 @@ public sealed class WorkingCopyLifetimeTests
     public async Task ValidatingASignedRevisionLeavesTheDocumentUsable()
     {
         var file = SignatureSamples.AddAnnotation(SignatureSamples.Signed(SignatureFixtures.Signer, 0, string.Empty));
-        using var document = SkiaTestRegistration.Open(file, null);
+        using var document = ManagedTestRegistration.Open(file, null);
 
         var reports = PdfDocumentSignatureValidation.ValidateSignatures(document, PdfSignatureValidationOptions.Default);
 
@@ -143,7 +143,7 @@ public sealed class WorkingCopyLifetimeTests
     public async Task CheckingThePdfMacLeavesTheDocumentDecrypting()
     {
         var file = MacPdf.Create(MacProtection.Standard(false, MacProtection.MacRequired), MacToken.Sha256, true);
-        using var document = SkiaTestRegistration.Open(file, AesGcmPdf.UserPassword);
+        using var document = ManagedTestRegistration.Open(file, AesGcmPdf.UserPassword);
 
         var report = PdfDocumentMac.GetIntegrity(document);
 
@@ -156,13 +156,13 @@ public sealed class WorkingCopyLifetimeTests
     /// <param name="encrypted">Whether to encrypt it.</param>
     /// <returns>The open document, with its own drawing services.</returns>
     private static PdfDocument Open(bool encrypted) => encrypted
-        ? SkiaTestRegistration.Open(
+        ? ManagedTestRegistration.Open(
             EncryptionTestFiles.Encrypt(
                 EncryptionTestFiles.Plain(),
                 new() { Algorithm = PdfEncryptionAlgorithm.Aes256, UserPassword = EncryptionTestFiles.UserPassword, OwnerPassword = EncryptionTestFiles.OwnerPassword },
                 false),
             EncryptionTestFiles.OwnerPassword)
-        : SkiaTestRegistration.Open(EncryptionTestFiles.Plain(), null);
+        : ManagedTestRegistration.Open(EncryptionTestFiles.Plain(), null);
 
     /// <summary>Renders the first page at one pixel per point.</summary>
     /// <param name="document">The document.</param>

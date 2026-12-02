@@ -7,7 +7,6 @@ using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Drawing;
 using HyperPdfLibrary.Fonts;
 using HyperPdfLibrary.Render.Managed;
-using HyperPdfLibrary.Render.Skia;
 using HyperPdfLibrary.Rendering;
 using HyperPdfLibrary.Tests.Fonts;
 
@@ -65,7 +64,7 @@ public class ReleaseRecordedPagesTests
     private static PdfDocument Open()
     {
         var pdf = FontTestDocument.Build(new() { Subtype = "TrueType", Program = TestFont.Create(), Flags = FontFlags, Entries = "/Encoding /WinAnsiEncoding", Content = Text });
-        var registration = new PdfRenderBackendRegistration().UseSkia().UseManaged();
+        var registration = new PdfRenderBackendRegistration().UseManaged();
         return PdfDocumentReader.OpenWith(pdf, new PdfOpenOptions { FontFactory = PdfFontLoader.Load, DrawingServices = new(registration) });
     }
 

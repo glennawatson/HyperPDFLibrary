@@ -127,7 +127,7 @@ public sealed class ChartTests
         _ = canvas.Finish();
         canvas.Dispose();
 
-        using var document = SkiaTestRegistration.Open(creator.ToArray(), null);
+        using var document = ManagedTestRegistration.Open(creator.ToArray(), null);
         using var renderer = new PdfPageRenderer(document);
         var pixels = new byte[Side * Side * BytesPerPixel];
         _ = renderer.Render(new(0, 1, 0, 0, 0, PdfRenderFlags.None), new(pixels, Side, Side, Side * BytesPerPixel));

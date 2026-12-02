@@ -76,9 +76,8 @@ internal sealed class ImageRecoder
     /// <summary>The accepted encoded bytes, kept until the writer has consumed the current image.</summary>
     private byte[]? _encodedBytes;
 
-    /// <summary>Gets the image codec that resamples images drawn well above the target resolution; JPEG decoding and encoding are managed.</summary>
-    private IPdfImageCodec Codec => _drawingServices.Images
-        ?? throw new NotSupportedException("Supply an image codec in PdfOpenOptions.DrawingServices before downsampling images.");
+    /// <summary>Gets the optional host codec used to resample images.</summary>
+    private IPdfImageCodec? Codec => _drawingServices.Images;
 
     /// <summary>Sets what the recoder works with, so one recoder serves every run of a session.</summary>
     /// <param name="options">The options.</param>
@@ -401,7 +400,7 @@ internal sealed class ImageRecoder
             var source = pixels;
             if (target != job.Size)
             {
-                if (!ImagePixels.Downsample(Codec, pixels, job.Size, target.Width, target.Height, ref resized))
+                if (!ImagePixels.Downsample(Codec, pixels, job.Size, target.Width, target.Height, ref resized, _cancellationToken))
                 {
                     return ImageOutcome.Unchanged;
                 }
@@ -485,7 +484,7 @@ internal sealed class ImageRecoder
         try
         {
             ImagePixels.FromSamples(samples, job.Size.Components, job.Size.Width * job.Size.Height, ref pixels);
-            if (!ImagePixels.Downsample(Codec, pixels.WrittenSpan, job.Size, target.Width, target.Height, ref resized))
+            if (!ImagePixels.Downsample(Codec, pixels.WrittenSpan, job.Size, target.Width, target.Height, ref resized, _cancellationToken))
             {
                 return false;
             }

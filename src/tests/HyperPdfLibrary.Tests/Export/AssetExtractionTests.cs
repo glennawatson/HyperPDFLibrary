@@ -6,8 +6,8 @@ using HyperPdfLibrary.Creation;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Export;
 using HyperPdfLibrary.Fonts.Embedding;
+using HyperPdfLibrary.ImageFiles;
 using HyperPdfLibrary.PageObjects;
-using SkiaSharp;
 using TUnit.Assertions.Enums;
 
 namespace HyperPdfLibrary.Tests.Export;
@@ -130,12 +130,12 @@ public sealed class AssetExtractionTests
         using var document = PdfDocumentReader.Open(CreateDocument(), null);
         var images = PdfImageExtraction.GetImages(document, 0);
 
-        using var opaque = SKBitmap.Decode(images[1].Data);
-        using var translucent = SKBitmap.Decode(images[ImagesOnFirstPage - 1].Data);
+        var opaque = PdfImageFiles.Decode(images[1].Data, CancellationToken.None);
+        var translucent = PdfImageFiles.Decode(images[ImagesOnFirstPage - 1].Data, CancellationToken.None);
 
         await Assert.That(opaque.Width).IsEqualTo(ImageSize);
-        await Assert.That(opaque.GetPixel(0, 0)).IsEqualTo(new(OpaqueRed, OpaqueGreen, OpaqueBlue));
-        await Assert.That(translucent.GetPixel(0, 0).Alpha).IsEqualTo(HalfAlpha);
+        await Assert.That(RasterTestPixels.At(opaque, 0, 0)).IsEqualTo(new(OpaqueRed, OpaqueGreen, OpaqueBlue, byte.MaxValue));
+        await Assert.That(RasterTestPixels.At(translucent, 0, 0).Alpha).IsEqualTo(HalfAlpha);
     }
 
     /// <summary>Verifies that a Group 4 image is written as a TIFF holding the stored data untouched.</summary>
@@ -352,12 +352,5 @@ public sealed class AssetExtractionTests
 
     /// <summary>Encodes a small JPEG.</summary>
     /// <returns>The file.</returns>
-    private static byte[] EncodeJpeg()
-    {
-        using var bitmap = new SKBitmap(new SKImageInfo(ImageSize, ImageSize, SKColorType.Bgra8888, SKAlphaType.Opaque));
-        bitmap.Erase(new(OpaqueRed, OpaqueGreen, OpaqueBlue));
-        using var image = SKImage.FromBitmap(bitmap);
-        using var data = image.Encode(SKEncodedImageFormat.Jpeg, JpegQuality);
-        return data.ToArray();
-    }
+    private static byte[] EncodeJpeg() => RasterTestPixels.SolidJpeg(ImageSize, OpaqueRed, OpaqueGreen, OpaqueBlue, JpegQuality, CancellationToken.None);
 }

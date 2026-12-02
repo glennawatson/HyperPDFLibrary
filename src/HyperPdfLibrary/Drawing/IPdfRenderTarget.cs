@@ -5,8 +5,8 @@
 namespace HyperPdfLibrary.Drawing;
 
 /// <summary>
-/// A caller-owned drawing target that does not require CPU pixel access. Drawing produces premultiplied sRGB colour;
-/// the caller keeps the target and its graphics device alive until submitted work and presentation finish.
+/// A caller-owned target for drawing in premultiplied sRGB. Keep its backing memory or graphics device alive until
+/// drawing and any presentation finish.
 /// </summary>
 public interface IPdfRenderTarget : IDisposable
 {

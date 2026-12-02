@@ -9,7 +9,7 @@ using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Drawing;
 using HyperPdfLibrary.Graphics.Images;
 using HyperPdfLibrary.Objects;
-using HyperPdfLibrary.Render.Skia;
+using HyperPdfLibrary.Render.Managed;
 using HyperPdfLibrary.Rendering;
 
 namespace HyperPdfLibrary.Tests.Rendering;
@@ -46,8 +46,8 @@ public sealed class PagePicturesRecordingStallTests
     {
         using var gate = new ManualResetEventSlim(false);
         using var entered = new SemaphoreSlim(0);
-        var backend = new GateBackend(new SkiaRenderBackend(), gate, entered);
-        var services = new PdfDrawingServices(new PdfRenderBackendRegistration().UseSkia() with { Backend = backend });
+        var backend = new GateBackend(new ManagedRenderBackend(), gate, entered);
+        var services = new PdfDrawingServices(new() { Backend = backend });
         using var document = PdfDocumentReader.OpenWith(TestPdf.Create(Pages), new PdfOpenOptions { DrawingServices = services });
         using var renderer = new PdfPageRenderer(document);
 

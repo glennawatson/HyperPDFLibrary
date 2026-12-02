@@ -33,6 +33,9 @@ internal sealed unsafe class RasterLayer : IDisposable
     /// <summary>Gets the height in pixels.</summary>
     internal int Height { get; private set; }
 
+    /// <summary>Gets the pixels of a layer with its own storage, packed without gaps.</summary>
+    internal Span<uint> OwnedPixels => _owned.AsSpan(0, Width * Height);
+
     /// <inheritdoc/>
     public void Dispose()
     {

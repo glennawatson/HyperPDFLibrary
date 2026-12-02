@@ -144,23 +144,18 @@ internal sealed class RasterCanvas : IDisposable
     {
         _edges.Clear();
         PathFlattener.AddFill(path, matrix, _edges);
-        if (TryGetPixelRectangle(out var rectangle))
-        {
-            // A rectangle on pixel borders needs no mask, which is the common case of a page or a text block clip.
-            _clip.IntersectRect(rectangle);
-            return;
-        }
+        ClipEdges(evenOdd);
+    }
 
-        var bounds = ShapeBounds();
-        if (bounds.IsEmpty)
-        {
-            _clip.IntersectRect(default);
-            return;
-        }
-
-        _coverage.Begin(bounds.Left, bounds.Top, bounds.Width, bounds.Height);
-        _coverage.Add(_edges);
-        _clip.IntersectShape(_coverage, evenOdd, _coverageRow);
+    /// <summary>Clips to the same stroke outline the canvas uses to paint lines.</summary>
+    /// <param name="path">The path.</param>
+    /// <param name="matrix">The matrix from the path's space to device pixels.</param>
+    /// <param name="style">The stroke style.</param>
+    internal void ClipStroke(PdfPath path, Matrix3x2 matrix, in StrokeStyle style)
+    {
+        _edges.Clear();
+        _stroker.Stroke(path, matrix, style, _edges);
+        ClipEdges(false);
     }
 
     /// <summary>Fills a path.</summary>
@@ -413,6 +408,29 @@ internal sealed class RasterCanvas : IDisposable
     /// <returns><see langword="true"/> when its two ends have the same x.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool IsUpright(ReadOnlySpan<float> edge) => MathF.Abs(edge[0] - edge[1 + 1]) < PixelSnap;
+
+    /// <summary>Intersects the clip with the edges collected for it.</summary>
+    /// <param name="evenOdd">Whether to use the even-odd rule.</param>
+    private void ClipEdges(bool evenOdd)
+    {
+        if (TryGetPixelRectangle(out var rectangle))
+        {
+            // A rectangle on pixel borders needs no mask, which is the common case of a page or a text block clip.
+            _clip.IntersectRect(rectangle);
+            return;
+        }
+
+        var bounds = ShapeBounds();
+        if (bounds.IsEmpty)
+        {
+            _clip.IntersectRect(default);
+            return;
+        }
+
+        _coverage.Begin(bounds.Left, bounds.Top, bounds.Width, bounds.Height);
+        _coverage.Add(_edges);
+        _clip.IntersectShape(_coverage, evenOdd, _coverageRow);
+    }
 
     /// <summary>Fills the edges gathered.</summary>
     /// <param name="evenOdd">Whether the even-odd rule fills the shape.</param>

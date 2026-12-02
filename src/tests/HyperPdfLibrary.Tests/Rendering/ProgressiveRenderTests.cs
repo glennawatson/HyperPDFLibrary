@@ -4,8 +4,8 @@
 
 using System.Globalization;
 using System.Text;
+using HyperPdfLibrary.Render.Managed;
 using HyperPdfLibrary.Rendering;
-using SkiaSharp;
 
 namespace HyperPdfLibrary.Tests.Rendering;
 
@@ -57,24 +57,20 @@ public sealed class ProgressiveRenderTests
     {
         using var page = new RenderTestPage(CreateBusyPage());
         var request = new PdfTileRequest(0, 1, 0, 0, 0, PdfRenderFlags.None);
-        var info = new SKImageInfo(Size, Size, SKColorType.Bgra8888, SKAlphaType.Premul);
-        using var target = new SkiaSurfaceRenderTarget(SKSurface.Create(info), info);
-        target.Canvas.Clear(SKColors.Magenta);
+        var pixels = new byte[Size * Size * RenderedImage.BytesPerPixel];
+        pixels.AsSpan().Fill(Sentinel);
+        using var target = new ManagedRenderTarget(pixels, Size, Size, Size * RenderedImage.BytesPerPixel);
 
         var paused = page.Renderer.RenderProgressiveToTarget(request, target, static () => true, CancellationToken.None);
-        using var beforeImage = target.Snapshot();
-        using var before = SKBitmap.FromImage(beforeImage);
-        var untouched = before.GetPixel(0, 0) == SKColors.Magenta;
+        var untouched = pixels.AsSpan().IndexOfAnyExcept(Sentinel) < 0;
         var finished = page.Renderer.RenderProgressiveToTarget(request, target, null, CancellationToken.None);
-        using var afterImage = target.Snapshot();
-        using var after = SKBitmap.FromImage(afterImage);
 
         using (Assert.Multiple())
         {
             await Assert.That(paused).IsEqualTo(PdfRenderStatus.Paused);
             await Assert.That(untouched).IsTrue();
             await Assert.That(finished).IsEqualTo(PdfRenderStatus.Done);
-            await Assert.That(after.GetPixel(0, 0)).IsNotEqualTo(SKColors.Magenta);
+            await Assert.That(pixels.AsSpan().IndexOfAnyExcept(Sentinel)).IsGreaterThanOrEqualTo(0);
         }
     }
 

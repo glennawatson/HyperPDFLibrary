@@ -50,7 +50,7 @@ internal static class TilePeriod
         }
 
         // The steps only place copies of the cell. The cell is a picture of its own and keeps its own style.
-        return new([.. ops], default);
+        return new([.. ops], default) { TileContentBounds = new(tile.Left, tile.Top, Math.Min(tile.Right, box.Right), Math.Min(tile.Bottom, box.Top)) };
     }
 
     /// <summary>Finds the first or last copy that reaches into the period along one axis.</summary>

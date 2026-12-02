@@ -194,7 +194,7 @@ public sealed class ShadingBoxRenderTests
     {
         var pdf = new RenderTestPdf(Size, Size) { Content = Operator };
         pdf.Resources = $"/Shading << /S1 {Axial("/AntiAlias true")} /S2 {Axial(string.Empty)} >>";
-        using var document = SkiaTestRegistration.Open(pdf.ToBytes(), null);
+        using var document = ManagedTestRegistration.Open(pdf.ToBytes(), null);
         var shadings = HyperPdfLibrary.Document.PdfDocumentPages.GetPage(document, 0).Resources!.GetDictionary(HyperPdfLibrary.Objects.KnownName.Shading)!;
 
         var on = PdfShading.Parse(shadings.Get(document.Objects.Names.Intern("S1")), null)!;

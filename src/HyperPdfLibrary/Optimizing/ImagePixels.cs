@@ -13,10 +13,7 @@ using HyperPdfLibrary.Graphics.Images.Jpeg;
 
 namespace HyperPdfLibrary.Optimizing;
 
-/// <summary>
-/// Unpacks gray or RGBX samples, reduces image blocks, and decodes and encodes JPEG in managed code. The configured
-/// image codec provides only the final Mitchell cubic resample.
-/// </summary>
+/// <summary>Unpacks grey or RGBX samples, reduces image blocks, and decodes and encodes JPEG.</summary>
 internal static class ImagePixels
 {
     /// <summary>The bytes of an RGBX pixel.</summary>
@@ -37,7 +34,7 @@ internal static class ImagePixels
     /// <summary>The pixels converted by one vector step.</summary>
     private const int VectorPixels = 4;
 
-    /// <summary>The smallest shrink factor worth averaging whole blocks for before the cubic resample.</summary>
+    /// <summary>The smallest shrink factor at which to average whole blocks before resampling.</summary>
     private const int MinBoxFactor = 2;
 
     /// <summary>Gets the bytes per pixel of a pixel layout.</summary>
@@ -155,27 +152,28 @@ internal static class ImagePixels
         return i;
     }
 
-    /// <summary>Shrinks pixels to a target size: whole blocks averaged first, then a cubic resample to the exact size.</summary>
-    /// <param name="codec">The selected image codec.</param>
+    /// <summary>Shrinks pixels to a target size, averaging whole blocks before resampling to the exact size.</summary>
+    /// <param name="codec">The optional host image codec.</param>
     /// <param name="source">The pixels.</param>
     /// <param name="size">The source size and layout.</param>
     /// <param name="targetWidth">The target width.</param>
     /// <param name="targetHeight">The target height.</param>
     /// <param name="output">Receives the target pixels.</param>
+    /// <param name="cancellationToken">Cancels resampling.</param>
     /// <returns><see langword="true"/> when the resample ran.</returns>
-    internal static bool Downsample(IPdfImageCodec codec, ReadOnlySpan<byte> source, PixelSize size, int targetWidth, int targetHeight, ref PooledBuffer output)
+    internal static bool Downsample(IPdfImageCodec? codec, ReadOnlySpan<byte> source, PixelSize size, int targetWidth, int targetHeight, ref PooledBuffer output, CancellationToken cancellationToken)
     {
         var factor = Math.Min(size.Width / targetWidth, size.Height / targetHeight);
         if (factor < MinBoxFactor)
         {
-            return Resample(codec, source, size, targetWidth, targetHeight, ref output);
+            return Resample(codec, source, size, targetWidth, targetHeight, ref output, cancellationToken);
         }
 
         var reduced = default(PooledBuffer);
         try
         {
-            var boxed = BoxReduce(source, size, factor, ref reduced);
-            return Resample(codec, reduced.WrittenSpan, boxed, targetWidth, targetHeight, ref output);
+            var boxed = BoxReduce(source, size, factor, ref reduced, cancellationToken);
+            return Resample(codec, reduced.WrittenSpan, boxed, targetWidth, targetHeight, ref output, cancellationToken);
         }
         finally
         {
@@ -235,15 +233,16 @@ internal static class ImagePixels
         }
     }
 
-    /// <summary>Resamples pixels through the configured image codec.</summary>
+    /// <summary>Resamples pixels using the host codec or the managed resampler.</summary>
     /// <param name="codec">The selected image codec.</param>
     /// <param name="source">The source pixels.</param>
     /// <param name="size">Their dimensions and layout.</param>
     /// <param name="targetWidth">The target width.</param>
     /// <param name="targetHeight">The target height.</param>
     /// <param name="output">Receives the target pixels.</param>
+    /// <param name="cancellationToken">Cancels resampling.</param>
     /// <returns>True when resampling succeeds.</returns>
-    private static bool Resample(IPdfImageCodec codec, ReadOnlySpan<byte> source, PixelSize size, int targetWidth, int targetHeight, ref PooledBuffer output)
+    private static bool Resample(IPdfImageCodec? codec, ReadOnlySpan<byte> source, PixelSize size, int targetWidth, int targetHeight, ref PooledBuffer output, CancellationToken cancellationToken)
     {
         var bytes = PixelBytes(size.Components);
         if (size.Width == targetWidth && size.Height == targetHeight)
@@ -253,7 +252,12 @@ internal static class ImagePixels
         }
 
         var length = checked(targetWidth * targetHeight * bytes);
-        if (!codec.Resample(source, Layout(size), targetWidth, targetHeight, output.GetSpan(length)))
+        var destination = output.GetSpan(length);
+        if (codec is null)
+        {
+            ImageResize.Bilinear(source, size, targetWidth, targetHeight, destination, cancellationToken);
+        }
+        else if (!codec.Resample(source, Layout(size), targetWidth, targetHeight, destination))
         {
             return false;
         }
@@ -267,8 +271,9 @@ internal static class ImagePixels
     /// <param name="size">Their size and layout.</param>
     /// <param name="factor">The block side.</param>
     /// <param name="output">Receives the reduced pixels.</param>
+    /// <param name="cancellationToken">Cancels reduction between rows.</param>
     /// <returns>The reduced size.</returns>
-    private static PixelSize BoxReduce(ReadOnlySpan<byte> source, PixelSize size, int factor, ref PooledBuffer output)
+    private static PixelSize BoxReduce(ReadOnlySpan<byte> source, PixelSize size, int factor, ref PooledBuffer output, CancellationToken cancellationToken)
     {
         var bytes = PixelBytes(size.Components);
         var width = (size.Width + factor - 1) / factor;
@@ -277,6 +282,7 @@ internal static class ImagePixels
         Span<int> sums = stackalloc int[RgbxBytes];
         for (var y = 0; y < height; y++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var top = y * factor;
             var bottom = Math.Min(top + factor, size.Height);
             for (var x = 0; x < width; x++)

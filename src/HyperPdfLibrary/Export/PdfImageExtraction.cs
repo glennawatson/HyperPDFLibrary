@@ -5,6 +5,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Document;
+using HyperPdfLibrary.Graphics.Images;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.PageObjects;
 
@@ -68,7 +69,7 @@ public static class PdfImageExtraction
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(content);
-        return Encode(image, content.Resources) is { } file ? new(pageIndex, Name(pageIndex, 1, file.Extension), PdfExtractedFileKind.Image, file.Data) : null;
+        return Encode(image, content.Resources, CancellationToken.None) is { } file ? new(pageIndex, Name(pageIndex, 1, file.Extension), PdfExtractedFileKind.Image, file.Data) : null;
     }
 
     /// <summary>Walks the distinct images on the document's pages.</summary>
@@ -109,7 +110,7 @@ public static class PdfImageExtraction
         {
             walk.CancellationToken.ThrowIfCancellationRequested();
             if (item is PdfImageObject image && (walk.MinimumPixels == 0 || Math.Min(image.Width, image.Height) >= walk.MinimumPixels)
-                && Encode(image, content.Resources) is { } file)
+                && Encode(image, content.Resources, walk.CancellationToken) is { } file)
             {
                 if (image.Stream is { Id.IsValid: true } stream && !walk.Seen.Add(stream.Id))
                 {
@@ -129,8 +130,9 @@ public static class PdfImageExtraction
     /// <summary>Makes the file of an image.</summary>
     /// <param name="image">The image object.</param>
     /// <param name="resources">The resources the image's colour space may name.</param>
+    /// <param name="cancellationToken">Cancels decoding and writing the image.</param>
     /// <returns>The file's extension and bytes; <see langword="null"/> when the image cannot be read.</returns>
-    private static ImageFile? Encode(PdfImageObject image, PdfDictionary? resources)
+    private static ImageFile? Encode(PdfImageObject image, PdfDictionary? resources, CancellationToken cancellationToken)
     {
         var last = image.Filters.Count > 0 ? image.Filters[^1].ToKnownName() : KnownName.None;
         var stored = last switch
@@ -147,8 +149,10 @@ public static class PdfImageExtraction
             return file;
         }
 
-        var pixels = image.DecodePixels(resources);
-        return pixels is null || pixels.Pixels.Length == 0 || pixels.UnsupportedCodec != Filters.PdfImageCodec.None ? null : new("png", PdfPngWriter.Encode(pixels));
+        var pixels = image.Stream is { } stream
+            ? PdfImageDecoder.Decode(stream, resources, cancellationToken)
+            : PdfImageDecoder.DecodeInline(image.Dictionary, image.InlineData, resources, cancellationToken);
+        return pixels is null || pixels.Pixels.Length == 0 || pixels.UnsupportedCodec != Filters.PdfImageCodec.None ? null : new("png", PdfPngWriter.Encode(pixels, cancellationToken));
     }
 
     /// <summary>Pairs wrapped data with its extension.</summary>

@@ -94,6 +94,9 @@ internal readonly record struct PictureOp(PictureOpKind Kind, Matrix3x2 Matrix)
     /// <summary>Gets a value indicating whether a fill is the outline of a glyph, which is placed and smoothed as text.</summary>
     internal bool IsText { get; init; }
 
+    /// <summary>Gets a value indicating whether the shading asks for colour dithering.</summary>
+    internal bool Dither { get; init; }
+
     /// <summary>Gets how opaque an image or a layer is, where 1 is fully.</summary>
     internal float Alpha { get; init; }
 

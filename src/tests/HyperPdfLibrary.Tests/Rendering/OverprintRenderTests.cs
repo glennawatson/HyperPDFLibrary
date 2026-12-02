@@ -62,7 +62,7 @@ public sealed class OverprintRenderTests
     [Test]
     public async Task ConflictingRenderersKeepTheirOverprintSettings()
     {
-        using var document = SkiaTestRegistration.Open(CreateImagePdf(SpotSpace, "FF>", Overprint), null);
+        using var document = ManagedTestRegistration.Open(CreateImagePdf(SpotSpace, "FF>", Overprint), null);
         using var overprinting = new PdfPageRenderer(document, PdfRenderOptions.Default with { SimulateOverprint = true });
         using var covering = new PdfPageRenderer(document, PdfRenderOptions.Default with { SimulateOverprint = false });
 

@@ -2,10 +2,10 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using HyperPdfLibrary.Creation;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Graphics.Images;
 using HyperPdfLibrary.Objects;
-using SkiaSharp;
 
 namespace HyperPdfLibrary.Tests.Graphics;
 
@@ -393,25 +393,23 @@ public sealed class ImageBoxReductionReferenceTests
     /// <returns>The stream.</returns>
     private static PdfStream JpegImage(int width, int height, int declaredWidth, int declaredHeight)
     {
-        using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque));
-        for (var y = 0; y < height; y++)
+        var pixels = new byte[width * height * Rgb];
+        for (var i = 0; i < width * height; i++)
         {
-            for (var x = 0; x < width; x++)
-            {
-                var i = (y * width) + x;
-                bitmap.SetPixel(x, y, new((byte)(i * Scatter), (byte)(i * AlphaScatter), (byte)(i / Rgb)));
-            }
+            var offset = i * Rgb;
+            pixels[offset] = (byte)(i * Scatter);
+            pixels[offset + 1] = (byte)(i * AlphaScatter);
+            pixels[offset + (Rgb - 1)] = (byte)(i / Rgb);
         }
 
-        using var image = SKImage.FromBitmap(bitmap);
-        using var data = image.Encode(SKEncodedImageFormat.Jpeg, JpegQuality);
+        var data = PdfJpegEncoder.Encode(new(PdfRasterFormat.Rgb24, width, height, pixels), new() { Quality = JpegQuality }, CancellationToken.None);
         var dictionary = new PdfDictionary(null);
         dictionary.Add(KnownName.Width, PdfValue.FromInteger(declaredWidth));
         dictionary.Add(KnownName.Height, PdfValue.FromInteger(declaredHeight));
         dictionary.Add(KnownName.BitsPerComponent, PdfValue.FromInteger(ByteBits));
         dictionary.Add(KnownName.ColorSpace, PdfValue.FromName(KnownName.DeviceRGB));
         dictionary.Add(KnownName.Filter, PdfValue.FromName(KnownName.DCTDecode));
-        return new(dictionary, data.ToArray());
+        return new(dictionary, data);
     }
 
     /// <summary>Creates scattered sample bytes.</summary>

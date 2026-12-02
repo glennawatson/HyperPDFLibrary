@@ -9,7 +9,7 @@ using HyperPdfLibrary.Structure.Tagged;
 
 namespace HyperPdfLibrary.Tests.Creation;
 
-/// <summary>Smoke tests for the end-to-end creation and SkiaSharp rendering example in <c>src/examples</c>.</summary>
+/// <summary>Smoke tests for the end-to-end creation and CPU rendering example in <c>src/examples</c>.</summary>
 public sealed class EndToEndExampleTests
 {
     /// <summary>The PNG magic header byte 0.</summary>

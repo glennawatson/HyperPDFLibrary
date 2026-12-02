@@ -4,9 +4,11 @@
 
 using System.Buffers;
 using System.Buffers.Binary;
+using System.IO.Compression;
 using HyperPdfLibrary.Compat;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Graphics.Images;
+using HyperPdfLibrary.IO;
 using HyperPdfLibrary.Writing;
 
 namespace HyperPdfLibrary.Export;
@@ -83,38 +85,40 @@ internal static class PdfPngWriter
 
     /// <summary>Encodes an image as a PNG file.</summary>
     /// <param name="image">The decoded image.</param>
+    /// <param name="cancellationToken">Cancels the encoding.</param>
     /// <returns>The file's bytes.</returns>
-    internal static byte[] Encode(PdfImageData image)
+    internal static byte[] Encode(PdfImageData image, CancellationToken cancellationToken) =>
+        image.IsGray || image.IsStencilMask
+            ? EncodeRows(image.Pixels, image.Width, image.Height, image.Width, new(GreyType, 1), image.IsStencilMask, cancellationToken)
+            : Encode(image.Pixels, image.Width, image.Height, image.Width * BgraBytes, cancellationToken);
+
+    /// <summary>Encodes premultiplied BGRA without copying it to a separate straight-alpha image.</summary>
+    /// <param name="pixels">The source pixels.</param>
+    /// <param name="width">The width in pixels.</param>
+    /// <param name="height">The height in pixels.</param>
+    /// <param name="stride">The source row stride.</param>
+    /// <param name="cancellationToken">Cancels the encoding.</param>
+    /// <returns>The PNG bytes.</returns>
+    internal static byte[] Encode(ReadOnlySpan<byte> pixels, int width, int height, int stride, CancellationToken cancellationToken)
     {
-        var (type, channels) = ColorOf(image);
-        var stride = (image.Width * channels) + 1;
-        var length = stride * image.Height;
-
-        // The scan lines are as large as the image and only live until they are compressed, so they are rented.
-        var rows = ArrayPool<byte>.Shared.Rent(length);
-        var data = default(PooledBuffer);
-        try
+        var rowBytes = width * BgraBytes;
+        for (var y = 0; y < height; y++)
         {
-            for (var y = 0; y < image.Height; y++)
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!PngPixels.IsOpaque(pixels.Slice(y * stride, rowBytes)))
             {
-                rows[y * stride] = 0;
-                WriteRow(image, type, y, rows.AsSpan((y * stride) + 1, stride - 1));
+                return EncodeRows(pixels, width, height, stride, new(RgbaType, BgraBytes), false, cancellationToken);
             }
+        }
 
-            ZLibCodec.Compress(rows.AsSpan(0, length), PdfCompressionLevel.Fastest, ref data);
-            return Assemble(image.Width, image.Height, type, data.WrittenSpan);
-        }
-        finally
-        {
-            data.Dispose();
-            ArrayPool<byte>.Shared.Return(rows);
-        }
+        return EncodeRows(pixels, width, height, stride, new(RgbType, RgbBytes), false, cancellationToken);
     }
 
     /// <summary>Encodes straight-alpha samples as a PNG file.</summary>
     /// <param name="samples">The samples: grey, red-green-blue, or red-green-blue-alpha.</param>
+    /// <param name="cancellationToken">Cancels the encoding.</param>
     /// <returns>The file's bytes.</returns>
-    internal static byte[] Encode(RasterSamples samples)
+    internal static byte[] Encode(RasterSamples samples, CancellationToken cancellationToken)
     {
         var type = samples.Channels switch
         {
@@ -131,11 +135,13 @@ internal static class PdfPngWriter
         {
             for (var y = 0; y < samples.Height; y++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 rows[y * (stride + 1)] = 0;
                 samples.Data.AsSpan(y * stride, stride).CopyTo(rows.AsSpan((y * (stride + 1)) + 1));
             }
 
             ZLibCodec.Compress(rows.AsSpan(0, length), PdfCompressionLevel.Fastest, ref data);
+            cancellationToken.ThrowIfCancellationRequested();
             return Assemble(samples.Width, samples.Height, type, data.WrittenSpan);
         }
         finally
@@ -145,46 +151,68 @@ internal static class PdfPngWriter
         }
     }
 
-    /// <summary>Chooses the PNG colour type for an image.</summary>
-    /// <param name="image">The image.</param>
-    /// <returns>The colour type and the channels per pixel.</returns>
-    private static PngColor ColorOf(PdfImageData image)
+    /// <summary>Converts and compresses the PNG scan lines.</summary>
+    /// <param name="pixels">The borrowed source pixels.</param>
+    /// <param name="width">The width in pixels.</param>
+    /// <param name="height">The height in pixels.</param>
+    /// <param name="stride">The source row stride.</param>
+    /// <param name="color">The output colour type and channel count.</param>
+    /// <param name="invertGray">Whether to invert grey samples from a stencil mask.</param>
+    /// <param name="cancellationToken">Cancels the encoding.</param>
+    /// <returns>The PNG bytes.</returns>
+    private static byte[] EncodeRows(ReadOnlySpan<byte> pixels, int width, int height, int stride, PngColor color, bool invertGray, CancellationToken cancellationToken)
     {
-        if (image.IsGray || image.IsStencilMask)
+        var rowBytes = color.Type == GreyType ? width : width * BgraBytes;
+        var scanLineBytes = checked((width * color.Channels) + 1);
+        using var data = new PooledWriteStream();
+        var row = ArrayPool<byte>.Shared.Rent(scanLineBytes);
+        try
         {
-            return new(GreyType, 1);
-        }
+            using (var zlib = new ZLibStream(data, CompressionLevel.Fastest, leaveOpen: true))
+            {
+                row[0] = 0;
+                for (var y = 0; y < height; y++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    WriteRow(pixels.Slice(y * stride, rowBytes), width, color.Type, invertGray, row.AsSpan(1, scanLineBytes - 1));
+                    zlib.Write(row.AsSpan(0, scanLineBytes));
+                }
+            }
 
-        return PngPixels.IsOpaque(image.Pixels) ? new(RgbType, RgbBytes) : new(RgbaType, BgraBytes);
+            cancellationToken.ThrowIfCancellationRequested();
+            return Assemble(width, height, color.Type, data.WrittenSpan);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(row);
+        }
     }
 
     /// <summary>Writes one row of samples.</summary>
-    /// <param name="image">The image.</param>
+    /// <param name="source">The source row, without padding.</param>
+    /// <param name="width">The width in pixels.</param>
     /// <param name="type">The PNG colour type.</param>
-    /// <param name="y">The row index.</param>
+    /// <param name="invertGray">Whether to invert a grey stencil row.</param>
     /// <param name="samples">Receives the row's samples.</param>
-    private static void WriteRow(PdfImageData image, byte type, int y, Span<byte> samples)
+    private static void WriteRow(ReadOnlySpan<byte> source, int width, byte type, bool invertGray, Span<byte> samples)
     {
-        var width = image.Width;
         if (type == GreyType)
         {
-            var source = image.Pixels.AsSpan(y * width, width);
             for (var x = 0; x < width; x++)
             {
-                samples[x] = image.IsStencilMask ? (byte)(ChannelMax - source[x]) : source[x];
+                samples[x] = invertGray ? (byte)(ChannelMax - source[x]) : source[x];
             }
 
             return;
         }
 
         var step = type == RgbType ? RgbBytes : BgraBytes;
-        var bgra = image.Pixels.AsSpan(y * width * BgraBytes, width * BgraBytes);
 
         // An opaque pixel keeps its colour as it is, so an opaque row is only reordered, four pixels at a time.
-        var done = ReorderOpaque(bgra, samples, width, type);
+        var done = ReorderOpaque(source, samples, width, type);
         for (var x = done; x < width; x++)
         {
-            WritePixel(bgra.Slice(x * BgraBytes, BgraBytes), type, samples[(x * step)..]);
+            WritePixel(source.Slice(x * BgraBytes, BgraBytes), type, samples[(x * step)..]);
         }
     }
 

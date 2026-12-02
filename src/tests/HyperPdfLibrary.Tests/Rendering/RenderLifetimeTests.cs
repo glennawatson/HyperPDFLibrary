@@ -91,7 +91,7 @@ public sealed class RenderLifetimeTests
     [Test]
     public async Task EqualOptionsShareCacheButConflictingOptionsDoNot()
     {
-        using var document = SkiaTestRegistration.Open(TestPdf.Create(1), null);
+        using var document = ManagedTestRegistration.Open(TestPdf.Create(1), null);
         var first = new PdfPageRenderer(document);
         using var equivalent = new PdfPageRenderer(document, PdfRenderOptions.Default with { });
         using var fewerPictures = new PdfPageRenderer(document, PdfRenderOptions.Default with { PictureCacheBytes = 1 });
@@ -141,7 +141,7 @@ public sealed class RenderLifetimeTests
     [Test]
     public async Task PictureLimitKeepsOnlyTheNewestPageWhenTiny()
     {
-        using var document = SkiaTestRegistration.Open(TestPdf.Create(PageCount), null);
+        using var document = ManagedTestRegistration.Open(TestPdf.Create(PageCount), null);
         using var tiny = new PdfPageRenderer(document, PdfRenderOptions.Default with { PictureCacheBytes = 1 });
         using var roomy = new PdfPageRenderer(document);
         for (var i = 0; i < PageCount; i++)
@@ -161,7 +161,7 @@ public sealed class RenderLifetimeTests
     [Test]
     public async Task NegativePictureLimitIsRejected()
     {
-        using var document = SkiaTestRegistration.Open(TestPdf.Create(1), null);
+        using var document = ManagedTestRegistration.Open(TestPdf.Create(1), null);
         await Assert.That(() => new PdfPageRenderer(document, PdfRenderOptions.Default with { PictureCacheBytes = -1 })).Throws<ArgumentOutOfRangeException>();
     }
 

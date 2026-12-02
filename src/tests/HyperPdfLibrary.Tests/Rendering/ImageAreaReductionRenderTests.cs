@@ -35,7 +35,7 @@ public sealed class ImageAreaReductionRenderTests
         }
     }
 
-    /// <summary>Without area reduction the picture draws the full image through Skia's own filtering, which gives another value.</summary>
+    /// <summary>Without area reduction the renderer samples the full image, which gives another value.</summary>
     /// <returns>A task.</returns>
     [Test]
     public async Task TurningAreaReductionOffKeepsTheFullDecode()

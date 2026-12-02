@@ -121,7 +121,8 @@ internal static class MeshRaster
                     continue;
                 }
 
-                var color = ColorOf((values[0] * first) + (values[1] * second) + (values[Corners - 1] * third), job.Ramp);
+                var rounding = OrderedDither.Offset(job.Dither, x, y);
+                var color = ColorOf((values[0] * first) + (values[1] * second) + (values[Corners - 1] * third), job.Ramp, rounding);
                 var coverage = (mask.IsEmpty ? byte.MaxValue : mask[x - bounds.Left]) * job.Alpha / byte.MaxValue;
                 row[x] = Blend(row[x], SpanBlender.Scale(color, coverage), job.Blend);
             }
@@ -131,17 +132,23 @@ internal static class MeshRaster
     /// <summary>Turns the value mixed at a pixel into a premultiplied colour.</summary>
     /// <param name="value">The mixed colour, or the ramp position in the first component.</param>
     /// <param name="ramp">The colour ramp, or <see langword="null"/>.</param>
+    /// <param name="rounding">The amount added before truncating the colour channels.</param>
     /// <returns>The pixel.</returns>
-    private static uint ColorOf(Vector4 value, ManagedRenderShader? ramp)
+    private static uint ColorOf(Vector4 value, ManagedRenderShader? ramp, float rounding)
     {
         if (ramp is not null)
         {
-            var table = ramp.Ramp;
+            var table = rounding switch
+            {
+                OrderedDither.Low => ramp.LowRamp,
+                OrderedDither.High => ramp.HighRamp,
+                _ => ramp.Ramp,
+            };
             return table.Length == 0 ? 0 : table[(int)(Math.Clamp(value.X, 0F, 1F) * (table.Length - 1))];
         }
 
         var bytes = Vector4.Clamp(value, Vector4.Zero, Vector4.One) * Full;
-        return (uint)(bytes.Z + Half) | ((uint)(bytes.Y + Half) << GreenShift) | ((uint)(bytes.X + Half) << RedShift) | ((uint)(bytes.W + Half) << AlphaShift);
+        return (uint)(bytes.Z + rounding) | ((uint)(bytes.Y + rounding) << GreenShift) | ((uint)(bytes.X + rounding) << RedShift) | ((uint)(bytes.W + Half) << AlphaShift);
     }
 
     /// <summary>Puts a premultiplied colour onto a pixel.</summary>

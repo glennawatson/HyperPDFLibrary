@@ -81,7 +81,7 @@ internal static class BilevelRecoder
         PixelSize size,
         PixelSize target,
         in BilevelCodings codings,
-        IPdfImageCodec codec,
+        IPdfImageCodec? codec,
         ScratchPools scratchPools,
         CancellationToken cancellationToken)
     {
@@ -99,7 +99,7 @@ internal static class BilevelRecoder
             }
 
             BilevelEncoder.Unpack(rows.WrittenSpan, size.Width, size.Height, ref grey);
-            if (!ImagePixels.Downsample(codec, grey.WrittenSpan, size, target.Width, target.Height, ref resized))
+            if (!ImagePixels.Downsample(codec, grey.WrittenSpan, size, target.Width, target.Height, ref resized, cancellationToken))
             {
                 return ImageOutcome.Unchanged;
             }

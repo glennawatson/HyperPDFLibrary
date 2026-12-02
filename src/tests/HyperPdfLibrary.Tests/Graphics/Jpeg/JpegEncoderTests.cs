@@ -5,11 +5,10 @@
 using HyperPdfLibrary.Creation;
 using HyperPdfLibrary.Graphics.Images;
 using HyperPdfLibrary.Graphics.Images.Jpeg;
-using SkiaSharp;
 
 namespace HyperPdfLibrary.Tests.Graphics.Jpeg;
 
-/// <summary>Tests that the managed JPEG encoder writes files the library's decoder and an independent decoder (Skia) both read.</summary>
+/// <summary>Checks the JPEG encoder's round trips, sampling modes and markers.</summary>
 public sealed class JpegEncoderTests
 {
     /// <summary>The width of the test pictures; not a multiple of any MCU size.</summary>
@@ -45,12 +44,6 @@ public sealed class JpegEncoderTests
     /// <summary>The largest mean error of a round trip at quality 90.</summary>
     private const double GoodMeanError = 6.0;
 
-    /// <summary>The largest difference from Skia when chroma is not subsampled.</summary>
-    private const int FullChromaTolerance = 3;
-
-    /// <summary>The largest difference from Skia when chroma is subsampled; Skia smooths chroma and the managed decoder repeats it.</summary>
-    private const int SubsampledTolerance = 16;
-
     /// <summary>The restart interval of the restart tests.</summary>
     private const int RestartInterval = 5;
 
@@ -82,27 +75,24 @@ public sealed class JpegEncoderTests
         var jpeg = PdfJpegEncoder.Encode(pixels, PdfJpegPixelFormat.Gray8, Width, Height, new() { Quality = BestQuality }, CancellationToken.None);
 
         await Assert.That(MeanError(Decode(jpeg, 1, false), pixels)).IsLessThan(BestMeanError);
-        await Assert.That(MaxSkiaDifference(jpeg, 1)).IsLessThanOrEqualTo(FullChromaTolerance);
     }
 
     /// <summary>An RGB picture round-trips through the library's decoder, whatever the subsampling.</summary>
     /// <param name="subsampling">The chroma subsampling.</param>
-    /// <param name="skiaTolerance">The largest allowed difference from Skia's decode.</param>
     /// <returns>A task.</returns>
     [Test]
-    [Arguments(PdfJpegSubsampling.Chroma444, FullChromaTolerance)]
-    [Arguments(PdfJpegSubsampling.Chroma422, SubsampledTolerance)]
-    [Arguments(PdfJpegSubsampling.Chroma420, SubsampledTolerance)]
-    [Arguments(PdfJpegSubsampling.Chroma440, SubsampledTolerance)]
-    [Arguments(PdfJpegSubsampling.Chroma411, SubsampledTolerance)]
-    public async Task RgbRoundTripsWithEverySubsampling(PdfJpegSubsampling subsampling, int skiaTolerance)
+    [Arguments(PdfJpegSubsampling.Chroma444)]
+    [Arguments(PdfJpegSubsampling.Chroma422)]
+    [Arguments(PdfJpegSubsampling.Chroma420)]
+    [Arguments(PdfJpegSubsampling.Chroma440)]
+    [Arguments(PdfJpegSubsampling.Chroma411)]
+    public async Task RgbRoundTripsWithEverySubsampling(PdfJpegSubsampling subsampling)
     {
         var pixels = JpegEncodeSamples.Pixels(PdfJpegPixelFormat.Rgb24, Width, Height);
 
         var jpeg = PdfJpegEncoder.Encode(pixels, PdfJpegPixelFormat.Rgb24, Width, Height, new() { Quality = Quality, Subsampling = subsampling }, CancellationToken.None);
 
         await Assert.That(MeanError(Decode(jpeg, RgbComponents, true), pixels)).IsLessThan(GoodMeanError);
-        await Assert.That(MaxSkiaDifference(jpeg, RgbComponents)).IsLessThanOrEqualTo(skiaTolerance);
     }
 
     /// <summary>Without subsampling and at full quality an RGB picture comes back almost exactly.</summary>
@@ -180,10 +170,6 @@ public sealed class JpegEncoderTests
         await Assert.That(JpegMarkers.TryReadInfo(progressive, out var info)).IsTrue();
         await Assert.That(info.Process).IsEqualTo(JpegProcess.Progressive);
         await Assert.That(Decode(progressive, components, true)).IsEquivalentTo(Decode(sequential, components, true));
-        if (components != InkComponents)
-        {
-            await Assert.That(MaxSkiaDifference(progressive, components)).IsLessThanOrEqualTo(SubsampledTolerance);
-        }
     }
 
     /// <summary>The example Huffman tables decode to the same samples as the optimised ones, and the optimised file is smaller.</summary>
@@ -197,7 +183,6 @@ public sealed class JpegEncoderTests
         var example = PdfJpegEncoder.Encode(pixels, PdfJpegPixelFormat.Rgb24, Width, Height, new() { Quality = Quality, OptimizeHuffman = false }, CancellationToken.None);
 
         await Assert.That(Decode(example, RgbComponents, true)).IsEquivalentTo(Decode(optimised, RgbComponents, true));
-        await Assert.That(MaxSkiaDifference(example, RgbComponents)).IsLessThanOrEqualTo(SubsampledTolerance);
         await Assert.That(optimised.Length).IsLessThan(example.Length);
     }
 
@@ -217,7 +202,6 @@ public sealed class JpegEncoderTests
 
         await Assert.That(MarkerOffset(restarts, 0xD0)).IsGreaterThan(0);
         await Assert.That(Decode(restarts, RgbComponents, true)).IsEquivalentTo(Decode(plain, RgbComponents, true));
-        await Assert.That(MaxSkiaDifference(restarts, RgbComponents)).IsLessThanOrEqualTo(SubsampledTolerance);
     }
 
     /// <summary>Four-component pictures carry the Adobe marker and decode to the inverted ink samples.</summary>
@@ -245,24 +229,6 @@ public sealed class JpegEncoderTests
         await Assert.That(MeanError(decoded, inverted)).IsLessThan(PatchMeanError);
     }
 
-    /// <summary>Skia reads the Adobe-style CMYK files as the matching RGB colours.</summary>
-    /// <param name="transform">Whether the file is YCCK instead of plain CMYK.</param>
-    /// <returns>A task.</returns>
-    [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task SkiaReadsCmykFiles(bool transform)
-    {
-        var pixels = JpegEncodeSamples.Pixels(PdfJpegPixelFormat.Cmyk32, Width, Height);
-
-        PdfJpegOptions options = new() { Quality = Quality, TransformCmyk = transform, Subsampling = PdfJpegSubsampling.Chroma444 };
-        var jpeg = PdfJpegEncoder.Encode(pixels, PdfJpegPixelFormat.Cmyk32, Width, Height, options, CancellationToken.None);
-
-        using var bitmap = SKBitmap.Decode(jpeg);
-        await Assert.That(bitmap).IsNotNull();
-        await Assert.That(WorstInkDifference(bitmap, pixels)).IsLessThanOrEqualTo(SubsampledTolerance);
-    }
-
     /// <summary>Every sampling arrangement the standard allows with whole-number ratios decodes, interleaved or not.</summary>
     /// <returns>A task.</returns>
     [Test]
@@ -274,9 +240,6 @@ public sealed class JpegEncoderTests
             var jpeg = Encode(pixels, Request(arrangement));
 
             await Assert.That(MeanError(Decode(jpeg, RgbComponents, true), pixels)).IsLessThan(GoodMeanError);
-
-            // Skia's libjpeg build refuses some of the unusual sampling factors; it only judges the files it reads.
-            await Assert.That(MaxSkiaDifference(jpeg, RgbComponents)).IsLessThanOrEqualTo(SubsampledTolerance);
         }
     }
 
@@ -380,35 +343,6 @@ public sealed class JpegEncoderTests
         }
     }
 
-    /// <summary>Finds the largest difference between a Skia decode of a CMYK file and the RGB that its ink amounts mean.</summary>
-    /// <param name="bitmap">Skia's decode.</param>
-    /// <param name="ink">The source ink amounts, four bytes a pixel.</param>
-    /// <returns>The largest absolute channel difference.</returns>
-    private static int WorstInkDifference(SKBitmap bitmap, byte[] ink)
-    {
-        var worst = 0;
-        for (var y = 0; y < Height; y++)
-        {
-            for (var x = 0; x < Width; x++)
-            {
-                var pixel = ink.AsSpan(((y * Width) + x) * InkComponents, InkComponents);
-                var color = bitmap.GetPixel(x, y);
-                var key = byte.MaxValue - pixel[3];
-                var expected = new[]
-                {
-                    (byte)((byte.MaxValue - pixel[0]) * key / byte.MaxValue),
-                    (byte)((byte.MaxValue - pixel[1]) * key / byte.MaxValue),
-                    (byte)((byte.MaxValue - pixel[2]) * key / byte.MaxValue),
-                };
-                worst = Math.Max(worst, Math.Abs(expected[0] - color.Red));
-                worst = Math.Max(worst, Math.Abs(expected[1] - color.Green));
-                worst = Math.Max(worst, Math.Abs(expected[2] - color.Blue));
-            }
-        }
-
-        return worst;
-    }
-
     /// <summary>Finds a marker in a file, ignoring the entropy-coded bytes where only restart markers can appear.</summary>
     /// <param name="jpeg">The file.</param>
     /// <param name="marker">The marker byte.</param>
@@ -465,30 +399,6 @@ public sealed class JpegEncoderTests
         }
 
         return (double)total / decoded.Length;
-    }
-
-    /// <summary>Finds the largest per-channel difference between the library's decode and Skia's.</summary>
-    /// <param name="jpeg">The JPEG bytes.</param>
-    /// <param name="components">The components per pixel: 1 for gray, 3 for colour.</param>
-    /// <returns>The largest absolute difference.</returns>
-    private static int MaxSkiaDifference(byte[] jpeg, int components)
-    {
-        var decoded = Decode(jpeg, components, true);
-        using var bitmap = SKBitmap.Decode(jpeg);
-        var worst = 0;
-        for (var y = 0; y < Height; y++)
-        {
-            for (var x = 0; x < Width; x++)
-            {
-                var color = bitmap.GetPixel(x, y);
-                var sample = decoded.AsSpan(((y * Width) + x) * components, components);
-                worst = Math.Max(worst, Math.Abs(sample[0] - color.Red));
-                worst = Math.Max(worst, components == RgbComponents ? Math.Abs(sample[1] - color.Green) : 0);
-                worst = Math.Max(worst, components == RgbComponents ? Math.Abs(sample[2] - color.Blue) : 0);
-            }
-        }
-
-        return worst;
     }
 
     /// <summary>One sampling arrangement.</summary>

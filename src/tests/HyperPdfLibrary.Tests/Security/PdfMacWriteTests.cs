@@ -239,7 +239,7 @@ public sealed class PdfMacWriteTests
     public async Task LinearizingAndOptimizingStop()
     {
         var file = MacPdf.Create(MacProtection.Standard(false, MacProtection.MacRequired), Sha256, true);
-        using var document = SkiaTestRegistration.Open(file, AesGcmPdf.UserPassword);
+        using var document = ManagedTestRegistration.Open(file, AesGcmPdf.UserPassword);
         var linearized = await Assert.That(() => PdfLinearizedWriter.Save(document)).Throws<PdfException>();
         await using var output = new MemoryStream();
         var optimized = await Assert.That(() => PdfOptimizer.Optimize(document, output, PdfOptimizeOptions.Balanced)).Throws<PdfException>();

@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Numerics;
+using HyperPdfLibrary.Drawing;
 using HyperPdfLibrary.Rendering;
 
 namespace HyperPdfLibrary.Render.Managed.Raster;
@@ -30,6 +31,9 @@ internal readonly record struct RasterStyle(PdfTextHinting Hinting, bool Lcd, by
     /// </summary>
     internal bool Masks { get; init; }
 
+    /// <summary>Gets a value indicating whether scaled images use interpolated samples.</summary>
+    internal bool SmoothImages { get; init; }
+
     /// <summary>Makes the style of a render quality.</summary>
     /// <param name="quality">The quality.</param>
     /// <returns>The style.</returns>
@@ -39,7 +43,7 @@ internal readonly record struct RasterStyle(PdfTextHinting Hinting, bool Lcd, by
         quality.TextEdges == PdfTextEdges.Sharp ? CoverageTables.Sharp : CoverageTables.Contrast(quality.EffectiveTextContrast),
         quality.SmoothGraphics ? null : CoverageTables.Sharp,
         quality.EffectiveMinimumLineWidth,
-        quality.StrokeAdjustment) { Masks = quality.UsesGlyphMasks };
+        quality.StrokeAdjustment) { Masks = quality.UsesGlyphMasks, SmoothImages = quality.SmoothImages };
 
     /// <summary>Moves a glyph onto whole pixels. Slight hinting moves its baseline onto a pixel row; full hinting moves its origin onto a pixel too.</summary>
     /// <param name="matrix">The matrix from the glyph's space to device pixels.</param>
@@ -60,12 +64,13 @@ internal readonly record struct RasterStyle(PdfTextHinting Hinting, bool Lcd, by
         return matrix;
     }
 
-    /// <summary>Fits the width of a line to the pixels it is drawn on.</summary>
+    /// <summary>Fits the stroke width and centres a straight, axis-aligned line on the pixel grid.</summary>
+    /// <param name="path">The path.</param>
     /// <param name="width">The line width in the line's own space.</param>
-    /// <param name="matrix">The matrix from the line's space to device pixels.</param>
+    /// <param name="matrix">The matrix into device space, adjusted for a straight line.</param>
     /// <param name="pageAdjusts">Whether the page itself asks for its lines to be fitted.</param>
     /// <returns>The width to stroke with, in the line's own space.</returns>
-    internal float FitWidth(float width, Matrix3x2 matrix, bool pageAdjusts)
+    internal float FitStroke(PdfPath path, float width, ref Matrix3x2 matrix, bool pageAdjusts)
     {
         var adjust = Adjustment == PdfStrokeAdjustment.Always || (Adjustment == PdfStrokeAdjustment.Document && pageAdjusts);
         var scale = MathF.Sqrt(MathF.Abs(matrix.GetDeterminant()));
@@ -81,6 +86,37 @@ internal readonly record struct RasterStyle(PdfTextHinting Hinting, bool Lcd, by
             pixels = MathF.Max(1, MathF.Round(pixels));
         }
 
-        return MathF.Max(pixels, MinimumLineWidth) / scale;
+        pixels = MathF.Max(pixels, MinimumLineWidth);
+        if (adjust)
+        {
+            AlignLine(path, pixels, ref matrix);
+        }
+
+        return pixels / scale;
+    }
+
+    /// <summary>Snaps a single axis-aligned segment so its edges land on pixel boundaries.</summary>
+    /// <param name="path">The path.</param>
+    /// <param name="pixels">The stroke width in pixels.</param>
+    /// <param name="matrix">The transform to adjust.</param>
+    private static void AlignLine(PdfPath path, float pixels, ref Matrix3x2 matrix)
+    {
+        if (path.Commands is not [{ Kind: PdfPathCommandKind.MoveTo } first, { Kind: PdfPathCommandKind.LineTo } last])
+        {
+            return;
+        }
+
+        var start = Vector2.Transform(new(first.Point.X, first.Point.Y), matrix);
+        var end = Vector2.Transform(new(last.Point.X, last.Point.Y), matrix);
+        const float halfWidth = 0.5F;
+        var half = pixels * halfWidth;
+        if (MathF.Abs(start.Y - end.Y) < AxisTolerance)
+        {
+            matrix.M32 += MathF.Round(start.Y - half) + half - start.Y;
+        }
+        else if (MathF.Abs(start.X - end.X) < AxisTolerance)
+        {
+            matrix.M31 += MathF.Round(start.X - half) + half - start.X;
+        }
     }
 }

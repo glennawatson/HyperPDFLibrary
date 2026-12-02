@@ -28,7 +28,11 @@ internal static class ImageDrawing
             return;
         }
 
-        canvas.Images.Set(image, toImage, op.Color, (uint)MathF.Round(Math.Clamp(op.Alpha, 0F, 1F) * Full), op.Flag);
+        // The PDF flag controls enlargement. At smaller sizes, interpolate values unless the viewer asks for crisp pixels.
+        var minifies = (toImage.M11 * toImage.M11) + (toImage.M12 * toImage.M12) > 1F
+            || (toImage.M21 * toImage.M21) + (toImage.M22 * toImage.M22) > 1F;
+        var smooth = canvas.Style.SmoothImages && (op.Flag || minifies);
+        canvas.Images.Set(image, toImage, op.Color, (uint)MathF.Round(Math.Clamp(op.Alpha, 0F, 1F) * Full), smooth);
         canvas.FillUnitSquare(matrix, new(0, RasterShaderKind.Image) { Blend = op.Blend });
     }
 }

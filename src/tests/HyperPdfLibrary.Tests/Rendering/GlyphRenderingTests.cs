@@ -2,12 +2,8 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using System.Numerics;
-using HyperPdfLibrary.Content;
 using HyperPdfLibrary.Document;
-using HyperPdfLibrary.Drawing;
 using HyperPdfLibrary.Rendering;
-using SkiaSharp;
 
 namespace HyperPdfLibrary.Tests.Rendering;
 
@@ -117,37 +113,18 @@ public sealed class GlyphRenderingTests
     /// <param name="pdf">The document.</param>
     /// <returns>The software pixels.</returns>
     /// <exception cref="InvalidOperationException">The test surface cannot be read.</exception>
-    private static unsafe byte[] Render(byte[] pdf)
+    private static byte[] Render(byte[] pdf)
     {
         using var document = PdfDocumentReader.OpenWith(pdf, new PdfOpenOptions
         {
             FontFactory = static dictionary => new SquareFont(dictionary),
-            DrawingServices = SkiaTestRegistration.CreateServices(),
+            DrawingServices = ManagedTestRegistration.CreateServices(),
         });
-        var page = PdfDocumentPages.GetPage(document, 0);
-        var bounds = new PdfRect(0, 0, page.Width, page.Height);
-        using var device = new SkiaContentDevice(new(0, 0, page.Width, page.Height));
-        var builder = new PdfPathBuilder();
-        builder.AddRect(bounds);
-        device.Clip(builder.Detach(), false, Matrix3x2.Identity);
-        using (var interpreter = ContentInterpreter.Rent(PdfDocumentRendering.GetRenderCache(document), device, 0))
-        {
-            ContentExecution.RunPage(interpreter, page);
-        }
-
-        using var picture = device.Finish();
-        var info = new SKImageInfo(Width, Height, SKColorType.Bgra8888, SKAlphaType.Premul);
-        using var surface = SKSurface.Create(info);
-        surface.Canvas.Clear(SKColors.White);
-        surface.Canvas.DrawPicture(((SkiaRenderPicture)picture).Native);
-        using var image = surface.Snapshot();
         var pixels = new byte[Width * Height * PixelBytes];
-        fixed (byte* pointer = pixels)
+        using var renderer = new PdfPageRenderer(document);
+        if (!renderer.Render(new(0, 1F, 0, 0, 0, PdfRenderFlags.None), new(pixels, Width, Height, Width * PixelBytes)))
         {
-            if (!image.ReadPixels(info, (nint)pointer, Width * PixelBytes))
-            {
-                throw new InvalidOperationException("Could not read the raster surface.");
-            }
+            throw new InvalidOperationException("Could not render the glyph test page.");
         }
 
         return pixels;

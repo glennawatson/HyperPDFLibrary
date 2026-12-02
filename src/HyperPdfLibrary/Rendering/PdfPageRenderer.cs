@@ -185,7 +185,7 @@ public sealed partial class PdfPageRenderer : IDisposable
     /// <exception cref="ArgumentNullException"><paramref name="output"/> is <see langword="null"/>.</exception>
     /// <exception cref="ObjectDisposedException">The renderer or its document has been disposed.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool WriteSvg(int pageIndex, PdfRenderFlags flags, Stream output) => WriteSvgCore(pageIndex, flags, output);
+    public bool WriteSvg(int pageIndex, PdfRenderFlags flags, Stream output) => WriteSvgCore(pageIndex, flags, output, CancellationToken.None);
 
     /// <summary>Writes a page as a scalable vector graphics document, as <see cref="WriteSvg"/> does, awaiting the page's bytes first.</summary>
     /// <param name="pageIndex">The zero-based page index.</param>
@@ -206,9 +206,9 @@ public sealed partial class PdfPageRenderer : IDisposable
 
         await PdfDocumentPages.PrefetchPageAsync(_document, pageIndex, cancellationToken).ConfigureAwait(false);
 
-        // The Skia canvas writes synchronously, so the document is built in memory and then written with asynchronous I/O.
+        // The SVG device draws synchronously, then writes the finished document with asynchronous I/O.
         await using var buffer = new MemoryStream();
-        if (!WriteSvgCore(pageIndex, flags, buffer))
+        if (!WriteSvgCore(pageIndex, flags, buffer, cancellationToken))
         {
             return false;
         }
@@ -282,7 +282,7 @@ public sealed partial class PdfPageRenderer : IDisposable
 
     /// <summary>Submits a page replay into a target owned by the caller.</summary>
     /// <param name="request">The page region and rendering flags.</param>
-    /// <param name="target">The target kept alive through GPU completion and presentation.</param>
+    /// <param name="target">The target kept alive until drawing and any presentation finish.</param>
     /// <returns>Whether drawing was submitted.</returns>
     public bool RenderToTarget(in PdfTileRequest request, IPdfRenderTarget target)
     {
@@ -385,7 +385,7 @@ public sealed partial class PdfPageRenderer : IDisposable
 
     /// <summary>Records in slices, then submits a page replay into a caller-owned target.</summary>
     /// <param name="request">The page region and rendering flags.</param>
-    /// <param name="target">The target kept alive through GPU completion and presentation.</param>
+    /// <param name="target">The target kept alive until drawing and any presentation finish.</param>
     /// <param name="shouldPause">Returns true between slices to pause recording.</param>
     /// <param name="cancellationToken">Cancels recording between slices.</param>
     /// <returns>The recording and drawing status.</returns>
@@ -698,8 +698,9 @@ public sealed partial class PdfPageRenderer : IDisposable
     /// <param name="pageIndex">The zero-based page index.</param>
     /// <param name="flags">What to draw.</param>
     /// <param name="output">The stream the document is written to.</param>
+    /// <param name="cancellationToken">Cancels export.</param>
     /// <returns><see langword="false"/> when the page does not exist or the drawing backend cannot write SVG.</returns>
-    private bool WriteSvgCore(int pageIndex, PdfRenderFlags flags, Stream output)
+    private bool WriteSvgCore(int pageIndex, PdfRenderFlags flags, Stream output, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(output);
         ObjectDisposedException.ThrowIf(_disposed || _document.IsDisposed, this);
@@ -717,8 +718,8 @@ public sealed partial class PdfPageRenderer : IDisposable
         {
             var printing = (flags & PdfRenderFlags.Printing) != 0;
             var content = entry.GetContent(cache, page, printing);
-            var annotations = (flags & PdfRenderFlags.Annotations) != 0 ? entry.GetAnnotations(cache, page, printing) : null;
-            return _document.DrawingServices.Backend.GetDrawingSession().WriteSvg(content, annotations, page.Width, page.Height, true, output);
+            var annotations = (flags & PdfRenderFlags.Annotations) != 0 ? entry.GetAnnotations(cache, page, printing, cancellationToken) : null;
+            return _document.DrawingServices.Backend.GetDrawingSession().WriteSvg(content, annotations, page.Width, page.Height, true, output, cancellationToken);
         }
         finally
         {

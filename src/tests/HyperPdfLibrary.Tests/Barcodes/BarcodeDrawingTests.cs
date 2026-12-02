@@ -133,7 +133,7 @@ public sealed class BarcodeDrawingTests
     /// <returns>The premultiplied BGRA pixels.</returns>
     private static byte[] Render(byte[] file)
     {
-        using var document = SkiaTestRegistration.Open(file, null);
+        using var document = ManagedTestRegistration.Open(file, null);
         using var renderer = new PdfPageRenderer(document);
         var pixels = new byte[Side * Side * BytesPerPixel];
         _ = renderer.Render(new(0, 1, 0, 0, 0, PdfRenderFlags.None), new(pixels, Side, Side, Side * BytesPerPixel));

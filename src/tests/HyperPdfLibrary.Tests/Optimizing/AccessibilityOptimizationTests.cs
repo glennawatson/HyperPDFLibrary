@@ -76,7 +76,7 @@ public sealed class AccessibilityOptimizationTests
     {
         var source = OptimizerSamples.UntaggedText(Title);
         var result = OptimizerTestKit.Optimize(source, PdfOptimizeOptions.KeepQuality with { AddInferredTags = true, Language = Language });
-        using var document = SkiaTestRegistration.Open(result.Bytes, null);
+        using var document = ManagedTestRegistration.Open(result.Bytes, null);
         var tagged = PdfReadingStructure.ReadTagged(document, 0);
         var types = new List<PdfSemanticRole>();
         var spoken = new StringBuilder();

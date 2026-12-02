@@ -44,7 +44,7 @@ public sealed class TextPageBuildTests
     public async Task ClosedDocumentSharesItsBuildState()
     {
         TextPageBuildState state;
-        var options = new PdfOpenOptions { DrawingServices = SkiaTestRegistration.CreateServices(), FontFactory = static dictionary => new TextTestFont(dictionary, false, false) };
+        var options = new PdfOpenOptions { DrawingServices = ManagedTestRegistration.CreateServices(), FontFactory = static dictionary => new TextTestFont(dictionary, false, false) };
         using (var first = PdfDocumentReader.OpenWith(TextTestDocument.Create("BT /F1 10 Tf 10 100 Td (A) Tj ET").ToBytes(), options))
         {
             _ = PdfDocumentText.ExtractText(first, 0);

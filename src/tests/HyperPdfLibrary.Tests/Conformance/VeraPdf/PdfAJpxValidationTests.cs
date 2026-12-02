@@ -97,7 +97,7 @@ public sealed class PdfAJpxValidationTests
         var photo = new PdfAFixtureImage(OptimizerSamples.PhotoPixels(PhotoPixels, PhotoPixels), PhotoPixels, PhotoPixels, "DeviceRGB", false);
         await File.WriteAllBytesAsync(source, PdfAFixtures.CreateWithImage(level, photo), cancellationToken);
         var optimized = Path.Combine(folder.Path, "optimized.pdf");
-        using (var document = SkiaTestRegistration.Open(await File.ReadAllBytesAsync(source, cancellationToken), null))
+        using (var document = ManagedTestRegistration.Open(await File.ReadAllBytesAsync(source, cancellationToken), null))
         {
             await using var stream = File.Create(optimized);
             var options = PdfOptimizeOptions.Smaller with { ImageCodec = PdfOptimizeImageCodec.Jpeg2000 };
