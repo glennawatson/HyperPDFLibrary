@@ -15,7 +15,7 @@ internal static class PdfAGlyphRules
     private const double WidthTolerance = 1;
 
     /// <summary>The byte order mark.</summary>
-    private const char ByteOrderMark = '﻿';
+    private const char ByteOrderMark = '\uFEFF';
 
     /// <summary>The swapped byte order mark.</summary>
     private const char SwappedByteOrderMark = '￾';

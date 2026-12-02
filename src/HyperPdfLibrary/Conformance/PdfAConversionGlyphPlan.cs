@@ -125,7 +125,7 @@ internal sealed class PdfAConversionGlyphPlan
         }
 
         var value = text[..length];
-        if (value.IndexOfAny('\0', '￾', '﻿') < 0)
+        if (value.IndexOfAny('\0', '￾', '\uFEFF') < 0)
         {
             plan.Texts[code] = value.ToString();
         }

@@ -34,7 +34,7 @@ public sealed class TextUnicodeDataTests
     [Arguments('(', (int)TextBidiClass.ON)]
     [Arguments(' ', (int)TextBidiClass.WS)]
     [Arguments('́', (int)TextBidiClass.NSM)]
-    [Arguments('‏', (int)TextBidiClass.R)]
+    [Arguments('\u200F', (int)TextBidiClass.R)]
     public async Task BidiClassMatchesTheStandard(char value, int expected) =>
         await Assert.That((int)TextUnicode.GetClass(value)).IsEqualTo(expected);
 
@@ -70,7 +70,7 @@ public sealed class TextUnicodeDataTests
     {
         await Assert.That(TextUnicode.IsHidden('\u0001')).IsTrue();
         await Assert.That(TextUnicode.IsHidden('￾')).IsTrue();
-        await Assert.That(TextUnicode.IsHidden('﻿')).IsTrue();
+        await Assert.That(TextUnicode.IsHidden('\uFEFF')).IsTrue();
         await Assert.That(TextUnicode.IsHidden('\t')).IsFalse();
         await Assert.That(TextUnicode.IsHidden('\n')).IsFalse();
         await Assert.That(TextUnicode.IsHidden('a')).IsFalse();

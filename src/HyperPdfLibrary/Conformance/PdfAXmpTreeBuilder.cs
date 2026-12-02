@@ -22,7 +22,7 @@ internal static class PdfAXmpTreeBuilder
     private const string NamespaceDeclaration = "xmlns";
 
     /// <summary>The non-breaking spaces, which Java's whitespace test excludes.</summary>
-    private const string NonBreakingSpaces = "   ";
+    private const string NonBreakingSpaces = "\u00A0\u2007\u202F";
 
     /// <summary>The first information separator, which Java counts as whitespace.</summary>
     private const char FirstSeparator = '\u001C';

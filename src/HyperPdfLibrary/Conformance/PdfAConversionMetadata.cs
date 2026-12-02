@@ -97,7 +97,7 @@ internal static class PdfAConversionMetadata
             return;
         }
 
-        if (session.Part < PdfAClaim.Part4 && info.GetStringBytes(key).StartsWith("﻿"u8))
+        if (session.Part < PdfAClaim.Part4 && info.GetStringBytes(key).StartsWith("\uFEFF"u8))
         {
             info.Set(key, PdfValue.FromString(PdfText.Encode(text, false)));
         }
