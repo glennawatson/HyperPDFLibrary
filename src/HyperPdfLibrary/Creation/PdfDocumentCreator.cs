@@ -41,6 +41,12 @@ public sealed class PdfDocumentCreator
     /// <summary>The options.</summary>
     private readonly PdfDocumentCreatorOptions _options;
 
+    /// <summary>The flow defaults with fonts owned by this document.</summary>
+    private PdfFlowOptions? _defaultFlowOptions;
+
+    /// <summary>Bundled faces embedded through this creator, keyed by family and style.</summary>
+    private Dictionary<BundledFace, PdfCanvasFont>? _bundledFonts;
+
     /// <summary>The first font, kept without a collection when it is the only one.</summary>
     private PdfCanvasFont? _firstFont;
 
@@ -321,6 +327,60 @@ public sealed class PdfDocumentCreator
         return report;
     }
 
+    /// <summary>Gets A4 flow settings with bundled regular and bold sans-serif fonts embedded in this document.</summary>
+    /// <returns>The defaults, with fonts that can only be used in this document.</returns>
+    /// <exception cref="InvalidOperationException">The document is finished.</exception>
+    public PdfFlowOptions CreateFlowOptions()
+    {
+        ThrowIfFinished();
+        return _defaultFlowOptions ??= CreateFlowOptions(PdfBundledFontFamily.Sans, PdfBundledFontFamily.Sans);
+    }
+
+    /// <summary>Gets A4 flow settings with a regular body face and a bold heading face from the bundled fonts.</summary>
+    /// <param name="bodyFamily">The family used for body text.</param>
+    /// <param name="headingFamily">The family used for headings and table headers.</param>
+    /// <returns>The settings, with fonts embedded in this document.</returns>
+    /// <exception cref="InvalidOperationException">The document is finished.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A family is not defined.</exception>
+    public PdfFlowOptions CreateFlowOptions(PdfBundledFontFamily bodyFamily, PdfBundledFontFamily headingFamily)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)bodyFamily, (uint)PdfBundledFontFamily.Emoji);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)headingFamily, (uint)PdfBundledFontFamily.Emoji);
+        return new(EmbedBundledFont(bodyFamily, bold: false, italic: false)) { HeadingFont = EmbedBundledFont(headingFamily, bold: true, italic: false) };
+    }
+
+    /// <summary>Embeds a bundled face without reading a file or using system fonts, reusing it within this document.</summary>
+    /// <param name="family">The bundled font family.</param>
+    /// <param name="bold">Whether to select the bold face where available.</param>
+    /// <param name="italic">Whether to select the italic face where available.</param>
+    /// <returns>The font bound to this document.</returns>
+    /// <exception cref="InvalidOperationException">The document is finished.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The family is not defined.</exception>
+    public PdfCanvasFont EmbedBundledFont(PdfBundledFontFamily family, bool bold, bool italic)
+    {
+        ThrowIfFinished();
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)family, (uint)PdfBundledFontFamily.Emoji);
+        var hasStyles = family is PdfBundledFontFamily.Sans or PdfBundledFontFamily.Serif or PdfBundledFontFamily.Fixed;
+        var key = new BundledFace(family, hasStyles && bold, hasStyles && italic);
+        ref var font = ref CollectionsMarshal.GetValueRefOrAddDefault(_bundledFonts ??= [], key, out _);
+        return font ??= EmbedFont(PdfBundledFonts.OpenOrThrow(key.Family, key.Bold, key.Italic));
+    }
+
+    /// <summary>Lays blocks out on new A4 pages using the bundled fonts, without requiring font setup.</summary>
+    /// <param name="blocks">The blocks in reading order. An empty collection adds no pages.</param>
+    /// <param name="cancellationToken">Cancels the layout between blocks and pages.</param>
+    /// <returns>The number of pages added.</returns>
+    /// <exception cref="ArgumentNullException">The block collection or a block is null.</exception>
+    /// <exception cref="InvalidOperationException">The document is finished.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public int AddFlow(IReadOnlyList<PdfFlowBlock> blocks, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(blocks);
+        ThrowIfFinished();
+        cancellationToken.ThrowIfCancellationRequested();
+        return blocks.Count == 0 ? 0 : PdfTextFlow.Add(this, blocks, CreateFlowOptions(), cancellationToken);
+    }
+
     /// <summary>Gets a resource set for a page, reusing the one a finished page gave back.</summary>
     /// <returns>An empty resource set.</returns>
     internal PdfPageResources RentResources()
@@ -527,4 +587,10 @@ public sealed class PdfDocumentCreator
             throw new InvalidOperationException("The document is finished and cannot change.");
         }
     }
+
+    /// <summary>Identifies a bundled font face within a document.</summary>
+    /// <param name="Family">The family of the face.</param>
+    /// <param name="Bold">Whether the face is bold.</param>
+    /// <param name="Italic">Whether the face is italic.</param>
+    private readonly record struct BundledFace(PdfBundledFontFamily Family, bool Bold, bool Italic);
 }

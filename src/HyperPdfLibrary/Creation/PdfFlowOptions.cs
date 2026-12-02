@@ -29,6 +29,18 @@ public sealed record PdfFlowOptions(PdfCanvasFont BodyFont)
     /// <summary>Gets the font of headings, or <see langword="null"/> to use <see cref="BodyFont"/>.</summary>
     public PdfCanvasFont? HeadingFont { get; init; }
 
+    /// <summary>Gets the colour of paragraphs and page numbers; the default is black.</summary>
+    public PdfRgbColor BodyColor { get; init; } = PdfRgbColor.Black;
+
+    /// <summary>Gets the colour of headings, or null to use the body colour.</summary>
+    public PdfRgbColor? HeadingColor { get; init; }
+
+    /// <summary>Gets how lines of a paragraph align within the page margins.</summary>
+    public PdfTableAlignment BodyAlignment { get; init; }
+
+    /// <summary>Gets how lines of a heading align within the page margins.</summary>
+    public PdfTableAlignment HeadingAlignment { get; init; }
+
     /// <summary>
     /// Gets the ordered fallback fonts inherited by body paragraphs, headings, tables, cells, rich text runs, and code blocks
     /// when not overridden at a narrower scope.

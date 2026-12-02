@@ -51,36 +51,87 @@ await renderer.RenderAsync(new PdfTileRequest(0, scale, 0, 0, 0, PdfRenderFlags.
 
 A document can be used from many render threads at once.
 
+## Create a PDF report from records
+
+`PdfFlowTable.FromRecords` takes records, classes, structs or value tuples. Selectors map each item to a row without reflection. The table wraps cell text and repeats its header across pages.
+
+```csharp
+using System.Globalization;
+using HyperPdfLibrary.Creation;
+using HyperPdfLibrary.Fonts.Embedding;
+
+var cancellationToken = CancellationToken.None;
+Sale[] sales =
+[
+    new("Installation and setup", new DateOnly(2026, 11, 18), 1240.50m),
+    new("Monthly support", new DateOnly(2026, 11, 25), 95m),
+    new("Support credit", new DateOnly(2026, 11, 26), -25m),
+    new("Extra training (price pending)", new DateOnly(2026, 11, 28), null),
+];
+var culture = CultureInfo.GetCultureInfo("en-AU");
+var style = PdfFlowTableStyle.Report;
+var table = PdfFlowTable.FromRecords(
+    sales,
+    [
+        new("Item", static sale => sale.Item) { Width = PdfTableColumnWidth.Proportional(1f) },
+        PdfTableColumn<Sale>.Formatted("Date", static sale => sale.Date, "d MMM yyyy", culture),
+        PdfTableColumn<Sale>.Formatted("Amount", static sale => sale.Amount, "C2", culture)
+            with
+            {
+                Alignment = PdfTableAlignment.Right,
+                StyleCell = static (sale, cell) => sale.Amount is < 0m
+                    ? cell with { TextColor = PdfRgbColor.FromRgb24(0x991F26) }
+                    : cell,
+            },
+    ],
+    cancellationToken)
+    .WithStyle(style, cancellationToken);
+
+var creator = new PdfDocumentCreator(new() { Title = "Sales report", Language = "en-AU", Tagged = true });
+var options = creator.CreateFlowOptions(PdfBundledFontFamily.Sans, PdfBundledFontFamily.Serif) with
+{
+    BodyColor = style.BodyTextColor,
+    HeadingColor = style.HeaderBackground,
+    PageNumbers = true,
+};
+PdfTextFlow.Add(creator, [new PdfFlowHeading(1, "November sales"), table], options, cancellationToken);
+
+await using var destination = File.Create("sales.pdf");
+await creator.SaveAsync(destination, cancellationToken);
+
+record Sale(string Item, DateOnly Date, decimal? Amount);
+```
+
+Missing values leave cells empty. If you omit the format provider, numbers and dates use invariant culture. The report style supplies a shaded header, alternating row colours and horizontal rules. Cell overrides such as the credit's text colour take precedence. Use `with` on the preset to customise it.
+
+Use `creator.AddFlow(blocks, cancellationToken)` if the default A4 page and fonts are enough, or `creator.ToArray()` for in-memory output. For your own fonts, embed them with `creator.EmbedFont` and pass the result as the body or heading font in `PdfFlowOptions`. Set `FallbackFonts` to supply additional glyph coverage.
+
 ## Fonts, offline use and external data
 
 The fonts that stand in for the 14 standard PDF fonts are embedded in the library assembly: Arimo (Helvetica, Arial), Tinos (Times), Cousine (Courier), Noto Sans Math (Symbol) and Noto Sans Symbols 2 (ZapfDingbats). Each is cut down to Latin, Greek, Cyrillic, Hebrew, Vietnamese, punctuation, currency, arrows, mathematical operators, box drawing and geometric shapes (the two symbol faces to the characters of Symbol and ZapfDingbats), and adds about 2 MB to the package. They are never downloaded. Creating documents, saving, PDF/A conversion and substituting a non-embedded standard font make no network request.
 
-Create a document with an embedded font, a SkiaSharp raster image, and flowed content:
+Create a document with bundled fonts, a SkiaSharp raster image, and flowed content:
 
 ```csharp
 using HyperPdfLibrary.Creation;
 using SkiaSharp;
 
 var creator = new PdfDocumentCreator(PdfDocumentCreatorOptions.Default);
-var font = creator.EmbedFont(PdfBundledFonts.Open(PdfBundledFontFamily.Sans, bold: false, italic: false).Source!);
 
 using var bitmap = new SKBitmap(new SKImageInfo(240, 80, SKColorType.Bgra8888, SKAlphaType.Premul));
 var raster = new PdfRasterImage(PdfRasterFormat.Bgra32, bitmap.Width, bitmap.Height, bitmap.Bytes);
 var image = creator.AddRaster(raster, PdfImageOptions.Default, CancellationToken.None);
 
-PdfTextFlow.Add(
-    creator,
+creator.AddFlow(
     [
         new PdfFlowHeading(1, "Report"),
         new PdfFlowRule(),
         new PdfFlowParagraph("Body text flowed across pages."),
         new PdfFlowImage(image, "Banner", 240f),
     ],
-    new PdfFlowOptions(font),
     CancellationToken.None);
 
-creator.Finish();
-File.WriteAllBytes("output.pdf", creator.ToArray());
+await File.WriteAllBytesAsync("output.pdf", creator.ToArray(), CancellationToken.None);
 ```
 
 See [`src/examples`](https://github.com/glennawatson/HyperPDFLibrary/tree/main/src/examples) for a complete document creation and SkiaSharp rendering example.
