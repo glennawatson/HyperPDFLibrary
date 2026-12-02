@@ -1,5 +1,13 @@
 # Contributing to HyperPdfLibrary
 
+## Where to find things
+
+- [README](https://github.com/glennawatson/HyperPDFLibrary#readme): what the library does, with usage examples.
+- [NuGet packages](https://www.nuget.org/packages/HyperPdfLibrary): [HyperPdfLibrary](https://www.nuget.org/packages/HyperPdfLibrary), [HyperPdfLibrary.Render.Managed](https://www.nuget.org/packages/HyperPdfLibrary.Render.Managed) and [HyperPdfLibrary.Render.Skia](https://www.nuget.org/packages/HyperPdfLibrary.Render.Skia).
+- [Releases](https://github.com/glennawatson/HyperPDFLibrary/releases): version notes for each release.
+- [Discussions](https://github.com/glennawatson/HyperPDFLibrary/discussions): questions, ideas and help with using the library.
+- [Hyper PDF Viewer](https://github.com/glennawatson/HyperPDF): the viewer app built on this library.
+
 ## Report a bug or request a feature
 
 For a bug, include the NuGet package and version, your operating system, and the smallest code sample that shows the problem. Describe what you expected and what happened. If the issue depends on a PDF, use a small sample you can share publicly. For a feature request, describe the task you want to complete and give an example of the result you need. [Open a bug report or feature request](https://github.com/glennawatson/HyperPDFLibrary/issues/new/choose).
