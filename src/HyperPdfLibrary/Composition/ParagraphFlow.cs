@@ -287,7 +287,8 @@ internal sealed class ParagraphFlow : Flowable
             return 0;
         }
 
-        if (remaining - count < MinimumRun)
+        // Nothing is taken back when nothing fits: the caller then places one line at the top of a page, or moves on.
+        if (count > 0 && remaining - count < MinimumRun)
         {
             count--;
         }

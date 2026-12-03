@@ -27,6 +27,9 @@ public sealed class FootnoteCarryingTests
     /// <summary>The text size of a note whose one line is too tall for the room left under other notes.</summary>
     private const float TallSize = 90F;
 
+    /// <summary>The lines of the paragraph whose lines are taller than a page.</summary>
+    private const int HugeLines = 3;
+
     /// <summary>A note longer than several pages continues at the foot of each page until it ends, with every line on a page.</summary>
     /// <returns>A task.</returns>
     [Test]
@@ -78,6 +81,51 @@ public sealed class FootnoteCarryingTests
 
         await Assert.That(CompositionKit.TextOf(pages[0]).Exists(static t => t.Text == "opening")).IsTrue();
         await Assert.That(CompositionKit.TextOf(pages[1]).Exists(static t => t.Text.StartsWith("second", StringComparison.Ordinal))).IsTrue();
+    }
+
+    /// <summary>A first line whose note is longer than a page splits its note, and the lines after it follow.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task FirstLinesSplitTheirNotesBeforeLaterLines()
+    {
+        var creator = CompositionKit.CreateCreator(false);
+        var paragraph = PdfParagraph.Of(new PdfRun("first"), Lines("long", LongNote), PdfLineBreak.Instance, new PdfRun("closing"));
+
+        var texts = CompositionKit.Layout(CompositionKit.Compose(creator, PageHeight, paragraph)).Pages.SelectMany(CompositionKit.TextOf).ToList();
+
+        await Assert.That(texts.Count(static t => t.Text.Contains("long", StringComparison.Ordinal))).IsEqualTo(LongNote);
+        await Assert.That(texts.Exists(static t => t.Text == "closing")).IsTrue();
+    }
+
+    /// <summary>
+    /// Lines taller than a page are drawn one to a page, with or without a note, and widow control never takes back a line when
+    /// none fits.
+    /// </summary>
+    /// <param name="withNote">Whether the first line has a footnote.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task LinesTallerThanAPageArePlaced(bool withNote)
+    {
+        var creator = CompositionKit.CreateCreator(false);
+        PdfInline[] inlines = withNote ? [new PdfRun("I"), PdfFootnote.Of("note"), new PdfRun(" I I")] : [new PdfRun("I I I")];
+        var huge = new PdfParagraph(inlines) { CharacterFormat = new() { Size = PageHeight } };
+
+        var pages = CompositionKit.Layout(CompositionKit.Compose(creator, PageHeight, PdfParagraph.Of("before"), huge)).Pages;
+
+        await Assert.That(pages.SelectMany(CompositionKit.TextOf).Count(static t => t.Text == "I")).IsEqualTo(HugeLines);
+        await Assert.That(pages.Count).IsGreaterThan(HugeLines);
+    }
+
+    /// <summary>A footnote keeps its paragraphs, numbering only the first, and leaves out other blocks with a warning.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task NotesHoldOnlyParagraphs()
+    {
+        var report = await ComposeAsync(new PdfFootnote([new PdfRule(), PdfParagraph.Of("one"), PdfParagraph.Of("two")]));
+
+        await Assert.That(report.Diagnostics.Single().Issue).IsEqualTo(PdfComposeIssue.UnsupportedContent);
     }
 
     /// <summary>Composes a one-line paragraph with footnotes.</summary>
