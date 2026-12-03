@@ -244,6 +244,139 @@ Use `GetTextPageAsync`, `PrefetchPageAsync`, `PdfFontLoader.LoadAsync` or `Rende
 
 Identity CMaps and fonts embedded in the PDF need no substitute font downloads. PDFs with complete embedded CMaps and ToUnicode mappings need no external CMap data.
 
+## Compose from Markdown and SVG
+
+`PdfMarkdown.Convert` turns Markdown into composition blocks: headings, paragraphs with links, lists, quotes, code and tables. Raw HTML is never interpreted; it is shown as text or dropped. Images come only from your `ResolveImage` callback, and remote images are refused unless you allow them. Anything it cannot convert is listed in `Diagnostics`. `PdfSvgImage.Parse` reads an SVG into vector paths that stay sharp at any size. It refuses DTDs and never fetches outside references.
+
+```csharp
+using HyperPdfLibrary.Composition;
+using HyperPdfLibrary.Creation;
+using HyperPdfLibrary.Fonts.Embedding;
+
+var cancellationToken = CancellationToken.None;
+var creator = new PdfDocumentCreator(new() { Title = "Notes", Language = "en", Tagged = true });
+var styles = PdfStyleSheet.CreateDefault(PdfFontFamily.FromBundled(creator, PdfBundledFontFamily.Sans), 11f);
+var markdown = PdfMarkdown.Convert(await File.ReadAllTextAsync("notes.md", cancellationToken), null, cancellationToken);
+foreach (var diagnostic in markdown.Diagnostics)
+{
+    Console.WriteLine(diagnostic);
+}
+
+var logo = PdfSvgImage.Parse(await File.ReadAllTextAsync("logo.svg", cancellationToken));
+PdfBlock[] blocks = [logo.ToBlock(), .. markdown.Blocks];
+_ = await PdfComposer.ComposeAsync(creator, new(styles, [new PdfSection(blocks)]), null, cancellationToken);
+
+await using var output = File.Create("notes.pdf");
+await creator.SaveAsync(output, cancellationToken);
+```
+
+## Export structure, tables and text chunks
+
+These read the document's tags, or infer the structure from the layout when it has none. Repeated headers and footers are left out.
+
+```csharp
+using HyperPdfLibrary.Document;
+using HyperPdfLibrary.Export;
+
+var cancellationToken = CancellationToken.None;
+using var document = await PdfDocumentReader.OpenAsync("report.pdf", password: null, cancellationToken);
+
+// Headings, lists, links and tables as Markdown, HTML or versioned JSON.
+await using (var markdown = File.CreateText("report.md"))
+{
+    await PdfSemanticExport.WriteMarkdownAsync(document, markdown, null, cancellationToken);
+}
+
+// Tables, with a table that runs over a page end joined into one.
+var tables = PdfTableReader.Read(document, null, cancellationToken);
+for (var i = 0; i < tables.Tables.Count; i++)
+{
+    await File.WriteAllTextAsync($"table-{i + 1}.csv", tables.Tables[i].ToCsv(), cancellationToken);
+}
+
+// Chunks for search or retrieval, each with its headings and the page and rectangle of every piece of text.
+foreach (var chunk in PdfDocumentChunker.Chunk(document, new() { MaximumCharacters = 1500 }, cancellationToken))
+{
+    var source = chunk.Citations[0];
+    Console.WriteLine($"{string.Join(" > ", chunk.Headings)} (page {source.PageIndex + 1}): {chunk.Text}");
+}
+```
+
+For scanned pages, `PdfOcrOrchestrator.RecogniseAsync` renders each image region and passes it to your text recogniser. It can write the words back as an invisible text layer, so the page becomes searchable.
+
+## Find and replace text
+
+`PdfTextSearchEditing.Plan` finds every match on a page, even across text objects and styles, and changes nothing. Each match says whether it can be replaced safely and why not if it cannot. Matches inside ligatures, over line ends, in right-to-left text or in tagged content are refused, and so is new text that would overlap the text after it, unless you choose to shrink or allow it. Text inside form objects is never changed. This is not redaction: the old text may still be in the file.
+
+```csharp
+using HyperPdfLibrary.Document;
+using HyperPdfLibrary.PageObjects;
+using HyperPdfLibrary.Writing;
+
+var cancellationToken = CancellationToken.None;
+using var document = await PdfDocumentReader.OpenAsync("report.pdf", password: null, cancellationToken);
+var content = PdfDocumentPageContent.GetPageContent(document, 0);
+var plan = PdfTextSearchEditing.Plan(content, "Draft", "Final", new() { Overflow = PdfTextOverflow.Shrink });
+foreach (var match in plan.Matches)
+{
+    Console.WriteLine(match.CanApply ? $"replace '{match.Text}'" : $"skip '{match.Text}': {match.Reason}");
+}
+
+if (PdfTextSearchEditing.Apply(content, plan) > 0)
+{
+    PdfPageContentApplication.Apply(content);
+    await using var output = File.Create("report-final.pdf");
+    PdfCompactWriter.Save(document.Objects, PdfCompactOptions.Default, output);
+}
+```
+
+## Rebuild a composition from a PDF
+
+`PdfCompositionReader.Read` turns a document back into composition blocks you can change and compose again. It keeps the text and structure: headings, paragraphs with links, lists and tables. A paragraph or table that runs over a page end becomes one block. Fonts, colours and exact positions are not kept. Figures and form fields are listed in `Notes`, or you can give a `FigureFallback` that supplies a block for each figure.
+
+```csharp
+using HyperPdfLibrary.Composition;
+using HyperPdfLibrary.Creation;
+using HyperPdfLibrary.Document;
+using HyperPdfLibrary.Fonts.Embedding;
+
+var cancellationToken = CancellationToken.None;
+using var document = await PdfDocumentReader.OpenAsync("report.pdf", password: null, cancellationToken);
+var creator = new PdfDocumentCreator(new() { Title = "Report", Language = "en", Tagged = true });
+var styles = PdfStyleSheet.CreateDefault(PdfFontFamily.FromBundled(creator, PdfBundledFontFamily.Sans), 11f);
+var rebuilt = PdfCompositionReader.Read(document, styles, null, cancellationToken);
+foreach (var note in rebuilt.Notes)
+{
+    Console.WriteLine($"page {note.PageIndex + 1}: {note.Message}");
+}
+
+_ = await PdfComposer.ComposeAsync(creator, rebuilt.Composition, null, cancellationToken);
+await using var output = File.Create("report-rebuilt.pdf");
+await creator.SaveAsync(output, cancellationToken);
+```
+
+## Compare two documents
+
+`PdfDocumentComparison.CompareAsync` pairs the pages of two documents by their words, so an inserted, deleted or moved page leaves the other pages matched. For each pair it lists the changed words with their rectangles on both pages. Give both documents a renderer in the options to also find areas that look different, beyond a tolerance for antialiasing. Document information changes are listed on their own.
+
+```csharp
+using HyperPdfLibrary.Comparison;
+using HyperPdfLibrary.Document;
+
+var cancellationToken = CancellationToken.None;
+using var before = await PdfDocumentReader.OpenAsync("report.pdf", password: null, cancellationToken);
+using var after = await PdfDocumentReader.OpenAsync("report-rebuilt.pdf", password: null, cancellationToken);
+var result = await PdfDocumentComparison.CompareAsync(before, after, null, cancellationToken);
+foreach (var page in result.Pages)
+{
+    Console.WriteLine($"{page.BeforeIndex} -> {page.AfterIndex}: {page.Kind}");
+    foreach (var change in page.TextChanges)
+    {
+        Console.WriteLine($"  {change.Kind}: '{change.BeforeText}' -> '{change.AfterText}'");
+    }
+}
+```
+
 ## Build and test
 
 Use the .NET 11 SDK to build both target frameworks.
