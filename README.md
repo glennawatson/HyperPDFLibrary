@@ -1,5 +1,7 @@
 # HyperPdfLibrary
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/glennawatson/HyperPDFLibrary/badge)](https://scorecard.dev/viewer/?uri=github.com/glennawatson/HyperPDFLibrary)
+
 A managed PDF engine for .NET 10 and .NET 11 on Linux, Windows and macOS. Read, search, create and edit PDFs with the core package. Add a drawing backend to render pages. The library supports trimming and Native AOT.
 
 HyperPdfLibrary is the engine behind [Hyper PDF Viewer](https://github.com/glennawatson/HyperPDF).
