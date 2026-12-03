@@ -66,6 +66,13 @@ public sealed partial class PdfSvgImageTests
           <rect width="5" height="5" clip-path="url(#odd)"/>
           <rect width="5" height="5" clip-path="url(#boxed)"/>
           <rect width="5" height="5" clip-path="url(#nothing)"/>
+          <g color="sparkly" font-style="oblique"><g font-style="normal"><rect width="5" height="5" fill="currentColor"/></g></g>
+          <rect width="5" height="5" clip-path="url(#odd"/>
+          <rect width="5" height="5" clip-path="#odd)"/>
+          <pazh/><rezt/><linx/><zath/><zect/><zine/><circlx/><zircle/><ellipsx/><zllipse/><polylinx/><zolyline/><polygox/><zolygon/><zzzzz/>
+          <g visibility="hidden"><rect width="5" height="5"/></g>
+          <symbol id="ghost" visibility="hidden"><rect width="5" height="5"/></symbol><use href="#ghost"/>
+          <patx/><pxth/><rext/><rxct/><linz/><lxne/><circxe/><cixcle/><ellxpse/><elxipse/><polyxon/><polxgon/><polxline/><polylxne/><zzz/><zzzzzzzzz/>
           <rect width="5" height="5" display="none"/>
           <rect width="5" height="5" visibility="hidden"/>
           <rect width="5" height="5" transform="spin(3)"/>
@@ -105,6 +112,7 @@ public sealed partial class PdfSvgImageTests
         await Assert.That(warnings).Contains("opaque");
         await Assert.That(warnings).Contains("spin");
         await Assert.That(warnings).Contains("wide");
+        await Assert.That(warnings).Contains("polygox");
     }
 
     /// <summary>A wide picture without a size, with values that cannot be read, is fitted to its column and drawn with defaults.</summary>
@@ -175,6 +183,20 @@ public sealed partial class PdfSvgImageTests
     [Arguments("M", false)]
     [Arguments("M0 0 A1 1 0 0 1", false)]
     [Arguments("M0 0 X 1", false)]
+    [Arguments("M0 0 B 1", false)]
+    [Arguments("M0 0 D 1", false)]
+    [Arguments("M0 0 G 1", false)]
+    [Arguments("M0 0 K 1", false)]
+    [Arguments("M0 0 N 1", false)]
+    [Arguments("M0 0 P 1", false)]
+    [Arguments("M0 0 R 1", false)]
+    [Arguments("M0 0 U 1", false)]
+    [Arguments("M0 0 W 1", false)]
+    [Arguments("M0 0 Y 1", false)]
+    [Arguments("M0 0 # 1", false)]
+    [Arguments("M0 0 ~ 1", false)]
+    [Arguments("M0 0 \u00E9 1", false)]
+    [Arguments("M0 0 A 0.001 0.001 0 0 1 0.002 0", true)]
     public async Task PathDataIsReadAsFarAsItIsWellFormed(string data, bool expected)
     {
         var segments = new List<SvgSegment>();
