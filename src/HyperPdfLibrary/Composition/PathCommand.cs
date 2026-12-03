@@ -26,6 +26,26 @@ internal sealed record PathCommand(StructNode? Node, PdfArtifactKind Artifact, P
     }
 
     /// <inheritdoc/>
+    internal override float Low
+    {
+        get
+        {
+            Path.GetVerticalRange(out var low, out _);
+            return low;
+        }
+    }
+
+    /// <inheritdoc/>
+    internal override float High
+    {
+        get
+        {
+            Path.GetVerticalRange(out _, out var high);
+            return high;
+        }
+    }
+
+    /// <inheritdoc/>
     internal override void Write(ref PdfPageCanvas canvas, RenderState state)
     {
         if (Path.Count == 0 || (Fill is null && Pen is null))

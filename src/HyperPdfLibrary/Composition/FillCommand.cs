@@ -17,6 +17,12 @@ internal sealed record FillCommand(StructNode? Node, PdfArtifactKind Artifact, P
     internal override float AnchorY => Middle(Box);
 
     /// <inheritdoc/>
+    internal override float Low => Box.Y;
+
+    /// <inheritdoc/>
+    internal override float High => Box.Y + Box.Height;
+
+    /// <inheritdoc/>
     internal override void Write(ref PdfPageCanvas canvas, RenderState state)
     {
         canvas.Content.SaveState();

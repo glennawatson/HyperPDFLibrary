@@ -18,6 +18,12 @@ internal sealed record FormWidgetCommand(PdfFormField Field, PdfCanvasBox Box) :
     internal override float AnchorY => Middle(Box);
 
     /// <inheritdoc/>
+    internal override float Low => Box.Y;
+
+    /// <inheritdoc/>
+    internal override float High => Box.Y + Box.Height;
+
+    /// <inheritdoc/>
     internal override void Write(ref PdfPageCanvas canvas, RenderState state) =>
         state.FormWidgets.Add(new(Field, state.PageNumber, new(Box.X, Box.Y, Box.X + Box.Width, Box.Y + Box.Height)));
 
