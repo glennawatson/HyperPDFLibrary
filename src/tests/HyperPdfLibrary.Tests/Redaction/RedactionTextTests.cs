@@ -32,8 +32,8 @@ public sealed class RedactionTextTests
         pdf = compressed ? RedactionSamples.Compress(pdf) : pdf;
         var saved = RedactionSamples.Redact(pdf, PdfRedactionOptions.Default, RedactionSamples.SecretLine);
         var text = RedactionSamples.TextOf(saved);
-        await Assert.That(RedactionSamples.Contains(pdf, RedactionSamples.Secret)).IsTrue();
-        await Assert.That(RedactionSamples.Contains(saved, RedactionSamples.Secret)).IsFalse();
+        await Assert.That(RedactionSamples.Contains(pdf, RedactionSamples.HiddenWord)).IsTrue();
+        await Assert.That(RedactionSamples.Contains(saved, RedactionSamples.HiddenWord)).IsFalse();
         await Assert.That(RedactionSamples.Contains(saved, RedactionSamples.SecretWord)).IsFalse();
         await Assert.That(text).DoesNotContain(RedactionSamples.SecretWord);
         await Assert.That(text).Contains(RedactionSamples.Public);
@@ -59,14 +59,14 @@ public sealed class RedactionTextTests
     [Arguments(true)]
     public async Task ActualTextOfRedactedTextIsRemoved(bool named)
     {
-        const string inline = $"/Span << /MCID 4 /ActualText ({RedactionSamples.Secret}) >> BDC BT /F1 20 Tf 20 120 Td ({RedactionSamples.Secret}) Tj ET EMC";
-        const string reference = $"/Span /MC0 BDC BT /F1 20 Tf 20 120 Td ({RedactionSamples.Secret}) Tj ET EMC";
-        const string properties = $"/Properties << /MC0 << /MCID 4 /ActualText ({RedactionSamples.Secret}) >> >>";
+        const string inline = $"/Span << /MCID 4 /ActualText ({RedactionSamples.HiddenWord}) >> BDC BT /F1 20 Tf 20 120 Td ({RedactionSamples.HiddenWord}) Tj ET EMC";
+        const string reference = $"/Span /MC0 BDC BT /F1 20 Tf 20 120 Td ({RedactionSamples.HiddenWord}) Tj ET EMC";
+        const string properties = $"/Properties << /MC0 << /MCID 4 /ActualText ({RedactionSamples.HiddenWord}) >> >>";
         var pdf = named ? PageObjectSamples.Page(reference, properties) : PageObjectSamples.Page(inline);
         var saved = RedactionSamples.Redact(pdf, PdfRedactionOptions.Default, RedactionSamples.SecretLine);
         using var document = PdfDocumentReader.Open(saved, null);
         await Assert.That(RedactionSamples.Contains(pdf, "ActualText")).IsTrue();
-        await Assert.That(RedactionSamples.Contains(saved, RedactionSamples.Secret)).IsFalse();
+        await Assert.That(RedactionSamples.Contains(saved, RedactionSamples.HiddenWord)).IsFalse();
         await Assert.That(RedactionSamples.Contains(saved, "ActualText")).IsFalse();
         await Assert.That(RedactionSamples.Contains(saved, "/MCID 4")).IsTrue();
     }
@@ -141,7 +141,7 @@ public sealed class RedactionTextTests
         pdf.Resources = $"/XObject << /Fm1 {form} 0 R >>";
         pdf.Content = "/Fm1 Do";
         var saved = RedactionSamples.Redact(pdf.ToBytes(), PdfRedactionOptions.Default, RedactionSamples.SecretLine);
-        await Assert.That(RedactionSamples.Contains(saved, RedactionSamples.Secret)).IsFalse();
+        await Assert.That(RedactionSamples.Contains(saved, RedactionSamples.HiddenWord)).IsFalse();
         await Assert.That(RedactionSamples.TextOf(saved)).DoesNotContain(RedactionSamples.SecretWord);
     }
 
@@ -155,7 +155,7 @@ public sealed class RedactionTextTests
         RedactionSamples.Mark(document, RedactionSamples.SecretLine);
         var report = PdfRedactor.Apply(document, PdfRedactionOptions.Default);
         await Assert.That(empty.IsEmpty).IsTrue();
-        await Assert.That(report.GlyphsRemoved).IsEqualTo(RedactionSamples.Secret.Length);
+        await Assert.That(report.GlyphsRemoved).IsEqualTo(RedactionSamples.HiddenWord.Length);
         await Assert.That(report.Pages).IsEqualTo(1);
         await Assert.That(report.Regions).IsEqualTo(1);
     }
@@ -170,7 +170,7 @@ public sealed class RedactionTextTests
         _ = PdfRedactor.Apply(document, PdfRedactionOptions.Default);
         await Assert.That(StoreRedaction.RequiresCompactSave(document.Objects)).IsTrue();
         await Assert.That(() => PdfIncrementalWriter.Save(document.Objects)).Throws<InvalidOperationException>();
-        await Assert.That(RedactionSamples.Contains(RedactionSamples.Save(document), RedactionSamples.Secret)).IsFalse();
+        await Assert.That(RedactionSamples.Contains(RedactionSamples.Save(document), RedactionSamples.HiddenWord)).IsFalse();
     }
 
     /// <summary>A cancelled token stops the apply and leaves the document as it was.</summary>
@@ -197,6 +197,6 @@ public sealed class RedactionTextTests
         await using var output = new MemoryStream();
         var report = await PdfRedactor.ApplyAndSaveAsync(document, output, PdfRedactionOptions.Default, CancellationToken.None);
         await Assert.That(report.GlyphsRemoved).IsGreaterThan(0);
-        await Assert.That(RedactionSamples.Contains(output.ToArray(), RedactionSamples.Secret)).IsFalse();
+        await Assert.That(RedactionSamples.Contains(output.ToArray(), RedactionSamples.HiddenWord)).IsFalse();
     }
 }

@@ -7,6 +7,7 @@ using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Security;
 using HyperPdfLibrary.Syntax;
+using HyperPdfLibrary.Tests.Security;
 using HyperPdfLibrary.Tests.Writing;
 
 namespace HyperPdfLibrary.Tests.Robustness;
@@ -14,12 +15,6 @@ namespace HyperPdfLibrary.Tests.Robustness;
 /// <summary>PDF 2.0 features: /Version 2.0, UTF-8 text strings, output intents and AES-256 revision 6 encryption.</summary>
 public sealed class Pdf2Tests
 {
-    /// <summary>The user password of the protected document.</summary>
-    private const string UserPassword = "user-secret";
-
-    /// <summary>A password that opens nothing.</summary>
-    private const string WrongPassword = "not-the-password";
-
     /// <summary>The page count of the generated source document.</summary>
     private const int PlainPages = 3;
 
@@ -34,6 +29,12 @@ public sealed class Pdf2Tests
 
     /// <summary>The object number of the (invalid) output profile.</summary>
     private const int ProfileNumber = 9;
+
+    /// <summary>The user password of the protected document.</summary>
+    private static readonly string UserPassword = TestPasswords.Create();
+
+    /// <summary>A password that opens nothing.</summary>
+    private static readonly string WrongPassword = TestPasswords.Create();
 
     /// <summary>A UTF-8 string with a byte order mark reads as text in the info dictionary, the outline and the version.</summary>
     /// <returns>A task.</returns>

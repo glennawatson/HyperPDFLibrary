@@ -127,9 +127,9 @@ internal static class CompositionLayers
     /// <param name="names">The name table.</param>
     /// <param name="usage">The usage dictionary.</param>
     /// <param name="category">The category key.</param>
-    /// <param name="key">The state key.</param>
+    /// <param name="entry">The name of the state entry.</param>
     /// <param name="value">The state, or <see langword="null"/> for none.</param>
-    private static void AddState(PdfNameTable names, PdfDictionary usage, string category, string key, bool? value)
+    private static void AddState(PdfNameTable names, PdfDictionary usage, string category, string entry, bool? value)
     {
         if (value is not { } on)
         {
@@ -137,7 +137,7 @@ internal static class CompositionLayers
         }
 
         var dictionary = new PdfDictionary(null);
-        dictionary.Set(names.Intern(key), PdfValue.FromName(names.Intern(on ? "ON" : "OFF")));
+        dictionary.Set(names.Intern(entry), PdfValue.FromName(names.Intern(on ? "ON" : "OFF")));
         usage.Set(names.Intern(category), PdfValue.FromDictionary(dictionary));
     }
 

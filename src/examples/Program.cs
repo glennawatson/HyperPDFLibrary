@@ -25,10 +25,26 @@ public static partial class Program
             return;
         }
 
-        var outputDirectory = Path.GetFullPath(args[0]);
+        var outputDirectory = ResolveInsideWorkingDirectory(args[0]);
         _ = Directory.CreateDirectory(outputDirectory);
         await File.WriteAllBytesAsync(Path.Combine(outputDirectory, "example.pdf"), report.PdfBytes).ConfigureAwait(false);
         await File.WriteAllBytesAsync(Path.Combine(outputDirectory, "page-1.png"), report.FirstPagePngBytes).ConfigureAwait(false);
+    }
+
+    /// <summary>Resolves the output folder, refusing one outside the working directory so the example only writes where it is run.</summary>
+    /// <param name="folder">The folder given on the command line.</param>
+    /// <returns>The full path of the folder.</returns>
+    /// <exception cref="ArgumentException">The folder is outside the working directory.</exception>
+    private static string ResolveInsideWorkingDirectory(string folder)
+    {
+        var root = Path.GetFullPath(Environment.CurrentDirectory);
+        var full = Path.GetFullPath(folder, root);
+        if (full != root && !full.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            throw new ArgumentException("The output folder must be inside the working directory.", nameof(folder));
+        }
+
+        return full;
     }
 
     /// <summary>Logs that the document was created.</summary>

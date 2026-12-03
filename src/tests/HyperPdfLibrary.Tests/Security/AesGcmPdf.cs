@@ -22,9 +22,6 @@ internal static class AesGcmPdf
     /// <summary>The user password.</summary>
     internal const string UserPassword = "user-pw";
 
-    /// <summary>The owner password.</summary>
-    internal const string OwnerPassword = "owner-pw";
-
     /// <summary>The object number of the page content stream.</summary>
     internal const int ContentNumber = 4;
 
@@ -48,6 +45,9 @@ internal static class AesGcmPdf
 
     /// <summary>The length of an AES-GCM tag.</summary>
     internal const int TagLength = 16;
+
+    /// <summary>The owner password.</summary>
+    internal static readonly string OwnerPassword = TestPasswords.Create();
 
     /// <summary>The object number of the page tree root.</summary>
     private const int PagesNumber = 2;

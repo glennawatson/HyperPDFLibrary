@@ -70,7 +70,7 @@ internal static class FetchReferencePdfs
         }
 
         var manifestPath = Path.GetFullPath(args[0]);
-        var destination = Path.GetFullPath(args[1]);
+        var destination = ResolveAllowedFolder(args[1]);
         var requestedIds = GetRequestedIds(args);
         _ = Directory.CreateDirectory(destination);
 
@@ -85,6 +85,41 @@ internal static class FetchReferencePdfs
         {
             await FetchOneAsync(client, entries[requestedId], destination, timeout.Token);
         }
+    }
+
+    /// <summary>
+    /// Resolves a folder given on the command line, refusing one outside the working directory and the temporary folders, so
+    /// the tool only reads and writes where it is meant to.
+    /// </summary>
+    /// <param name="folder">The folder.</param>
+    /// <returns>The full path of the folder.</returns>
+    /// <exception cref="ArgumentException">The folder is outside the working directory and the temporary folders.</exception>
+    private static string ResolveAllowedFolder(string folder)
+    {
+        var full = Path.GetFullPath(folder);
+        if (IsInside(full, Environment.CurrentDirectory) || IsInside(full, Path.GetTempPath()) || IsInside(full, Environment.GetEnvironmentVariable("RUNNER_TEMP")))
+        {
+            return full;
+        }
+
+        throw new ArgumentException($"The folder '{full}' is outside the working directory and the temporary folders.", nameof(folder));
+    }
+
+    /// <summary>Determines whether a full path is a folder or inside it.</summary>
+    /// <param name="path">The full path.</param>
+    /// <param name="root">The folder, or <see langword="null"/> for none.</param>
+    /// <returns><see langword="true"/> when the path is the folder or inside it.</returns>
+    private static bool IsInside(string path, string? root)
+    {
+        if (string.IsNullOrEmpty(root))
+        {
+            return false;
+        }
+
+        // Windows paths ignore case; Linux and macOS paths are compared exactly.
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        return string.Equals(path, folder, comparison) || path.StartsWith(folder + Path.DirectorySeparatorChar, comparison);
     }
 
     /// <summary>Validates the requested IDs and returns them in command-line order.</summary>

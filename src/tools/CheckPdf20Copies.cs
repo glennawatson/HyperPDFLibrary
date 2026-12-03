@@ -43,8 +43,8 @@ internal static class CheckPdf20Copies
             throw new ArgumentException("Provide the folder of PDFs and the folder to save the PDF 2.0 copies in.");
         }
 
-        var input = Path.GetFullPath(args[0]);
-        var output = Path.GetFullPath(args[1]);
+        var input = ResolveAllowedFolder(args[0]);
+        var output = ResolveAllowedFolder(args[1]);
         _ = Directory.CreateDirectory(output);
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(TimeoutMinutes));
         var paths = Directory.GetFiles(input, "*.pdf");
@@ -60,6 +60,41 @@ internal static class CheckPdf20Copies
 
         await ReportAsync($"{made} copies passed, {failed} failed.", timeout.Token).ConfigureAwait(false);
         return failed == 0 && made > 0 ? 0 : 1;
+    }
+
+    /// <summary>
+    /// Resolves a folder given on the command line, refusing one outside the working directory and the temporary folders, so
+    /// the tool only reads and writes where it is meant to.
+    /// </summary>
+    /// <param name="folder">The folder.</param>
+    /// <returns>The full path of the folder.</returns>
+    /// <exception cref="ArgumentException">The folder is outside the working directory and the temporary folders.</exception>
+    private static string ResolveAllowedFolder(string folder)
+    {
+        var full = Path.GetFullPath(folder);
+        if (IsInside(full, Environment.CurrentDirectory) || IsInside(full, Path.GetTempPath()) || IsInside(full, Environment.GetEnvironmentVariable("RUNNER_TEMP")))
+        {
+            return full;
+        }
+
+        throw new ArgumentException($"The folder '{full}' is outside the working directory and the temporary folders.", nameof(folder));
+    }
+
+    /// <summary>Determines whether a full path is a folder or inside it.</summary>
+    /// <param name="path">The full path.</param>
+    /// <param name="root">The folder, or <see langword="null"/> for none.</param>
+    /// <returns><see langword="true"/> when the path is the folder or inside it.</returns>
+    private static bool IsInside(string path, string? root)
+    {
+        if (string.IsNullOrEmpty(root))
+        {
+            return false;
+        }
+
+        // Windows paths ignore case; Linux and macOS paths are compared exactly.
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        return string.Equals(path, folder, comparison) || path.StartsWith(folder + Path.DirectorySeparatorChar, comparison);
     }
 
     /// <summary>Prints a line.</summary>

@@ -202,20 +202,40 @@ namespace HyperPdf.Scripts
         /// <param name="content">The content.</param>
         private static void WriteIfChanged(string file, string content)
         {
-            if (File.Exists(file) && File.ReadAllText(file) == content)
+            var full = ResolveInSourceTree(file);
+            if (File.Exists(full) && File.ReadAllText(full) == content)
             {
                 return;
             }
 
-            var folder = Path.GetDirectoryName(Path.GetFullPath(file));
+            var folder = Path.GetDirectoryName(full);
             if (!string.IsNullOrEmpty(folder))
             {
                 _ = Directory.CreateDirectory(folder);
             }
 
-            var temporary = $"{file}.{Environment.ProcessId}.tmp";
+            var temporary = $"{full}.{Environment.ProcessId}.tmp";
             File.WriteAllText(temporary, content, new UTF8Encoding(false));
-            File.Move(temporary, file, true);
+            File.Move(temporary, full, true);
+        }
+
+        /// <summary>Resolves a file the tool writes, refusing one outside the source tree the tool belongs to.</summary>
+        /// <param name="file">The path.</param>
+        /// <returns>The full path.</returns>
+        /// <exception cref="ArgumentException">The file is outside the source tree.</exception>
+        private static string ResolveInSourceTree(string file)
+        {
+            // The tool lives in the tools folder of the source tree, and both notices files go inside that tree.
+            var tools = AppContext.GetData("EntryPointFileDirectoryPath") as string ?? Environment.CurrentDirectory;
+            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(tools, "..")));
+            var full = Path.GetFullPath(file);
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (!full.StartsWith(root + Path.DirectorySeparatorChar, comparison))
+            {
+                throw new ArgumentException($"The file '{full}' is outside the source tree '{root}'.", nameof(file));
+            }
+
+            return full;
         }
 
         /// <summary>Reads project.assets.json files.</summary>

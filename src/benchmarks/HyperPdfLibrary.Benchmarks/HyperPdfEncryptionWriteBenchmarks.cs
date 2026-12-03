@@ -6,6 +6,7 @@ using BenchmarkDotNet.Attributes;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Security;
 using HyperPdfLibrary.Tests.Pdf20;
+using HyperPdfLibrary.Tests.Security;
 
 namespace HyperPdfLibrary.Benchmarks;
 
@@ -16,10 +17,10 @@ namespace HyperPdfLibrary.Benchmarks;
 public class HyperPdfEncryptionWriteBenchmarks
 {
     /// <summary>The user password.</summary>
-    private const string UserPassword = "reader-pass";
+    private static readonly string UserPassword = TestPasswords.Create();
 
     /// <summary>The owner password.</summary>
-    private const string OwnerPassword = "owner-pass";
+    private static readonly string OwnerPassword = TestPasswords.Create();
 
     /// <summary>The plain document.</summary>
     private PdfDocument _plain = null!;

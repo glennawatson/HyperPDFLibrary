@@ -117,14 +117,14 @@ internal static class PdfStructureAttributeEditor
     /// <param name="edits">The edits.</param>
     /// <param name="element">The element.</param>
     /// <param name="owner">The attribute owner, such as <c>Table</c>.</param>
-    /// <param name="key">The entry's key.</param>
+    /// <param name="entry">The name of the entry.</param>
     /// <param name="value">The name to set, or <see langword="null"/> to clear the entry.</param>
     /// <exception cref="ArgumentException">The element is written directly in its parent.</exception>
-    private static void SetAttribute(PdfObjectEdits edits, PdfStructureElement element, string owner, string key, PdfValue? value)
+    private static void SetAttribute(PdfObjectEdits edits, PdfStructureElement element, string owner, string entry, PdfValue? value)
     {
         var editable = edits.Edit(element.Id) ?? throw new ArgumentException("This tag is written inside its parent, so it cannot be edited on its own.", nameof(element));
         var names = edits.Store.Names;
-        var target = new AttributeTarget(names.Intern(owner), names.Intern(key));
+        var target = new AttributeTarget(names.Intern(owner), names.Intern(entry));
         switch (editable.Get(KnownName.A))
         {
             case { Kind: PdfKind.Dictionary } single when single.AsDictionary() is { } dictionary:

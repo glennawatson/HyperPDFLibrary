@@ -18,10 +18,10 @@ public sealed class PdfDocumentProtectionTests
     private const int PdfAPart = 2;
 
     /// <summary>The new user password.</summary>
-    private const string NewUserPassword = "new-reader";
+    private static readonly string NewUserPassword = TestPasswords.Create();
 
     /// <summary>The new owner password.</summary>
-    private const string NewOwnerPassword = "new-owner";
+    private static readonly string NewOwnerPassword = TestPasswords.Create();
 
     /// <summary>A copy of an unprotected document is protected, opens with both passwords, and the open document is not changed.</summary>
     /// <returns>A task.</returns>

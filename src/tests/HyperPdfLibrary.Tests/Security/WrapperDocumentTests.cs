@@ -18,9 +18,6 @@ public sealed class WrapperDocumentTests
     /// <summary>The cryptographic filter the payload names.</summary>
     private const string FilterName = "MicrosoftIRMServices";
 
-    /// <summary>The password of the encrypted PDF inside the wrapper.</summary>
-    private const string PayloadPassword = "open-sesame";
-
     /// <summary>The object number of the payload's encryption dictionary.</summary>
     private const int EncryptObject = 4;
 
@@ -35,6 +32,9 @@ public sealed class WrapperDocumentTests
 
     /// <summary>The page tree shared by the wrapper and payload fixtures.</summary>
     private const string PageTree = "<< /Type /Pages /Kids [3 0 R] /Count 1 >>";
+
+    /// <summary>The password of the encrypted PDF inside the wrapper.</summary>
+    private static readonly string PayloadPassword = TestPasswords.Create();
 
     /// <summary>A wrapper's payload is found with its file name, cryptographic filter and version.</summary>
     /// <returns>A task.</returns>
