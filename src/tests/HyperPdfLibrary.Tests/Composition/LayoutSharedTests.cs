@@ -42,6 +42,7 @@ public sealed class LayoutSharedTests
 
         await Assert.That(fragments.Count).IsEqualTo(SeparateParts);
         await Assert.That(fragments[0].Bounds).IsEqualTo(new(Left, 0F, Width + Left, Height + Height));
+        await Assert.That(shared.GetBlocks().Single().LastPage).IsEqualTo(SecondPage);
     }
 
     /// <summary>Parts are not kept unless the layout is captured.</summary>

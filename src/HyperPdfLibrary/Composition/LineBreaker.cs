@@ -230,8 +230,9 @@ internal sealed class LineBreaker
     /// <returns>The place after the last atom of the group.</returns>
     private int FindGroupEnd(int start)
     {
+        // Only words, note numbers, marks and objects are ever made to join the atom before them.
         var end = start + 1;
-        while (end < _atoms.Count && !_atoms[end - 1].BreakAfter && _atoms[end].JoinsPrevious && _atoms[end].Kind is AtomKind.Word or AtomKind.Note or AtomKind.Mark or AtomKind.Object)
+        while (end < _atoms.Count && !_atoms[end - 1].BreakAfter && _atoms[end].JoinsPrevious)
         {
             end++;
         }

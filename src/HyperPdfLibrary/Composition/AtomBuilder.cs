@@ -145,8 +145,7 @@ internal sealed class AtomBuilder
     private static bool CanBreakBetween(char before, char after) =>
         (IsIdeographic(before) || IsIdeographic(after))
         && !NoStart.Contains(after, StringComparison.Ordinal)
-        && !NoEnd.Contains(before, StringComparison.Ordinal)
-        && !(char.IsAsciiLetterOrDigit(before) && char.IsAsciiLetterOrDigit(after));
+        && !NoEnd.Contains(before, StringComparison.Ordinal);
 
     /// <summary>Determines whether a line may break after a hyphen or dash in a word.</summary>
     /// <param name="character">The character.</param>

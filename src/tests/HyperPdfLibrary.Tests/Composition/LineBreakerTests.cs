@@ -114,6 +114,7 @@ public sealed class LineBreakerTests
     [Arguments(WideWord, HugeSize, 2)]
     [Arguments("W", GiantSize, 1)]
     [Arguments("Å̊", GiantSize, 1)]
+    [Arguments("W̊", GiantSize, 1)]
     public async Task WordsWiderThanALineAreCut(string word, float size, int pieces)
     {
         var texts = Texts(PdfParagraph.Of(word) with { CharacterFormat = new() { Size = size } });
