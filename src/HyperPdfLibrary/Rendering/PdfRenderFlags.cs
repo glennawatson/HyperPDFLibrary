@@ -26,4 +26,10 @@ public enum PdfRenderFlags
     /// do this without the flag, as ISO 19005 asks of a reader; the flag adds it for PDF/X and other documents.
     /// </summary>
     OutputIntent = 1 << 3,
+
+    /// <summary>
+    /// Leave the pixels the page does not paint transparent instead of white, for a pixel buffer target. A backend that
+    /// cannot do this renders nothing and reports failure.
+    /// </summary>
+    TransparentBackground = 1 << 4,
 }

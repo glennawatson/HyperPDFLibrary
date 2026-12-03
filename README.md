@@ -62,6 +62,19 @@ if (await renderer.RenderAsync(new PdfTileRequest(0, scale, 0, 0, 0, PdfRenderFl
 }
 ```
 
+To get a PNG without managing the pixel buffer yourself, use `RenderPngAsync`, or `WritePngAsync` to write straight to a stream. `Dpi` sets the size: the picture is the page size in inches times the resolution, rounded up. Set `Transparent` to leave the parts of the page nothing paints clear instead of white. A page index outside the document throws `ArgumentOutOfRangeException`, and the pixel buffer is returned to the pool before the call ends.
+
+```csharp
+using var renderer = new PdfPageRenderer(document);
+for (var index = 0; index < document.PageCount; index++)
+{
+    var png = await renderer.RenderPngAsync(index, PdfPngOptions.Default with { Dpi = 150 }, cancellationToken);
+    await File.WriteAllBytesAsync($"page-{index + 1}.png", png, cancellationToken);
+}
+```
+
+This also works for a document you just created: open `creator.ToArray()` with `new MemoryPdfByteSource(bytes)` and the same drawing services.
+
 A document can be used from many render threads at once. For drawing sessions that take an `IPdfRenderTarget`, use `ManagedRenderTarget` with memory you own.
 
 On the managed backend, `WriteSvg` keeps text outlines and paths as vectors for pages made of solid fills and strokes. For drawings with images or effects that need the PDF compositor, it embeds a CPU-rendered preview instead.
@@ -120,6 +133,71 @@ record Sale(string Item, DateOnly Date, decimal? Amount);
 Missing values leave cells empty. If you omit the format provider, numbers and dates use invariant culture. The report style supplies a shaded header, alternating row colours and horizontal rules. Cell overrides such as the credit's text colour take precedence. Use `with` on the preset to customise it.
 
 Use `creator.AddFlow(blocks, cancellationToken)` if the default A4 page and fonts are enough, or `creator.ToArray()` for in-memory output. For your own fonts, embed them with `creator.EmbedFont` and pass the result as the body or heading font in `PdfFlowOptions`. Set `FallbackFonts` to supply additional glyph coverage.
+
+## Headers, footers, page numbers, backgrounds and watermarks
+
+Set `PageTemplate` on `PdfFlowOptions` and every page of the flow gets the same header, footer, background and watermark. You do not draw anything per page.
+
+```csharp
+var logo = creator.AddImageFile(await File.ReadAllBytesAsync("logo.png", cancellationToken), cancellationToken);
+var brandRed = PdfRgbColor.FromRgb24(0xC8102E);
+var rule = new PdfStroke(brandRed.Red, brandRed.Green, brandRed.Blue, 1f);
+
+var template = new PdfPageTemplate
+{
+    Header = new([new PdfPageBandImage(logo), new PdfPageBandText("Quarterly report") { Alignment = PdfTableAlignment.Right }]) { Rule = rule },
+    Footer = new([new PdfPageBandText("Page {page} of {pages}") { Alignment = PdfTableAlignment.Right }]) { Rule = rule },
+    DifferentFirstPage = true,
+    FirstPageBackground = new() { Color = brandRed },
+    Background = new() { Bands = [new(PdfPageEdge.Top, 12f, brandRed)] },
+    Watermark = PdfWatermark.FromText("DRAFT") with { Opacity = 0.15f, Angle = 45f },
+};
+
+var options = creator.CreateFlowOptions() with { PageTemplate = template, Outline = true };
+PdfTextFlow.Add(creator, blocks, options, cancellationToken);
+```
+
+How each part behaves:
+
+- **Header and footer.** A header sits at the top of the space inside the margins and a footer at the bottom. The body starts below the tallest header and ends above the tallest footer, so text never runs into them. Items with the same alignment sit side by side. `Rule` draws a line between the band and the body.
+- **First page and even pages.** Set `DifferentFirstPage` to give the flow's first page its own header, footer and background (a `null` one means none). Set `DifferentOddAndEven` to give even pages their own header and footer.
+- **Page fields.** `{page}` is the page number and `{pages}` the number of pages in the whole document. `{section-page}` and `{section-pages}` count within one `PdfTextFlow.Add` call. Fields are filled in when the document is saved, so the total is right even when later content adds pages. Set `FirstPageNumber` on a later flow to restart its numbering, for example for an appendix.
+- **Background.** `Color` fills the whole page, `Bands` are strips flush with a page edge, and `Rectangles` use page coordinates. They ignore the margins and reach the page edge exactly. The page's media box is the page size and no bleed, trim or crop box is written. A printer that cannot print to the edge still leaves its own border.
+- **Watermark.** Text or an image (`PdfWatermark.FromImage`), centred on the page unless you set `CenterX` and `CenterY`. Set `Opacity`, `Angle`, `Placement` (behind or in front of the content) and `Pages` (all, first, all but first, odd or even). It takes no space in the flow.
+- **Drawing order.** Background, a watermark placed behind, the content, the header and footer, then a watermark placed in front.
+
+In a tagged document, headers, footers, backgrounds and watermarks are artifacts, so a PDF/UA claim still holds. On a page you draw yourself with `BeginPage`, call `canvas.DrawBackground(...)` and `canvas.DrawWatermark(...)` to get the same results.
+
+## Bookmarks from headings
+
+Set `Outline = true` on `PdfFlowOptions` and each `PdfFlowHeading` adds a bookmark, nested by its level. Each bookmark jumps to where the heading landed after the text was laid out, so a heading pushed onto a later page still opens at the right place. Set `InOutline = false` to leave a heading out, or `OutlineTitle` to show shorter text in the bookmarks.
+
+```csharp
+PdfFlowBlock[] blocks =
+[
+    new PdfFlowHeading(1, "Cover") { InOutline = false },
+    new PdfFlowHeading(1, "1. Executive summary of the quarter") { OutlineTitle = "Summary" },
+    new PdfFlowParagraph("..."),
+    new PdfFlowHeading(2, "Revenue"),
+];
+```
+
+## Use your own brand font
+
+Open your licensed TTF or OTF file and pass it to `CreateFlowOptions`. The library never ships or downloads a brand font: you supply the file.
+
+```csharp
+var regular = PdfFontSource.OpenOrThrow(await File.ReadAllBytesAsync("Brand-Regular.ttf", cancellationToken));
+var bold = PdfFontSource.OpenOrThrow(await File.ReadAllBytesAsync("Brand-Bold.ttf", cancellationToken));
+var options = creator.CreateFlowOptions(regular, bold);
+```
+
+- Body text uses the first font. Headings and table headers use the second.
+- Each font is embedded and cut down to the glyphs used, so the PDF shows the same text on a computer that does not have the font. If the font's licence forbids subsetting, the whole font is embedded.
+- If the licence forbids embedding, or the file is a variable font or holds only bitmaps, `PdfFontSource.Open` returns the reason in `Refusal` and `OpenOrThrow` throws a `PdfException` with that message.
+- Characters the font does not have are drawn with the bundled sans-serif face of the same weight, so text never drops out.
+- For a TrueType collection (`.ttc`) that holds several styles, `PdfFontSource.OpenStyle(file, bold: true, italic: false)` picks the matching face.
+- Pass a font to `PdfPageBandText.Font` or `PdfWatermark.Font` to use it in headers, footers and watermarks too.
 
 ## Fonts, offline use and external data
 

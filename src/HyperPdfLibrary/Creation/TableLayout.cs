@@ -42,8 +42,8 @@ internal ref struct TableLayout
         Size = size;
         LineSpacing = options.LineSpacing;
         Leading = size * options.LineSpacing;
-        Margin = options.Margin;
-        PageTop = options.PageHeight - options.Margin;
+        Margin = options.ContentBottom;
+        PageTop = options.ContentTop;
         BodyFont = bodyFont;
         HeaderFont = headerFont;
         Lefts = ArrayPool<float>.Shared.Rent(columns + 1);
@@ -84,7 +84,7 @@ internal ref struct TableLayout
     /// <summary>Gets the default line pitch of the table.</summary>
     internal readonly float Leading { get; }
 
-    /// <summary>Gets the page margin, the lowest a row may reach.</summary>
+    /// <summary>Gets the lowest a row may reach: the bottom margin plus the space a footer takes.</summary>
     internal readonly float Margin { get; }
 
     /// <summary>Gets the top of the text area of a page.</summary>

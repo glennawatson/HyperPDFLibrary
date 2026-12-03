@@ -52,7 +52,12 @@ internal sealed class ManagedDrawingSession : IPdfDrawingSession, IDisposable
     private readonly RasterLayer _tile = new();
 
     /// <inheritdoc/>
-    public unsafe bool DrawPage(IPdfRenderPicture content, IPdfRenderPicture? annotations, Matrix3x2 matrix, PdfTileTarget target, bool grayscale)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool DrawPage(IPdfRenderPicture content, IPdfRenderPicture? annotations, Matrix3x2 matrix, PdfTileTarget target, bool grayscale) =>
+        DrawPage(content, annotations, matrix, target, grayscale, transparent: false);
+
+    /// <inheritdoc/>
+    public unsafe bool DrawPage(IPdfRenderPicture content, IPdfRenderPicture? annotations, Matrix3x2 matrix, PdfTileTarget target, bool grayscale, bool transparent)
     {
         if (!target.IsValid || content is not ManagedPicture page)
         {
@@ -64,7 +69,7 @@ internal sealed class ManagedDrawingSession : IPdfDrawingSession, IDisposable
             _tile.Borrow(pixels, target.Width, target.Height, target.Stride);
             try
             {
-                _tile.Fill(White);
+                _tile.Fill(transparent ? 0U : White);
                 _canvas.Begin(_tile);
                 page.Draw(_canvas, matrix, cull: true);
                 (annotations as ManagedPicture)?.Draw(_canvas, matrix, cull: true);

@@ -19,6 +19,20 @@ public interface IPdfDrawingSession
     /// <returns>Whether the target was drawn.</returns>
     bool DrawPage(IPdfRenderPicture content, IPdfRenderPicture? annotations, Matrix3x2 matrix, PdfTileTarget target, bool grayscale);
 
+    /// <summary>
+    /// Draws recorded page content into the caller's target buffer, leaving the pixels nothing paints transparent instead of
+    /// white when asked. A backend that cannot leave them transparent draws nothing and returns <see langword="false"/>.
+    /// </summary>
+    /// <param name="content">The page content.</param>
+    /// <param name="annotations">The optional annotation recording.</param>
+    /// <param name="matrix">The page transform.</param>
+    /// <param name="target">The caller-owned raster target, which is borrowed only until this call returns.</param>
+    /// <param name="grayscale">Whether to convert to grayscale.</param>
+    /// <param name="transparent">Whether the page starts transparent rather than white.</param>
+    /// <returns>Whether the target was drawn.</returns>
+    bool DrawPage(IPdfRenderPicture content, IPdfRenderPicture? annotations, Matrix3x2 matrix, PdfTileTarget target, bool grayscale, bool transparent) =>
+        !transparent && DrawPage(content, annotations, matrix, target, grayscale);
+
     /// <summary>Draws or submits recorded page content to a caller-owned target.</summary>
     /// <param name="content">The page content.</param>
     /// <param name="annotations">The optional annotation recording.</param>

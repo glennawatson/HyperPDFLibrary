@@ -44,7 +44,7 @@ public static class StoreOpening
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(options);
-        return StoreOpening.Open(new MemoryPdfByteSource(file), true, new(options.Password, options.Certificate, PdfOpenContext.Create(options)));
+        return StoreOpening.Open(new MemoryPdfByteSource(file), true, new(options.Password, options.Certificate, PdfOpenContext.Create(options, options.CancellationToken)));
     }
 
     /// <summary>Opens the objects of a file read from a source.</summary>
@@ -58,7 +58,7 @@ public static class StoreOpening
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(options);
-        return StoreOpening.Open(source, ownsSource, new(options.Password, options.Certificate, PdfOpenContext.Create(options)));
+        return StoreOpening.Open(source, ownsSource, new(options.Password, options.Certificate, PdfOpenContext.Create(options, options.CancellationToken)));
     }
 
     /// <summary>Opens the objects of a file read from a source, with a token that replaces the options' token.</summary>

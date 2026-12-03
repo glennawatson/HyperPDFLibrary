@@ -54,8 +54,8 @@ internal sealed class RichTableGrid
         Size = size;
         LineSpacing = options.LineSpacing;
         Leading = size * options.LineSpacing;
-        Margin = options.Margin;
-        PageTop = options.PageHeight - options.Margin;
+        Margin = options.ContentBottom;
+        PageTop = options.ContentTop;
         BodyFont = bodyFont;
         HeaderFont = headerFont;
         _slots = slots;
@@ -92,7 +92,7 @@ internal sealed class RichTableGrid
     /// <summary>Gets the default single-line pitch of the table.</summary>
     internal float Leading { get; }
 
-    /// <summary>Gets the bottom page margin.</summary>
+    /// <summary>Gets the lowest a row may reach: the bottom margin plus the space a footer takes.</summary>
     internal float Margin { get; }
 
     /// <summary>Gets the top of the text area of a page.</summary>

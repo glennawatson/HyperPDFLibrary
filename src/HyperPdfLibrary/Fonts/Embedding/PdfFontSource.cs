@@ -154,6 +154,38 @@ public sealed class PdfFontSource
         return new(new PdfFontSource(font, facts, outlines), null);
     }
 
+    /// <summary>
+    /// Opens the face of a font file with the given style: the first face whose bold and italic flags match. A single font
+    /// is one face; a TrueType collection can hold a family's regular, bold and italic faces.
+    /// </summary>
+    /// <param name="fontFile">The font file's bytes; the source keeps a reference to them.</param>
+    /// <param name="bold">Whether the face must be bold.</param>
+    /// <param name="italic">Whether the face must be italic or oblique.</param>
+    /// <returns>The font, or the plain reason no matching face can be embedded.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="fontFile"/> is <see langword="null"/>.</exception>
+    public static PdfFontOpenResult OpenStyle(byte[] fontFile, bool bold, bool italic)
+    {
+        var first = Open(fontFile, 0);
+        var faceCount = first.Source?.FaceCount ?? CountFaces(fontFile);
+        string? refusal = null;
+        for (var face = 0; face < faceCount; face++)
+        {
+            var result = face == 0 ? first : Open(fontFile, face);
+            if (result.Source is not { } source)
+            {
+                refusal ??= result.Refusal;
+                continue;
+            }
+
+            if (source.IsBold == bold && source.IsItalic == italic)
+            {
+                return result;
+            }
+        }
+
+        return new(null, DescribeMissingStyle(bold, italic, refusal));
+    }
+
     /// <summary>Opens the first face of a font file, throwing when it cannot be embedded.</summary>
     /// <param name="fontFile">The font file's bytes; the source keeps a reference to them.</param>
     /// <returns>The font.</returns>
@@ -263,6 +295,28 @@ public sealed class PdfFontSource
 
         var hasTrueType = font.Has(SfntTags.Glyf) && font.Has(SfntTags.Loca);
         return hasTrueType || font.Has(SfntTags.Cff) ? null : "The font has no outlines to embed (it holds only bitmaps).";
+    }
+
+    /// <summary>Counts the faces in a font file whose first face could not be embedded.</summary>
+    /// <param name="fontFile">The font file's bytes.</param>
+    /// <returns>The number of faces, or one when the file cannot be read.</returns>
+    private static int CountFaces(byte[] fontFile) => SfntFont.TryRead(fontFile, 0, out var font, out _) ? font.FaceCount : 1;
+
+    /// <summary>Explains that a font file has no embeddable face of a style.</summary>
+    /// <param name="bold">Whether the face had to be bold.</param>
+    /// <param name="italic">Whether the face had to be italic.</param>
+    /// <param name="refusal">Why the first refused face could not be embedded, or <see langword="null"/>.</param>
+    /// <returns>The plain reason.</returns>
+    private static string DescribeMissingStyle(bool bold, bool italic, string? refusal)
+    {
+        var style = (bold, italic) switch
+        {
+            (true, true) => "bold italic",
+            (true, false) => "bold",
+            (false, true) => "italic",
+            _ => "regular",
+        };
+        return refusal is null ? $"The font file has no {style} face." : $"The font file has no embeddable {style} face. {refusal}";
     }
 
     /// <summary>Gets the number of full entries in the vertical metrics.</summary>

@@ -519,7 +519,10 @@ public sealed partial class PdfPageRenderer : IDisposable
         var printing = (request.Flags & PdfRenderFlags.Printing) != 0;
         var content = entry.GetContent(cache, page, printing);
         var annotations = (request.Flags & PdfRenderFlags.Annotations) != 0 ? entry.GetAnnotations(cache, page, printing) : null;
-        return session.DrawPage(content, annotations, GetMatrix(page, request), target, (request.Flags & PdfRenderFlags.Grayscale) != 0);
+        var grayscale = (request.Flags & PdfRenderFlags.Grayscale) != 0;
+        return (request.Flags & PdfRenderFlags.TransparentBackground) != 0
+            ? session.DrawPage(content, annotations, GetMatrix(page, request), target, grayscale, transparent: true)
+            : session.DrawPage(content, annotations, GetMatrix(page, request), target, grayscale);
     }
 
     /// <summary>Replays recorded content on a non-CPU target.</summary>

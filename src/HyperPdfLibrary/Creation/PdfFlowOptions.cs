@@ -61,4 +61,16 @@ public sealed record PdfFlowOptions(PdfCanvasFont BodyFont)
 
     /// <summary>Gets text placed immediately after the page number when <see cref="PageNumbers"/> is <see langword="true"/>.</summary>
     public string PageNumberSuffix { get; init; } = string.Empty;
+
+    /// <summary>Gets the header, footer, background and watermark repeated on every page, or <see langword="null"/> for none.</summary>
+    public PdfPageTemplate? PageTemplate { get; init; }
+
+    /// <summary>Gets a value indicating whether each heading adds an entry to the document outline (bookmarks), nested by its level.</summary>
+    public bool Outline { get; init; }
+
+    /// <summary>Gets the top of the body on every page: below the top margin and the tallest header.</summary>
+    internal float ContentTop => PageHeight - Margin - (PageTemplate?.HeaderReserve ?? 0F);
+
+    /// <summary>Gets the bottom of the body on every page: above the bottom margin and the tallest footer.</summary>
+    internal float ContentBottom => Margin + (PageTemplate?.FooterReserve ?? 0F);
 }

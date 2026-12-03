@@ -30,6 +30,12 @@ public sealed record PdfFlowHeading : PdfFlowBlock
     /// <summary>Gets the heading's text.</summary>
     public string Text { get; init; }
 
+    /// <summary>Gets the title of the heading's outline entry, or <see langword="null"/> to use <see cref="Text"/>.</summary>
+    public string? OutlineTitle { get; init; }
+
+    /// <summary>Gets a value indicating whether the heading adds an outline entry when <see cref="PdfFlowOptions.Outline"/> is set; <see langword="true"/> by default.</summary>
+    public bool InOutline { get; init; } = true;
+
     /// <summary>Deconstructs the heading into its level and text.</summary>
     /// <param name="level">Receives the heading level.</param>
     /// <param name="text">Receives the heading text.</param>

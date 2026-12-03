@@ -281,7 +281,7 @@ public static class PdfDocumentReader
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(options);
-        return PdfDocumentReader.Create(StoreOpening.OpenWith(source, ownsSource, options), options.FontFactory);
+        return PdfDocumentReader.Create(StoreOpening.OpenWith(source, ownsSource, options, options.CancellationToken), options.FontFactory);
     }
 
     /// <summary>

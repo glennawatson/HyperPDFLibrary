@@ -133,10 +133,14 @@ public static class EndToEndExample
     {
         var creator = new PdfDocumentCreator(new() { Title = "HyperPDF End-to-End Example", Author = "HyperPDF", Language = "en-AU", Tagged = true, UaClaim = PdfUaConformance.Part2 });
         var style = PdfFlowTableStyle.Report;
+        var footerRule = new PdfStroke(RuleRed, RuleGreen, RuleBlue, RuleThickness);
+        var footer = new PdfPageBand([new PdfPageBandText("HyperPDF"), new PdfPageBandText("Page {page} of {pages}") { Alignment = PdfTableAlignment.Right }]) { Rule = footerRule };
         var options = creator.CreateFlowOptions(PdfBundledFontFamily.Sans, PdfBundledFontFamily.Serif) with
         {
             BodyColor = style.BodyTextColor,
             HeadingColor = style.HeaderBackground,
+            Outline = true,
+            PageTemplate = new() { Footer = footer },
         };
         var bannerImage = CreateBannerImage(creator, cancellationToken);
 
