@@ -27,6 +27,9 @@ public sealed class PdfDocumentCreator
     /// <summary>The entries of a page dictionary.</summary>
     private const int PageEntries = 9;
 
+    /// <summary>The entries of an opacity graphics state: its type and the fill and stroke opacity.</summary>
+    private const int OpacityStateEntries = 3;
+
     /// <summary>The bundled font families consulted in order for automatic backup glyph resolution.</summary>
     private static readonly PdfBundledFontFamily[] DefaultFallbackFamilies =
     [
@@ -70,6 +73,15 @@ public sealed class PdfDocumentCreator
 
     /// <summary>The number of pages copied from other documents.</summary>
     private int _importedPages;
+
+    /// <summary>The graphics states that set an opacity, keyed by the opacity, made when a watermark first needs one.</summary>
+    private Dictionary<float, PdfObjectId>? _opacityStates;
+
+    /// <summary>Headers and footers whose forms are written when the document is finished and the page count is known.</summary>
+    private List<PageBandJob>? _bandJobs;
+
+    /// <summary>The outline entries added by flow headings, in reading order.</summary>
+    private List<FlowOutlineEntry>? _outline;
 
     /// <summary>Initializes a new instance of the <see cref="PdfDocumentCreator"/> class.</summary>
     /// <param name="options">How the document is described and structured.</param>
@@ -282,6 +294,19 @@ public sealed class PdfDocumentCreator
         }
 
         var notes = new List<string>();
+
+        // Header and footer text is drawn before the fonts are finished, so the glyphs it uses are kept in the subsets.
+        if (_bandJobs is { } jobs)
+        {
+            PageBandWriter.WriteAll(this, jobs, _builder.PageCount);
+            _bandJobs = null;
+        }
+
+        if (_outline is { Count: > 0 } outline)
+        {
+            FlowOutlineWriter.Write(_builder, outline);
+        }
+
         PdfEmbeddedFont.FinishAll(_builder);
         var claim = DecideClaim(notes);
         var created = (_options.Clock ?? TimeProvider.System).GetUtcNow();
@@ -349,6 +374,26 @@ public sealed class PdfDocumentCreator
         return new(EmbedBundledFont(bodyFamily, bold: false, italic: false)) { HeadingFont = EmbedBundledFont(headingFamily, bold: true, italic: false) };
     }
 
+    /// <summary>
+    /// Gets A4 flow settings that use your own fonts, such as a licensed brand typeface, for body text and headings. Both are
+    /// embedded and cut down to the glyphs used, or embedded whole when their licence forbids subsetting. Characters a font
+    /// does not have are drawn with the bundled sans-serif face of the same weight, so text never drops out.
+    /// </summary>
+    /// <param name="bodyFont">The body font, opened with <see cref="PdfFontSource.OpenOrThrow(byte[])"/> or <see cref="PdfFontSource.OpenStyle"/>.</param>
+    /// <param name="headingFont">The font of headings and table headers, often the bold face of the same family.</param>
+    /// <returns>The settings, with fonts embedded in this document.</returns>
+    /// <exception cref="ArgumentNullException">A font is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The document is finished.</exception>
+    public PdfFlowOptions CreateFlowOptions(PdfFontSource bodyFont, PdfFontSource headingFont)
+    {
+        ArgumentNullException.ThrowIfNull(bodyFont);
+        ArgumentNullException.ThrowIfNull(headingFont);
+        ThrowIfFinished();
+        var body = EmbedFont(bodyFont).WithFallbacks([EmbedBundledFont(PdfBundledFontFamily.Sans, bodyFont.IsBold, bodyFont.IsItalic)]);
+        var heading = ReferenceEquals(bodyFont, headingFont) ? body : EmbedFont(headingFont).WithFallbacks([EmbedBundledFont(PdfBundledFontFamily.Sans, headingFont.IsBold, headingFont.IsItalic)]);
+        return new(body) { HeadingFont = heading };
+    }
+
     /// <summary>Embeds a bundled face without reading a file or using system fonts, reusing it within this document.</summary>
     /// <param name="family">The bundled font family.</param>
     /// <param name="bold">Whether to select the bold face where available.</param>
@@ -394,6 +439,41 @@ public sealed class PdfDocumentCreator
         _spareResources = null;
         return spare;
     }
+
+    /// <summary>Gets a graphics state that sets the fill and stroke opacity, made once per opacity.</summary>
+    /// <param name="opacity">The opacity from 0 to 1.</param>
+    /// <returns>The graphics state's object.</returns>
+    internal PdfObjectId GetOpacityState(float opacity)
+    {
+        ref var state = ref CollectionsMarshal.GetValueRefOrAddDefault(_opacityStates ??= [], opacity, out var exists);
+        if (!exists)
+        {
+            var dictionary = new PdfDictionary(_builder.Owner, OpacityStateEntries);
+            dictionary.Set(KnownName.Type, PdfValue.FromName(_builder.Names.Intern("ExtGState")));
+            dictionary.Set(_builder.Names.Intern("ca"), PdfValue.FromReal(opacity));
+            dictionary.Set(_builder.Names.Intern("CA"), PdfValue.FromReal(opacity));
+            state = _builder.Add(PdfValue.FromDictionary(dictionary));
+        }
+
+        return state;
+    }
+
+    /// <summary>Queues a header or footer whose form is written when the document is finished.</summary>
+    /// <param name="job">The band and where it goes.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void AddBandJob(in PageBandJob job) => (_bandJobs ??= []).Add(job);
+
+    /// <summary>Adds an outline entry for a flow heading.</summary>
+    /// <param name="entry">The entry.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void AddOutlineEntry(in FlowOutlineEntry entry) => (_outline ??= []).Add(entry);
+
+    /// <summary>Starts drawing a form XObject the size of a page into an object reserved earlier.</summary>
+    /// <param name="form">The reserved object.</param>
+    /// <param name="width">The width in points.</param>
+    /// <param name="height">The height in points.</param>
+    /// <returns>The canvas; call <see cref="PdfPageCanvas.FinishAsForm"/> to write the form.</returns>
+    internal PdfPageCanvas BeginForm(PdfObjectId form, float width, float height) => new(this, form, width, height);
 
     /// <summary>Takes back the resources of a page that is finished or abandoned, so the next page reuses them.</summary>
     /// <param name="resources">The page's resources, or <see langword="null"/>.</param>

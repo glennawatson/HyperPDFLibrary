@@ -87,6 +87,15 @@ internal ref struct FlowRun
     /// <summary>The cached rich table grid built during keep-with-next lookahead, or <see langword="null"/>.</summary>
     private RichTableGrid? _cachedRichGrid;
 
+    /// <summary>The pages of this flow, shared with its header and footer jobs, or <see langword="null"/> without a page template.</summary>
+    private FlowSection? _section;
+
+    /// <summary>The open page's number in the document, from 1.</summary>
+    private int _documentPage;
+
+    /// <summary>The outline title of the heading being written, or <see langword="null"/> when it adds no outline entry.</summary>
+    private string? _outlineTitle;
+
     /// <summary>Initializes a new instance of the <see cref="FlowRun"/> struct.</summary>
     /// <param name="creator">The document.</param>
     /// <param name="options">The options.</param>
@@ -101,6 +110,7 @@ internal ref struct FlowRun
         ArgumentNullException.ThrowIfNull(options.BodyFont);
         options.BodyColor.Validate();
         options.HeadingColor?.Validate();
+        options.PageTemplate?.Validate();
         ArgumentNullException.ThrowIfNull(options.PageNumberPrefix);
         ArgumentNullException.ThrowIfNull(options.PageNumberSuffix);
         if (options.PageNumberOffset is { } offset)
@@ -126,6 +136,9 @@ internal ref struct FlowRun
         _headingLevel = 0;
         _open = null;
         _cachedRichGrid = null;
+        _section = options.PageTemplate is { } template ? new(template.FirstPageNumber) : null;
+        _documentPage = 0;
+        _outlineTitle = null;
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(TextWidth, 0F);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(TextHeight, 0F);
     }
@@ -143,10 +156,13 @@ internal ref struct FlowRun
     internal readonly float TextWidth => _options.PageWidth - (_options.Margin * MarginSides);
 
     /// <summary>Gets the height available for text.</summary>
-    internal readonly float TextHeight => _options.PageHeight - (_options.Margin * MarginSides);
+    internal readonly float TextHeight => _options.ContentTop - _options.ContentBottom;
 
     /// <summary>Gets the top of the text area of a page.</summary>
-    internal readonly float PageTop => _options.PageHeight - _options.Margin;
+    internal readonly float PageTop => _options.ContentTop;
+
+    /// <summary>Gets the bottom of the text area of a page.</summary>
+    internal readonly float PageBottom => _options.ContentBottom;
 
     /// <summary>Gets or sets the top of the space left on the open page.</summary>
     internal float Top
@@ -244,6 +260,11 @@ internal ref struct FlowRun
         }
 
         EndPage();
+        if (_section is { } section)
+        {
+            section.PageCount = _pages;
+        }
+
         return _pages;
     }
 
@@ -282,7 +303,7 @@ internal ref struct FlowRun
     /// <returns><see langword="true"/> when a new page was started.</returns>
     internal bool Reserve(float height)
     {
-        if (_hasPage && _top - height >= _options.Margin)
+        if (_hasPage && _top - height >= PageBottom)
         {
             return false;
         }
@@ -459,7 +480,7 @@ internal ref struct FlowRun
         var firstBlock = blocks[startIndex];
         var freshRequired = firstFull + GetBlockSpaceAfter(firstBlock, simHeading);
         var currentRequired = GetBlockSpaceBefore(firstBlock, simHeading) + freshRequired;
-        var available = _top - _options.Margin;
+        var available = _top - PageBottom;
         for (var j = startIndex + 1; j < blocks.Count; j++)
         {
             var next = blocks[j];
@@ -625,7 +646,9 @@ internal ref struct FlowRun
         _headingLevel = Math.Clamp(heading.Level, 1, Math.Min(_headingLevel + 1, MaxHeadingLevel));
         var font = _options.HeadingFont ?? _options.BodyFont;
         var type = HeadingTypes[_headingLevel - 1];
+        _outlineTitle = _options.Outline && heading.InOutline ? heading.OutlineTitle ?? heading.Text : null;
         WriteText(font, _options.BodySize * GetHeadingScale(_headingLevel), heading.Text, type, _options.HeadingColor ?? _options.BodyColor, _options.HeadingAlignment, nextKeepHeight);
+        _outlineTitle = null;
     }
 
     /// <summary>Writes wrapped text as one structure element, starting a new page when the page is full.</summary>
@@ -648,6 +671,13 @@ internal ref struct FlowRun
             if (i == 0 && _top < PageTop)
             {
                 _top -= size * SpaceBefore;
+            }
+
+            if (i == 0 && _outlineTitle is { } outlineTitle)
+            {
+                // Recorded here, after the page break and space before, so the entry points at where the heading landed.
+                _creator.AddOutlineEntry(new(_headingLevel, outlineTitle, _canvas.Page, _options.Margin, _top));
+                _outlineTitle = null;
             }
 
             OpenContent(element);
@@ -744,7 +774,7 @@ internal ref struct FlowRun
         if (block.Fit == PdfFlowImageFit.ScaleToRemaining || (keptWithPrevious && _hasPage && _top < PageTop))
         {
             PrepareRemainingPageForImage(spaceBefore, _options.BodySize * _options.LineSpacing);
-            var availableHeight = _top - _options.Margin;
+            var availableHeight = _top - PageBottom;
             if (height > availableHeight)
             {
                 height = availableHeight;
@@ -788,8 +818,8 @@ internal ref struct FlowRun
         }
         else if (_top < PageTop)
         {
-            var fitsRemaining = _top - (height + spaceBefore) >= _options.Margin;
-            var stayWithPrevious = keptWithPrevious && _top - spaceBefore - _options.Margin >= _options.BodySize * _options.LineSpacing;
+            var fitsRemaining = _top - (height + spaceBefore) >= PageBottom;
+            var stayWithPrevious = keptWithPrevious && _top - spaceBefore - PageBottom >= _options.BodySize * _options.LineSpacing;
             if (!fitsRemaining && !stayWithPrevious)
             {
                 StartNewPage();
@@ -800,7 +830,7 @@ internal ref struct FlowRun
             }
         }
 
-        var availHeight = Math.Max(0F, _top - _options.Margin);
+        var availHeight = Math.Max(0F, _top - PageBottom);
         var boxWidth = Math.Min(width, TextWidth);
         var boxHeight = Math.Min(height, availHeight);
         var x = GetAlignedX(boxWidth, block.Alignment);
@@ -824,7 +854,7 @@ internal ref struct FlowRun
             return;
         }
 
-        if (_top - spaceBefore - _options.Margin < minLine)
+        if (_top - spaceBefore - PageBottom < minLine)
         {
             StartNewPage();
             return;
@@ -897,7 +927,48 @@ internal ref struct FlowRun
     {
         _canvas = _creator.BeginPage(_options.PageWidth, _options.PageHeight);
         _hasPage = true;
-        _top = _options.PageHeight - _options.Margin;
+        _top = PageTop;
+        _documentPage = _creator.PageCount + 1;
+        if (_options.PageTemplate is not { } template)
+        {
+            return;
+        }
+
+        if (template.GetBackground(_pages) is { } background)
+        {
+            _canvas.DrawBackground(background);
+        }
+
+        DrawWatermark(template, PdfWatermarkPlacement.Behind);
+    }
+
+    /// <summary>Paints the template's watermark on the open page when it has one in a placement.</summary>
+    /// <param name="template">The page template.</param>
+    /// <param name="placement">The placement being painted.</param>
+    private void DrawWatermark(PdfPageTemplate template, PdfWatermarkPlacement placement)
+    {
+        if (template.GetWatermark(_pages, _documentPage, placement) is { } watermark)
+        {
+            _canvas.DrawWatermark(watermark, watermark.Font ?? _options.HeadingFont ?? _options.BodyFont);
+        }
+    }
+
+    /// <summary>Paints the open page's header and footer, then any watermark that goes in front.</summary>
+    /// <param name="template">The page template.</param>
+    private void DrawTemplateOverlay(PdfPageTemplate template)
+    {
+        var section = _section!;
+        if (template.GetHeader(_pages, _documentPage) is { } header)
+        {
+            PageBandWriter.Place(ref _canvas, _creator, new(default, header, _options, true, _documentPage, _pages, section));
+        }
+
+        if (template.GetFooter(_pages, _documentPage) is { } footer)
+        {
+            PageBandWriter.Place(ref _canvas, _creator, new(default, footer, _options, false, _documentPage, _pages, section));
+        }
+
+        DrawWatermark(template, PdfWatermarkPlacement.InFront);
     }
 
     /// <summary>Finishes the open page, adding its number first when asked.</summary>
@@ -912,6 +983,11 @@ internal ref struct FlowRun
         if (_options.PageNumbers)
         {
             WritePageNumber();
+        }
+
+        if (_options.PageTemplate is { } template)
+        {
+            DrawTemplateOverlay(template);
         }
 
         _ = _canvas.Finish();
