@@ -25,6 +25,9 @@ internal sealed class PageTextStream
     /// <summary>How close two directions' dot product must be to 1 for them to run the same way.</summary>
     private const float SameDirection = 0.99F;
 
+    /// <summary>The character between a form's text and the text around it; search text never holds it.</summary>
+    private const char Boundary = '\0';
+
     /// <summary>The characters of the text and the glyphs they come from.</summary>
     private readonly List<CharSource> _sources = [];
 
@@ -42,29 +45,15 @@ internal sealed class PageTextStream
 
     /// <summary>Reads a page's text objects.</summary>
     /// <param name="content">The page content.</param>
+    /// <param name="searchForms">Whether the text inside form objects is read too, each drawing of a form on its own.</param>
     /// <param name="notes">Receives notes on text that cannot be searched.</param>
     /// <returns>The text.</returns>
-    internal static PageTextStream Read(PdfPageContent content, List<string> notes)
+    internal static PageTextStream Read(PdfPageContent content, bool searchForms, List<string> notes)
     {
         var stream = new PageTextStream();
-        var forms = 0;
-        var unmapped = 0;
-        foreach (var item in content.Objects)
-        {
-            if (item.IsDeleted)
-            {
-                continue;
-            }
-
-            forms += item is PdfFormObject ? 1 : 0;
-            if (item is PdfTextObject text)
-            {
-                unmapped += stream.Add(text);
-            }
-        }
-
+        var (forms, unmapped) = stream.AddContent(content, searchForms);
         stream.Text = stream._builder.ToString();
-        if (forms > 0)
+        if (forms > 0 && !searchForms)
         {
             notes.Add(string.Create(CultureInfo.InvariantCulture, $"Text inside the page's {forms} form object(s) is not searched or changed, since a form may be drawn in other places too."));
         }
@@ -81,6 +70,56 @@ internal sealed class PageTextStream
     /// <param name="text">The text object.</param>
     /// <returns>The size.</returns>
     internal static float ScaleOf(PdfTextObject text) => text.FontSize > 0 ? PdfPageContentTextReplacement.GetSize(text) / text.FontSize : 1F;
+
+    /// <summary>Adds the glyphs of a content's text objects, and of its forms' when asked.</summary>
+    /// <param name="content">The content.</param>
+    /// <param name="searchForms">Whether forms are read too.</param>
+    /// <returns>The number of forms met and of glyphs with no Unicode text.</returns>
+    private (int Forms, int Unmapped) AddContent(PdfPageContent content, bool searchForms)
+    {
+        var forms = 0;
+        var unmapped = 0;
+        foreach (var item in content.Objects)
+        {
+            if (item.IsDeleted)
+            {
+                continue;
+            }
+
+            if (item is PdfTextObject text)
+            {
+                unmapped += Add(text);
+                continue;
+            }
+
+            if (item is not PdfFormObject form)
+            {
+                continue;
+            }
+
+            forms++;
+            if (!searchForms)
+            {
+                continue;
+            }
+
+            // A form's drawing is its own run of text: no match may start outside it and end inside it.
+            AddBoundary();
+            var (nested, nestedUnmapped) = AddContent(form.GetContent(), searchForms);
+            forms += nested;
+            unmapped += nestedUnmapped;
+            AddBoundary();
+        }
+
+        return (forms, unmapped);
+    }
+
+    /// <summary>Adds a character no search text holds, and starts afresh, so no match runs across it.</summary>
+    private void AddBoundary()
+    {
+        AddVirtual(Boundary);
+        _last = null;
+    }
 
     /// <summary>Adds a text object's glyphs.</summary>
     /// <param name="text">The text object.</param>

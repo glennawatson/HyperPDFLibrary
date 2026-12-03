@@ -35,4 +35,13 @@ public sealed record PdfTextEditOptions
     /// content, so the structure tree no longer holds it; matches there are refused by default.
     /// </summary>
     public bool AllowTaggedContent { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether text inside the form objects drawn on the page is searched. Each drawing of a form is
+    /// searched on its own and its matches name it in <see cref="PdfTextMatch.Form"/>. Replacing a match inside a form writes
+    /// that drawing as a new form, so the form's other drawings, on this page or others, keep the old text; pass the matches to
+    /// replace to <see cref="PdfTextSearchEditing.Apply(PdfPageContent, PdfTextEditPlan, IReadOnlyCollection{PdfTextMatch})"/>
+    /// to choose which drawings change. Forms are not searched by default.
+    /// </summary>
+    public bool SearchForms { get; init; }
 }

@@ -19,6 +19,18 @@ public sealed class PdfTextSearchEditingTests
     /// <summary>New text much wider than the old.</summary>
     private const string Wide = "WWWWWWWWWW";
 
+    /// <summary>The word the test form holds.</summary>
+    private const string Shared = "Shared";
+
+    /// <summary>The word that replaces it.</summary>
+    private const string Edited = "Edited";
+
+    /// <summary>The baseline of the form's word.</summary>
+    private const int FormBaseline = 100;
+
+    /// <summary>How far down the second drawing of the form is moved.</summary>
+    private const int FormShift = 50;
+
     /// <summary>How close a direction must be to the expected one.</summary>
     private const float Tolerance = 0.01F;
 
@@ -134,21 +146,60 @@ public sealed class PdfTextSearchEditingTests
         await Assert.That(allowed.CanApply).IsTrue();
     }
 
-    /// <summary>Text inside a form object is never searched or changed, and the plan says so.</summary>
+    /// <summary>By default, text inside a form object is not searched or changed, and the plan says so.</summary>
     /// <returns>A task.</returns>
     [Test]
-    public async Task FormsAreLeftAlone()
+    public async Task FormsAreLeftAloneByDefault()
     {
-        var pdf = new RenderTestPdf(PageObjectSamples.Size, PageObjectSamples.Size) { Content = "/Fm1 Do /Fm1 Do" };
-        var font = pdf.AddObject("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
-        var form = pdf.AddStream($"/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Resources << /Font << /F1 {font} 0 R >> >>", "BT /F1 12 Tf 10 100 Td (Shared) Tj ET");
-        pdf.Resources = $"/XObject << /Fm1 {form} 0 R >>";
-        using var document = PdfDocumentReader.Open(pdf.ToBytes(), null);
+        using var document = PdfDocumentReader.Open(FormPage("/Fm1 Do /Fm1 Do"), null);
 
-        var plan = PdfTextSearchEditing.Plan(PdfDocumentPageContent.GetPageContent(document, 0), "Shared", "x", null);
+        var plan = PdfTextSearchEditing.Plan(PdfDocumentPageContent.GetPageContent(document, 0), Shared, "x", null);
 
         await Assert.That(plan.Matches.Count).IsEqualTo(0);
         await Assert.That(plan.Notes.Single()).Contains("form");
+    }
+
+    /// <summary>
+    /// With forms searched, each drawing of a form gives its own match, and replacing one changes only that drawing: the other
+    /// keeps the old text after saving and reopening.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task OnlyTheChosenDrawingOfAFormChanges()
+    {
+        var pdf = FormPage($"/Fm1 Do q 1 0 0 1 0 {-FormShift} cm /Fm1 Do Q");
+        PdfTextEditPlan? plan = null;
+
+        var edited = PageObjectSamples.Edit(pdf, content =>
+        {
+            plan = PdfTextSearchEditing.Plan(content, Shared, Edited, new() { SearchForms = true });
+            var upper = plan.Matches.MaxBy(static m => m.Bounds.Top)!;
+            _ = PdfTextSearchEditing.Apply(content, plan, [upper]);
+        });
+        using var reopened = PdfDocumentReader.Open(edited, null);
+        var drawings = PdfDocumentPageContent.GetPageContent(reopened, 0).Objects.OfType<PdfFormObject>().ToList();
+        var texts = drawings.ConvertAll(static f => string.Concat(f.GetContent().Objects.OfType<PdfTextObject>().Select(static t => t.Text)));
+        var newText = drawings[0].GetContent().Objects.OfType<PdfTextObject>().Single(static t => t.Text == Edited);
+
+        await Assert.That(plan!.Matches.Count).IsEqualTo(TwoObjects);
+        await Assert.That(plan.Matches[0].Form).IsNotNull();
+        await Assert.That(plan.Matches[0].Form).IsNotSameReferenceAs(plan.Matches[1].Form);
+        await Assert.That(texts[0]).IsEqualTo(Edited);
+        await Assert.That(texts[1]).IsEqualTo(Shared);
+        await Assert.That(newText.Glyphs[0].Origin.Y).IsEqualTo(FormBaseline).Within(Tolerance);
+    }
+
+    /// <summary>Matches from another plan cannot be applied.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task ChosenMatchesMustComeFromThePlan()
+    {
+        using var document = PdfDocumentReader.Open(FormPage("/Fm1 Do"), null);
+        var content = PdfDocumentPageContent.GetPageContent(document, 0);
+        var plan = PdfTextSearchEditing.Plan(content, Shared, Edited, new() { SearchForms = true });
+        var other = PdfTextSearchEditing.Plan(content, Shared, Edited, new() { SearchForms = true });
+
+        await Assert.That(() => PdfTextSearchEditing.Apply(content, plan, [other.Matches[0]])).Throws<ArgumentException>();
     }
 
     /// <summary>Rotated text is replaced along its own direction, and the result survives saving and reopening.</summary>
@@ -185,6 +236,18 @@ public sealed class PdfTextSearchEditingTests
         await Assert.That(second).IsEqualTo(0);
         await Assert.That(() => PdfTextSearchEditing.Apply(PdfDocumentPageContent.GetPageContent(other, 0), plan)).Throws<ArgumentException>();
         await Assert.That(((PdfTextObject)PdfDocumentPageContent.GetPageContent(other, 0).Objects[0]).Text).IsEqualTo("Hello");
+    }
+
+    /// <summary>Builds a page that draws a form holding one word.</summary>
+    /// <param name="content">The page content that draws the form <c>/Fm1</c>.</param>
+    /// <returns>The PDF bytes.</returns>
+    private static byte[] FormPage(string content)
+    {
+        var pdf = new RenderTestPdf(PageObjectSamples.Size, PageObjectSamples.Size) { Content = content };
+        var font = pdf.AddObject("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+        var form = pdf.AddStream($"/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Resources << /Font << /F1 {font} 0 R >> >>", $"BT /F1 12 Tf 10 {FormBaseline} Td (Shared) Tj ET");
+        pdf.Resources = $"/XObject << /Fm1 {form} 0 R >>";
+        return pdf.ToBytes();
     }
 
     /// <summary>Builds a page whose font maps code <c>A</c> to other text through a ToUnicode map.</summary>

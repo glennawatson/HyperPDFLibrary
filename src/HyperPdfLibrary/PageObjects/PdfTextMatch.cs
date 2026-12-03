@@ -19,4 +19,10 @@ public sealed record PdfTextMatch(string Text, PdfRectangle Bounds, IReadOnlyLis
 {
     /// <summary>Gets a value indicating whether the match would be replaced.</summary>
     public bool CanApply => Issue == PdfTextEditIssue.None;
+
+    /// <summary>
+    /// Gets the drawing of a form the match is inside, or <see langword="null"/> for text drawn by the page itself. Each drawing
+    /// of a form is its own object, so matches in two drawings of one form name different objects.
+    /// </summary>
+    public PdfFormObject? Form { get; init; }
 }

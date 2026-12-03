@@ -8,7 +8,7 @@ namespace HyperPdfLibrary.PageObjects;
 
 /// <summary>
 /// What a search edit would do to a page, made without changing it: every match, the glyphs it covers, and whether it would be
-/// replaced or why not. Pass it to <see cref="PdfTextSearchEditing.Apply"/> to make the changes.
+/// replaced or why not. Pass it to <see cref="PdfTextSearchEditing.Apply(PdfPageContent, PdfTextEditPlan)"/> to make the changes.
 /// </summary>
 [DebuggerDisplay("PdfTextEditPlan: {Matches.Count} matches")]
 public sealed class PdfTextEditPlan

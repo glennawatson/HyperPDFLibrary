@@ -9,10 +9,11 @@ namespace HyperPdfLibrary.PageObjects;
 
 /// <summary>
 /// Replaces text found by searching a page: <see cref="Plan"/> finds every match, even across text objects and styles, and
-/// says which glyphs it covers and whether it can be replaced safely, without changing anything; <see cref="Apply"/> then makes
+/// says which glyphs it covers and whether it can be replaced safely, without changing anything; <see cref="Apply(PdfPageContent, PdfTextEditPlan)"/> then makes
 /// the changes in the page content. Matches inside ligatures, over line ends, in right-to-left text, in tagged content or that
-/// would overlap the text after them are refused rather than risk damaging other content, and text inside form objects, which
-/// may be drawn in other places, is never changed. Nothing reaches the file until <see cref="PdfPageContentApplication.Apply(PdfPageContent)"/>
+/// would overlap the text after them are refused rather than risk damaging other content. Text inside form objects, which may
+/// be drawn in other places, is searched only when <see cref="PdfTextEditOptions.SearchForms"/> is set, and then only the
+/// drawings whose matches are applied change. Nothing reaches the file until <see cref="PdfPageContentApplication.Apply(PdfPageContent)"/>
 /// is called, so a page content can be dropped to undo. This is not redaction: the old text may still be recovered from the file.
 /// </summary>
 public static class PdfTextSearchEditing
@@ -38,7 +39,7 @@ public static class PdfTextSearchEditing
         ArgumentNullException.ThrowIfNull(replacement);
         var settings = options ?? PdfTextEditOptions.Default;
         var notes = new List<string>();
-        var stream = PageTextStream.Read(content, notes);
+        var stream = PageTextStream.Read(content, settings.SearchForms, notes);
         var comparison = settings.IgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         var matches = new List<PdfTextMatch>();
 
@@ -62,41 +63,74 @@ public static class PdfTextSearchEditing
     /// <exception cref="ArgumentException">The plan was made for another page content.</exception>
     public static int Apply(PdfPageContent content, PdfTextEditPlan plan)
     {
+        ArgumentNullException.ThrowIfNull(plan);
+        return Apply(content, plan, plan.Matches);
+    }
+
+    /// <summary>Replaces chosen matches of a plan, skipping any that are refused.</summary>
+    /// <param name="content">The page content the plan was made for.</param>
+    /// <param name="plan">The plan.</param>
+    /// <param name="matches">The matches to replace, taken from the plan's <see cref="PdfTextEditPlan.Matches"/>.</param>
+    /// <returns>The number of matches replaced.</returns>
+    /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The plan was made for another page content, or a match is not one of the plan's.</exception>
+    public static int Apply(PdfPageContent content, PdfTextEditPlan plan, IReadOnlyCollection<PdfTextMatch> matches)
+    {
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(matches);
         if (!ReferenceEquals(plan.Content, content))
         {
             throw new ArgumentException("The plan was made for another page content.", nameof(plan));
         }
 
+        foreach (var match in matches)
+        {
+            if (!IsInPlan(plan, match))
+            {
+                throw new ArgumentException("A match is not one of the plan's.", nameof(matches));
+            }
+        }
+
         var applied = 0;
-        foreach (var match in plan.Matches)
+        foreach (var match in matches)
         {
             if (!match.CanApply || IsAlreadyChanged(match))
             {
                 continue;
             }
 
-            var first = match.Parts[0];
-            var origin = first.Text.Glyphs[first.FirstGlyph].Origin;
-            foreach (var part in match.Parts)
-            {
-                for (var g = part.FirstGlyph; g < part.FirstGlyph + part.GlyphCount; g++)
-                {
-                    _ = part.Text.RemoveGlyph(g);
-                }
-            }
-
-            if (plan.Replacement.Length > 0)
-            {
-                var options = plan.Options;
-                PdfPageContentTextReplacement.WriteAt(content, first.Text, origin, plan.Replacement, options.Font, match.Size, options.Fallback);
-            }
-
+            Replace(content, plan, match);
             applied++;
         }
 
         return applied;
+    }
+
+    /// <summary>Removes a match's glyphs and writes the new text at the first one.</summary>
+    /// <param name="content">The page content.</param>
+    /// <param name="plan">The plan.</param>
+    /// <param name="match">The match.</param>
+    private static void Replace(PdfPageContent content, PdfTextEditPlan plan, PdfTextMatch match)
+    {
+        var first = match.Parts[0];
+        var origin = first.Text.Glyphs[first.FirstGlyph].Origin;
+        foreach (var part in match.Parts)
+        {
+            for (var g = part.FirstGlyph; g < part.FirstGlyph + part.GlyphCount; g++)
+            {
+                _ = part.Text.RemoveGlyph(g);
+            }
+        }
+
+        if (plan.Replacement.Length == 0)
+        {
+            return;
+        }
+
+        // New text inside a form goes into that drawing's content, which is then written as a new form.
+        var options = plan.Options;
+        PdfPageContentTextReplacement.WriteAt(first.Text.Owner ?? content, first.Text, origin, plan.Replacement, options.Font, match.Size, options.Fallback);
     }
 
     /// <summary>Makes a match of a range of the page text.</summary>
@@ -117,7 +151,7 @@ public static class PdfTextSearchEditing
             issue = FitWidth(stream, end, parts, replacement, options, ref size);
         }
 
-        return new(text, bounds, parts, size, issue, issue == PdfTextEditIssue.None ? null : Describe(issue));
+        return new(text, bounds, parts, size, issue, issue == PdfTextEditIssue.None ? null : Describe(issue)) { Form = parts[0].Text.Owner?.FormObject };
     }
 
     /// <summary>Groups a range's characters into the glyphs of each text object, and finds their boxes together.</summary>
@@ -228,6 +262,23 @@ public static class PdfTextSearchEditing
         var lastGlyph = last.Text.Glyphs[last.FirstGlyph + last.GlyphCount - 1];
         var reach = Vector2.Dot(direction, lastGlyph.Origin - first.Text.Glyphs[first.FirstGlyph].Origin);
         return reach + (lastGlyph.Advance * PageTextStream.ScaleOf(last.Text));
+    }
+
+    /// <summary>Determines whether a match is one of a plan's.</summary>
+    /// <param name="plan">The plan.</param>
+    /// <param name="match">The match.</param>
+    /// <returns><see langword="true"/> when it is.</returns>
+    private static bool IsInPlan(PdfTextEditPlan plan, PdfTextMatch match)
+    {
+        foreach (var candidate in plan.Matches)
+        {
+            if (ReferenceEquals(candidate, match))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Determines whether a match's glyphs were already removed, as when a plan is applied twice.</summary>
