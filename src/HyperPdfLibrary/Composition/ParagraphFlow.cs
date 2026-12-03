@@ -125,15 +125,12 @@ internal sealed class ParagraphFlow : Flowable
             return PlaceResult.NeedsPage;
         }
 
-        _splitNotes = false;
-        var count = ChooseCount(cursor, CountFit(cursor, laid), remaining);
-        if (count == 0 && cursor.AtTop && LineFitsWithoutNotes(cursor, laid))
-        {
-            // The first line fits but its footnotes do not even on an empty column: the line goes here and its notes continue in the next.
-            count = 1;
-            _splitNotes = true;
-        }
+        var fit = CountFit(cursor, laid);
 
+        // When the first line fits but its footnotes do not even on an empty column, the line goes here and its notes continue in the next.
+        // This is checked before widow control, which places at least one line at the top of a column with its notes whole.
+        _splitNotes = fit == 0 && cursor.AtTop && LineFitsWithoutNotes(cursor, laid);
+        var count = _splitNotes ? 1 : ChooseCount(cursor, fit, remaining);
         if (count == 0)
         {
             return PlaceResult.NeedsPage;
@@ -206,11 +203,6 @@ internal sealed class ParagraphFlow : Flowable
     /// <returns><see langword="true"/> when it does and it has footnotes.</returns>
     private bool LineFitsWithoutNotes(FlowCursor cursor, LaidOutParagraph laid)
     {
-        if (_next >= laid.Lines.Count)
-        {
-            return false;
-        }
-
         var line = laid.Lines[_next];
         var insets = ParagraphBox.GetInsets(laid.Style);
         var used = (_next == 0 ? insets.Top : 0F) + line.Height + (_next == laid.Lines.Count - 1 ? insets.Bottom : 0F);

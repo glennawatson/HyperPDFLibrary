@@ -131,21 +131,7 @@ internal sealed class FlowCursor
         Top = top;
         Y = top;
         PendingSpace = 0F;
-        if (Columns is not { Count: > 1 } columns || !CanPage)
-        {
-            Region = null;
-            Left = PageLeft;
-            Width = PageWidth;
-            BottomBase = PageBottom;
-            NotesHeight = 0F;
-            ReserveCarriedNotes();
-            return;
-        }
-
-        ColumnRegion.Measure(Env, columns, PageWidth, out var offsets, out var widths);
-        var id = Env.Shared.NextRegion();
-        float? balance = Env.Shared.Previous is { } previous && previous.Regions.TryGetValue(id, out var height) ? MathF.Ceiling(height / offsets.Length) : null;
-        Region = offsets.Length > 1 ? new(id, columns, offsets, widths, top, balance) : null;
+        Region = Columns is { Count: > 1 } columns && CanPage ? CreateRegion(columns, top) : null;
         if (Region is null)
         {
             Left = PageLeft;
@@ -318,6 +304,23 @@ internal sealed class FlowCursor
         }
     }
 
+    /// <summary>Makes a band of columns, with the height the last pass gave it shared between its columns when it is balanced.</summary>
+    /// <param name="columns">The columns.</param>
+    /// <param name="top">The y of the top of the band.</param>
+    /// <returns>The band, or <see langword="null"/> when the columns do not fit and one column is used.</returns>
+    private ColumnRegion? CreateRegion(PdfColumns columns, float top)
+    {
+        ColumnRegion.Measure(Env, columns, PageWidth, out var offsets, out var widths);
+        if (offsets.Length == 1)
+        {
+            return null;
+        }
+
+        var id = Env.Shared.NextRegion();
+        float? balance = Env.Shared.Previous is { } previous && previous.Regions.TryGetValue(id, out var height) ? MathF.Ceiling(height / offsets.Length) : null;
+        return new(id, columns, offsets, widths, top, balance);
+    }
+
     /// <summary>Moves to the top of a column of the band.</summary>
     /// <param name="index">The column, counted from 0.</param>
     private void EnterColumn(int index)
@@ -380,11 +383,6 @@ internal sealed class FlowCursor
             }
 
             break;
-        }
-
-        if (ColumnNotes.Count == 0)
-        {
-            NotesHeight = 0F;
         }
     }
 

@@ -200,6 +200,13 @@ internal sealed class DocumentLayout : IPager
         }
 
         FlowEngine.Run(items, _cursor!, _cancellationToken);
+
+        // Footnote parts carried past the last line have no content left to make the pages they continue on.
+        while (last && _cursor!.CarriedNotes.Count > 0)
+        {
+            _cursor.BreakPage();
+        }
+
         _cursor!.EndRegion(info.Section.Columns?.Balance == true);
         info.PageCount = _sectionPage;
     }

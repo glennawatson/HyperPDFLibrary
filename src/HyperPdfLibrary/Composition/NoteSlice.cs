@@ -14,9 +14,6 @@ namespace HyperPdfLibrary.Composition;
 [DebuggerDisplay("NoteSlice: {Note.Label} lines {First}+{Count}")]
 internal readonly record struct NoteSlice(LaidOutNote Note, int First, int Count, float Height)
 {
-    /// <summary>Gets a value indicating whether the slice ends the note.</summary>
-    internal bool IsEnd => First + Count >= Note.Lines.Count;
-
     /// <summary>Gets the rest of the note after this slice.</summary>
     /// <returns>The rest.</returns>
     internal NoteSlice Rest()
