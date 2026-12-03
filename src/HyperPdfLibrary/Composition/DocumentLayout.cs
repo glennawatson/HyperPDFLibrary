@@ -50,14 +50,11 @@ internal sealed class DocumentLayout : IPager
     /// <summary>Gets the pages, in order.</summary>
     internal List<PagePlan> Pages { get; } = [];
 
-    /// <summary>Gets the sections, in order.</summary>
-    internal IReadOnlyList<SectionInfo> Sections => _sections;
-
     /// <inheritdoc/>
     public void StartPage(FlowCursor cursor)
     {
         cursor.EndRegion(false);
-        var info = _section ?? throw new InvalidOperationException("No section is being laid out.");
+        var info = _section!;
         _sectionPage++;
         _display++;
         var page = AddPage(info);
@@ -130,11 +127,6 @@ internal sealed class DocumentLayout : IPager
     /// </summary>
     private void RegisterTargets()
     {
-        if (!_env.IsPrimary)
-        {
-            return;
-        }
-
         foreach (var page in Pages)
         {
             foreach (var command in page.Commands)
@@ -158,7 +150,8 @@ internal sealed class DocumentLayout : IPager
             return;
         }
 
-        var text = destination.EntryText ?? destination.Text ?? string.Empty;
+        // Captions give their entry text, and headings, the only other entries, give their text.
+        var text = destination.EntryText ?? destination.Text!;
         _env.Shared.Current.Entries.Add(new(destination.EntryKind, destination.EntryLevel, text, destination.Name, page.Number, page.Label));
     }
 

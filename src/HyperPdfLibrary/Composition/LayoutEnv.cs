@@ -134,11 +134,6 @@ internal sealed class LayoutEnv
     /// <returns><see langword="true"/> when the name was new; <see langword="false"/> when another target has it, which is reported.</returns>
     internal bool RegisterTarget(TargetInfo target)
     {
-        if (!IsPrimary)
-        {
-            return false;
-        }
-
         if (Shared.Current.Targets.TryAdd(target.Name, target))
         {
             return true;
