@@ -22,7 +22,7 @@ jobs:
       actions: read
       packages: read
       security-events: write
-    uses: glennawatson/actions-common/.github/workflows/workflow-common-codeql.yml@804f9721db60cf942baca54589e93202bcf2ab1c # main
+    uses: glennawatson/actions-common/.github/workflows/workflow-common-codeql.yml@ec04b291057f9dabd1bf875835e3a4cd5e93ab1f # glennawatson/actions-common#11
     with:
       solutionFile: HyperPdfLibrary.slnx
       csharpRunsOn: ubuntu-latest
