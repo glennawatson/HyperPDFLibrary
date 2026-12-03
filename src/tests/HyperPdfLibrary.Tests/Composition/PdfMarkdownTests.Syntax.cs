@@ -51,6 +51,11 @@ public sealed partial class PdfMarkdownTests
     [Arguments("````\nx\n```\n````", "x/```")]
     [Arguments("\tcode", "code")]
     [Arguments("para\n    not code", "para not code")]
+    [Arguments("See[^n]\n\n[^n]: note\n\n    more\nnext", "See|next")]
+    [Arguments("| a | b |\n|---|---|\n| only |", "a|b|only|")]
+    [Arguments("**a *b* c** *d **e** f*", "a b c d e f")]
+    [Arguments("see [^x", "see [^x")]
+    [Arguments("![a\nb](img.png)", "[a b]")]
     public async Task SyntaxIsMapped(string markdown, string expected) =>
         await Assert.That(Describe(PdfMarkdown.Convert(markdown, null, CancellationToken.None).Blocks)).IsEqualTo(expected);
 
@@ -75,6 +80,27 @@ public sealed partial class PdfMarkdownTests
         var result = PdfMarkdown.Convert("> > > a\n> > >\n> > >\n> > > b\n\n> > > c\n>\n> > > >", new() { MaximumNesting = 1 }, CancellationToken.None);
 
         await Assert.That(result.Diagnostics.Count).IsEqualTo(1);
+    }
+
+    /// <summary>Lines nested past the limit become plain paragraphs, one for each run of lines between blank lines.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task FlattenedLinesKeepTheirParagraphs()
+    {
+        var result = PdfMarkdown.Convert("- a\n  - b\n\n    c", new() { MaximumNesting = 1 }, CancellationToken.None);
+
+        await Assert.That(Describe(result.Blocks)).IsEqualTo("a|b|c");
+    }
+
+    /// <summary>An image the resolver does not supply shows its alternative text and is reported.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task ImagesTheResolverRefusesAreReported()
+    {
+        var result = PdfMarkdown.Convert("![alt](img.png)", new() { ResolveImage = static _ => null }, CancellationToken.None);
+
+        await Assert.That(Describe(result.Blocks)).IsEqualTo("[alt]");
+        await Assert.That(result.Diagnostics.Single().Issue).IsEqualTo(PdfMarkdownIssue.MissingAsset);
     }
 
     /// <summary>Describes blocks for comparison.</summary>
