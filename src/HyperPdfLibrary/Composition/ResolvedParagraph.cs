@@ -49,10 +49,25 @@ internal sealed record ResolvedParagraph(
     internal static ResolvedParagraph Empty { get; } =
         new(PdfTextAlignment.Left, 0F, 0F, 0F, 0F, 0F, 1F, PdfLineSpacingRule.Multiple, false, false, false, true, PdfBorders.None, PdfInsets.None, null, [], 0);
 
+    /// <summary>Gets the language of the paragraph as a BCP 47 tag, or <see langword="null"/> for none.</summary>
+    internal string? Language { get; init; }
+
+    /// <summary>Gets a value indicating whether words may be hyphenated at the places the hyphenator finds.</summary>
+    internal bool Hyphenate { get; init; }
+
+    /// <summary>Gets the fewest letters a word must have to be hyphenated.</summary>
+    internal int HyphenationMinimumWord { get; init; } = 5;
+
+    /// <summary>Gets the fewest letters left before a hyphen.</summary>
+    internal int HyphenationMinimumBefore { get; init; } = 2;
+
+    /// <summary>Gets the fewest letters carried after a hyphen.</summary>
+    internal int HyphenationMinimumAfter { get; init; } = 2;
+
     /// <summary>Lays a format over this one.</summary>
     /// <param name="over">The format whose set properties win, or <see langword="null"/> for none.</param>
     /// <returns>The combined formatting.</returns>
-    internal ResolvedParagraph Apply(PdfParagraphFormat? over) => over is null ? this : ApplySpacing(over).ApplyLines(over).ApplyBox(over);
+    internal ResolvedParagraph Apply(PdfParagraphFormat? over) => over is null ? this : ApplySpacing(over).ApplyLines(over).ApplyBox(over).ApplyLanguage(over);
 
     /// <summary>Orders tab stops by position.</summary>
     /// <param name="stops">The stops.</param>
@@ -105,5 +120,17 @@ internal sealed record ResolvedParagraph(
         Shading = over.Shading ?? Shading,
         TabStops = over.TabStops is { } stops ? Sort(stops) : TabStops,
         OutlineLevel = over.OutlineLevel ?? OutlineLevel,
+    };
+
+    /// <summary>Lays the language and hyphenation settings of a format over this one.</summary>
+    /// <param name="over">The format.</param>
+    /// <returns>The combined formatting.</returns>
+    private ResolvedParagraph ApplyLanguage(PdfParagraphFormat over) => this with
+    {
+        Language = over.Language ?? Language,
+        Hyphenate = over.Hyphenate ?? Hyphenate,
+        HyphenationMinimumWord = over.HyphenationMinimumWord ?? HyphenationMinimumWord,
+        HyphenationMinimumBefore = over.HyphenationMinimumBefore ?? HyphenationMinimumBefore,
+        HyphenationMinimumAfter = over.HyphenationMinimumAfter ?? HyphenationMinimumAfter,
     };
 }

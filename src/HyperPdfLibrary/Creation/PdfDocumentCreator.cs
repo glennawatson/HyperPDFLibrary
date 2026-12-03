@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using HyperPdfLibrary.Annotations;
@@ -29,6 +30,9 @@ public sealed class PdfDocumentCreator
 
     /// <summary>The entries of an opacity graphics state: its type and the fill and stroke opacity.</summary>
     private const int OpacityStateEntries = 3;
+
+    /// <summary>The values each attachment takes in the name tree: its name and its file specification.</summary>
+    private const int NameTreeEntryLength = 2;
 
     /// <summary>The bundled font families consulted in order for automatic backup glyph resolution.</summary>
     private static readonly PdfBundledFontFamily[] DefaultFallbackFamilies =
@@ -64,6 +68,21 @@ public sealed class PdfDocumentCreator
 
     /// <summary>The importers of pages from other documents, one for each source so shared objects are copied once.</summary>
     private Dictionary<PdfDocument, PdfPageImporter>? _importers;
+
+    /// <summary>The pages of other documents copied as forms, so each is copied once.</summary>
+    private Dictionary<(PdfDocument Source, int Page), PdfImportedPage>? _importedForms;
+
+    /// <summary>The document part hierarchy written when the document is finished, or <see langword="null"/> for none.</summary>
+    private PdfDocumentPartTree? _documentParts;
+
+    /// <summary>The files associated with the whole document.</summary>
+    private List<PdfObjectId>? _documentFiles;
+
+    /// <summary>The files associated with pages not yet finished, by page.</summary>
+    private Dictionary<PdfObjectId, List<PdfObjectId>>? _pageFiles;
+
+    /// <summary>The embedded files listed among the attachments, by their unique name.</summary>
+    private Dictionary<string, PdfObjectId>? _embeddedNames;
 
     /// <summary>The resource set of the last page that finished, kept for the next page to reuse.</summary>
     private PdfPageResources? _spareResources;
@@ -108,6 +127,9 @@ public sealed class PdfDocumentCreator
 
     /// <summary>Gets the document being built.</summary>
     internal PdfDocumentBuilder Builder => _builder;
+
+    /// <summary>Gets how the document is described and structured.</summary>
+    internal PdfDocumentCreatorOptions Options => _options;
 
     /// <summary>Gets or sets the content size of the last page that ended, which the next page's buffer starts at so it does not grow and copy; zero before any page ends.</summary>
     internal int ContentCapacityHint { get; set; }
@@ -269,6 +291,95 @@ public sealed class PdfDocumentCreator
         return importer.ImportPage(PdfDocumentPages.GetPage(source, pageIndex), PdfAnnotationFilter.All);
     }
 
+    /// <summary>
+    /// Copies a page of another document as a vector form XObject to draw behind or in front of new pages, such as a letterhead
+    /// or a preprinted form. The form shows the page's crop box turned upright. The page's annotations, links and actions are
+    /// not copied. Asking for the same page of the same document again returns the same form, so it is stored once. An
+    /// encrypted source is read with the password it was opened with; the copy is written with this document's settings.
+    /// </summary>
+    /// <param name="source">The document to copy from.</param>
+    /// <param name="pageIndex">The zero-based index of the page.</param>
+    /// <returns>The form and its size.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="pageIndex"/> is not a page of <paramref name="source"/>.</exception>
+    /// <exception cref="InvalidOperationException">The document is finished.</exception>
+    public PdfImportedPage ImportPageAsForm(PdfDocument source, int pageIndex)
+    {
+        ThrowIfFinished();
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentOutOfRangeException.ThrowIfNegative(pageIndex);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(pageIndex, source.PageCount);
+        var forms = _importedForms ??= [];
+        if (forms.TryGetValue((source, pageIndex), out var known))
+        {
+            return known;
+        }
+
+        var importers = _importers ??= [with(ReferenceEqualityComparer.Instance)];
+        ref var importer = ref CollectionsMarshal.GetValueRefOrAddDefault(importers, source, out _);
+        importer ??= new(_builder, source);
+        var page = PdfDocumentPages.GetPage(source, pageIndex);
+        var box = page.CropBox;
+        var form = importer.ImportForm(page, box, PdfAnnotationFilter.None, true);
+        PdfPageImporter.GetDisplayedSize(box, page.Rotation, out var width, out var height);
+        var imported = new PdfImportedPage(form, width, height);
+        forms.Add((source, pageIndex), imported);
+        return imported;
+    }
+
+    /// <summary>
+    /// Embeds a file and associates it with the whole document (<c>/AF</c> of the catalog, ISO 32000-2 14.13), such as the data a
+    /// report was made from or the XML of an invoice. The file is also listed among the document's attachments. Its relationship
+    /// defaults to <see cref="AssociatedFiles.PdfFileRelationship.Unspecified"/> and its MIME type to
+    /// <c>application/octet-stream</c>, so the entries PDF/A-3 and PDF/A-4f ask for are always written. Embedding an invoice's
+    /// XML does not by itself make a document conform to an e-invoicing standard; check the XML against its schema separately.
+    /// </summary>
+    /// <param name="spec">The file.</param>
+    /// <returns>The file specification's object.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="spec"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The name is empty or the MIME type is not valid.</exception>
+    /// <exception cref="InvalidOperationException">The document is finished.</exception>
+    public PdfObjectId AddAssociatedFile(PdfAttachmentSpec spec)
+    {
+        ThrowIfFinished();
+        ArgumentNullException.ThrowIfNull(spec);
+        var id = CreatedFileWriter.Write(_builder, spec);
+        (_documentFiles ??= []).Add(id);
+        AddEmbeddedName(spec.Name, id);
+        return id;
+    }
+
+    /// <summary>Embeds a file and associates it with a structure element, such as the data behind a table or chart.</summary>
+    /// <param name="element">The element, made by <see cref="Tags"/>.</param>
+    /// <param name="spec">The file.</param>
+    /// <returns>The file specification's object.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="element"/> or <paramref name="spec"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The name is empty or the MIME type is not valid.</exception>
+    /// <exception cref="InvalidOperationException">The document is finished.</exception>
+    public PdfObjectId AddAssociatedFile(PdfTagElement element, PdfAttachmentSpec spec)
+    {
+        ThrowIfFinished();
+        ArgumentNullException.ThrowIfNull(element);
+        ArgumentNullException.ThrowIfNull(spec);
+        var id = CreatedFileWriter.Write(_builder, spec);
+        element.AssociatedFiles.Add(id);
+        AddEmbeddedName(spec.Name, id);
+        return id;
+    }
+
+    /// <summary>
+    /// Sets the document part hierarchy (PDF 2.0 <c>/DPartRoot</c>), which is written when the document is finished, with each
+    /// page pointing at its leaf part. It must hold the pages in order, each part a run of pages after the part before.
+    /// Writing parts does not claim PDF/VT conformance.
+    /// </summary>
+    /// <param name="tree">The hierarchy, or <see langword="null"/> to write none.</param>
+    /// <exception cref="InvalidOperationException">The document is finished.</exception>
+    public void SetDocumentParts(PdfDocumentPartTree? tree)
+    {
+        ThrowIfFinished();
+        _documentParts = tree;
+    }
+
     /// <summary>Copies a page of another document as the next page.</summary>
     /// <param name="source">The document to copy from.</param>
     /// <param name="pageIndex">The zero-based index of the page.</param>
@@ -305,6 +416,11 @@ public sealed class PdfDocumentCreator
         if (_outline is { Count: > 0 } outline)
         {
             FlowOutlineWriter.Write(_builder, outline);
+        }
+
+        if (_documentParts is { } parts)
+        {
+            DocumentPartTreeWriter.Write(_builder, parts);
         }
 
         PdfEmbeddedFont.FinishAll(_builder);
@@ -488,6 +604,22 @@ public sealed class PdfDocumentCreator
         _spareResources = resources;
     }
 
+    /// <summary>Embeds a file and associates it with a page.</summary>
+    /// <param name="page">The page's object.</param>
+    /// <param name="spec">The file.</param>
+    /// <returns>The file specification's object.</returns>
+    internal PdfObjectId AddPageAssociatedFile(PdfObjectId page, PdfAttachmentSpec spec)
+    {
+        ThrowIfFinished();
+        ArgumentNullException.ThrowIfNull(spec);
+        var id = CreatedFileWriter.Write(_builder, spec);
+        var files = _pageFiles ??= [];
+        ref var list = ref CollectionsMarshal.GetValueRefOrAddDefault(files, page, out _);
+        (list ??= []).Add(id);
+        AddEmbeddedName(spec.Name, id);
+        return id;
+    }
+
     /// <summary>Writes a finished page's content and dictionary and adds the page.</summary>
     /// <param name="page">The page object reserved by <see cref="BeginPage(float, float)"/>.</param>
     /// <param name="width">The page width.</param>
@@ -513,6 +645,11 @@ public sealed class PdfDocumentCreator
             }
 
             dictionary.Set(_builder.Names.Intern("Annots"), PdfValue.FromArray(annots));
+        }
+
+        if (_pageFiles is not null && _pageFiles.Remove(page, out var pageFiles))
+        {
+            dictionary.Set(_builder.Names.Intern("AF"), PdfValue.FromArray(CreatedFileWriter.ToArray(pageFiles)));
         }
 
         if (Tags is not null)
@@ -654,6 +791,7 @@ public sealed class PdfDocumentCreator
             catalog.Set(KnownName.ViewerPreferences, PdfValue.FromDictionary(preferences));
         }
 
+        WriteFiles(catalog);
         catalog.Set(KnownName.Metadata, PdfValue.FromReference(CreatedMetadata.AddXmp(_builder, _options, created, (int)claim)));
         _builder.InfoId = CreatedMetadata.AddInfo(_builder, _options, created);
     }
@@ -666,6 +804,63 @@ public sealed class PdfDocumentCreator
         {
             throw new InvalidOperationException("The document is finished and cannot change.");
         }
+    }
+
+    /// <summary>Lists a file among the document's attachments under a name no other file has.</summary>
+    /// <param name="name">The file's name.</param>
+    /// <param name="id">The file specification's object.</param>
+    private void AddEmbeddedName(string name, PdfObjectId id)
+    {
+        var names = _embeddedNames ??= [with(StringComparer.Ordinal)];
+        var key = name;
+        for (var copy = 2; names.ContainsKey(key); copy++)
+        {
+            key = string.Create(CultureInfo.InvariantCulture, $"{name} ({copy})");
+        }
+
+        names.Add(key, id);
+    }
+
+    /// <summary>Writes the document's associated files and the attachments name tree into the catalog.</summary>
+    /// <param name="catalog">The catalog entries.</param>
+    private void WriteFiles(PdfDictionary catalog)
+    {
+        if (_documentFiles is { Count: > 0 } files)
+        {
+            catalog.Set(_builder.Names.Intern("AF"), PdfValue.FromArray(CreatedFileWriter.ToArray(files)));
+        }
+
+        if (_embeddedNames is not { Count: > 0 } embedded)
+        {
+            return;
+        }
+
+        var keys = new List<string>(embedded.Keys);
+        var encoded = new List<byte[]>(keys.Count);
+        foreach (var key in keys)
+        {
+            encoded.Add(PdfText.Encode(key));
+        }
+
+        var order = new int[keys.Count];
+        for (var i = 0; i < order.Length; i++)
+        {
+            order[i] = i;
+        }
+
+        Array.Sort(order, (a, b) => encoded[a].AsSpan().SequenceCompareTo(encoded[b]));
+        var array = new PdfArray(null, keys.Count * NameTreeEntryLength);
+        foreach (var index in order)
+        {
+            array.Add(PdfValue.FromString(encoded[index]));
+            array.Add(PdfValue.FromReference(embedded[keys[index]]));
+        }
+
+        var tree = new PdfDictionary(null);
+        tree.Set(KnownName.Names, PdfValue.FromArray(array));
+        var namesDictionary = catalog.GetDictionary(KnownName.Names) ?? new PdfDictionary(null);
+        namesDictionary.Set(KnownName.EmbeddedFiles, PdfValue.FromReference(_builder.Add(PdfValue.FromDictionary(tree))));
+        catalog.Set(KnownName.Names, PdfValue.FromDictionary(namesDictionary));
     }
 
     /// <summary>Identifies a bundled font face within a document.</summary>

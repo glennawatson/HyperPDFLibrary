@@ -31,8 +31,14 @@ internal sealed class RenderState
     /// <summary>Gets the names of the bookmarks that links go to.</summary>
     internal HashSet<string> LinkedBookmarks { get; } = [with(StringComparer.Ordinal)];
 
+    /// <summary>Gets the optional content group of each layer, by the layer's name.</summary>
+    internal Dictionary<string, PdfObjectId> Layers { get; } = [with(StringComparer.Ordinal)];
+
     /// <summary>Gets the object of each page written so far, in order.</summary>
     internal List<PdfObjectId> PageIds { get; } = [];
+
+    /// <summary>Gets the interactive form controls written so far, with their pages and rectangles, in reading order.</summary>
+    internal List<PdfComposedWidget> FormWidgets { get; } = [];
 
     /// <summary>Gets or sets the number of the page being written, counted from 1.</summary>
     internal int PageNumber { get; set; }
@@ -44,10 +50,8 @@ internal sealed class RenderState
     /// <exception cref="InvalidOperationException">Two bookmarks have the same name.</exception>
     internal void AddDestination(string name, float x, float y)
     {
-        if (!Destinations.TryAdd(name, new(PageNumber, x, y)))
-        {
-            throw new InvalidOperationException($"The bookmark '{name}' is used more than once.");
-        }
+        // A name used twice was reported by the layout as a duplicate target; links go to its first place.
+        _ = Destinations.TryAdd(name, new(PageNumber, x, y));
     }
 
     /// <summary>Gets the element of a node, making it and its parents first when they do not exist yet.</summary>

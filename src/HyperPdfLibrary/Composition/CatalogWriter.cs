@@ -25,7 +25,7 @@ internal static class CatalogWriter
         {
             if (!destinations.ContainsKey(name))
             {
-                env.Warnings.Add($"A link goes to the bookmark '{name}', which does not exist.");
+                env.Report(PdfComposeIssue.MissingTarget, PdfComposeSeverity.Error, $"A link goes to the bookmark '{name}', which does not exist.", name, 0);
             }
         }
 
@@ -58,7 +58,7 @@ internal static class CatalogWriter
         {
             if (page > plans.Count)
             {
-                env.Warnings.Add($"A link goes to page {page}, but the document has only {plans.Count} pages.");
+                env.Report(PdfComposeIssue.MissingTarget, PdfComposeSeverity.Error, $"A link goes to page {page}, but the document has only {plans.Count} pages.", null, page);
                 continue;
             }
 

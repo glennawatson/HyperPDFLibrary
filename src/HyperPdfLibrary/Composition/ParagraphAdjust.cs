@@ -16,4 +16,7 @@ internal readonly record struct ParagraphAdjust(float LeftIndent, float Hang, st
 {
     /// <summary>Gets an adjustment that changes nothing.</summary>
     internal static ParagraphAdjust None => default;
+
+    /// <summary>Gets the structure type of the paragraph when it is not set by its outline level, such as Caption, or <see langword="null"/>.</summary>
+    internal string? NodeType { get; init; }
 }

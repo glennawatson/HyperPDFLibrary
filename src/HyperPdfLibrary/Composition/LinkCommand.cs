@@ -17,6 +17,9 @@ internal sealed record LinkCommand(StructNode? Node, PdfArtifactKind Artifact, P
     internal override bool Paints => false;
 
     /// <inheritdoc/>
+    internal override float AnchorY => Middle(Box);
+
+    /// <inheritdoc/>
     internal override void Write(ref PdfPageCanvas canvas, RenderState state) => state.PendingLinks.Add(new(Box, Target, Node));
 
     /// <inheritdoc/>

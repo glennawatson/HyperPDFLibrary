@@ -18,6 +18,9 @@ namespace HyperPdfLibrary.Composition;
 internal sealed record TextCommand(StructNode? Node, PdfArtifactKind Artifact, PdfCanvasFont Font, float Size, PdfCanvasColor Color, float X, float Y, string Text) : DrawCommand(Node, Artifact)
 {
     /// <inheritdoc/>
+    internal override float AnchorY => Y;
+
+    /// <inheritdoc/>
     internal override void Write(ref PdfPageCanvas canvas, RenderState state)
     {
         canvas.Content.SaveState();

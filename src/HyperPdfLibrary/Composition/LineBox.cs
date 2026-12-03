@@ -46,6 +46,9 @@ internal sealed class LineBox
     /// <summary>Gets or sets the extra width in points added to each space to fill the line, for justified text.</summary>
     internal float SpaceExtra { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether the line ends inside a word, at a soft hyphen or hyphenation point, so a hyphen is drawn after it.</summary>
+    internal bool EndsWithHyphen { get; set; }
+
     /// <summary>Gets the widths of the tabs on the line.</summary>
     internal List<TabGap> Tabs { get; } = [];
 

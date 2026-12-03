@@ -93,6 +93,8 @@ internal sealed class LineDrawer
         EmitMarks();
         EmitHighlights();
         EmitText();
+        EmitObjects();
+        EmitHyphen();
         EmitLeaders();
         EmitDecorations();
         EmitLinks();
@@ -295,6 +297,40 @@ internal sealed class LineDrawer
 
         var atom = _placed[first].Atom;
         _sink.Add(new TextCommand(_nodes[first], _artifact, atom.Font!, atom.Size, atom.Format.Color, _placed[first].X, _baseline + atom.Shift, text));
+    }
+
+    /// <summary>Draws the images, graphics, formulas and form controls on the line.</summary>
+    private void EmitObjects()
+    {
+        for (var i = 0; i < _placed.Count; i++)
+        {
+            var placed = _placed[i];
+            if (placed.Atom.Drawing is not { } draw)
+            {
+                continue;
+            }
+
+            foreach (var command in draw(_nodes[i], _artifact))
+            {
+                _sink.Add(command.Offset(placed.X, _baseline));
+            }
+        }
+    }
+
+    /// <summary>Draws the hyphen of a line that breaks inside a word, as layout that is not part of the text.</summary>
+    private void EmitHyphen()
+    {
+        if (!_line.EndsWithHyphen || _placed.Count == 0)
+        {
+            return;
+        }
+
+        var last = _placed[^1];
+        var atom = last.Atom;
+        if (atom.Font is { } font)
+        {
+            _sink.Add(new TextCommand(null, PdfArtifactKind.Layout, font, atom.Size, atom.Format.Color, last.End, _baseline + atom.Shift, "-"));
+        }
     }
 
     /// <summary>Fills the space tabs skip with their leaders.</summary>

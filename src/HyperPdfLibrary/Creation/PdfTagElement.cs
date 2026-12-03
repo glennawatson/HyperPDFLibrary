@@ -51,6 +51,9 @@ public sealed class PdfTagElement
     /// <summary>Gets the element's children and content, in reading order.</summary>
     internal List<Kid> Kids => _kids;
 
+    /// <summary>Gets or sets the file specifications associated with the element, or <see langword="null"/> for none.</summary>
+    internal List<PdfObjectId> AssociatedFiles { get; } = [];
+
     /// <summary>Adds a child element.</summary>
     /// <param name="child">The child.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

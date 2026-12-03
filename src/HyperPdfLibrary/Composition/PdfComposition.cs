@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using HyperPdfLibrary.Document;
 
 namespace HyperPdfLibrary.Composition;
 
@@ -17,4 +18,22 @@ public sealed record PdfComposition(PdfStyleSheet Styles, IReadOnlyList<PdfSecti
 
     /// <summary>Gets the document's author, which the <see cref="PdfFieldKind.Author"/> field shows.</summary>
     public string? Author { get; init; }
+
+    /// <summary>Gets the layers that blocks can be drawn in, in the order a reader lists them; empty for none.</summary>
+    public IReadOnlyList<PdfLayerDefinition> Layers { get; init; } = [];
+
+    /// <summary>
+    /// Gets the names of the levels of the document part hierarchy, top level first, such as Batch and Recipient, for sections
+    /// that set <see cref="PdfSection.DocumentPart"/>; empty names the levels Level1, Level2 and so on.
+    /// </summary>
+    public IReadOnlyList<string> DocumentPartLevels { get; init; } = [];
+
+    /// <summary>Gets the level, counted from 1, whose parts are the records of a variable-data document, or zero to use the deepest level.</summary>
+    public int DocumentPartRecordLevel { get; init; }
+
+    /// <summary>Gets the files associated with the whole document, such as the data a report was made from.</summary>
+    public IReadOnlyList<PdfAttachmentSpec> AssociatedFiles { get; init; } = [];
+
+    /// <summary>Gets the title of the list endnotes are gathered into at the end of the document when no <see cref="PdfEndnoteList"/> shows them, or <see langword="null"/> for no title.</summary>
+    public string? EndnotesTitle { get; init; }
 }

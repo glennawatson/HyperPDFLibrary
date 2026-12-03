@@ -22,7 +22,7 @@ internal static class NoteLayout
         {
             if (block is not PdfParagraph paragraph)
             {
-                env.Warnings.Add("A footnote can only hold paragraphs; other blocks in it were left out.");
+                env.Report(PdfComposeIssue.UnsupportedContent, PdfComposeSeverity.Warning, "A footnote can only hold paragraphs; other blocks in it were left out.");
                 continue;
             }
 

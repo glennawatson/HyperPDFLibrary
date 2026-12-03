@@ -228,7 +228,7 @@ public sealed class CompositionLayoutTests
         var note = texts.First(static t => t.Text.Contains("the note", StringComparison.Ordinal));
 
         await Assert.That(note.Y).IsLessThan(body.Y);
-        await Assert.That(page.Notes.Count).IsEqualTo(1);
+        await Assert.That(texts.Count(t => ReferenceEquals(t, note) || t.Text == note.Text)).IsEqualTo(1);
         await Assert.That(page.Commands.OfType<StrokeCommand>().Count()).IsEqualTo(1);
     }
 
@@ -243,8 +243,8 @@ public sealed class CompositionLayoutTests
         var pages = CompositionKit.Layout(Compose(PageFor(RoomFor(ThreeLinesOfRoom)), paragraph)).Pages;
 
         await Assert.That(pages.Count).IsEqualTo(TwoPages);
-        await Assert.That(pages[0].Notes.Count).IsEqualTo(0);
-        await Assert.That(pages[1].Notes.Count).IsEqualTo(1);
+        await Assert.That(CompositionKit.TextOf(pages[0]).Count(static t => t.Text.Contains("note", StringComparison.Ordinal))).IsEqualTo(0);
+        await Assert.That(CompositionKit.TextOf(pages[1]).Count(static t => t.Text.Contains("note", StringComparison.Ordinal))).IsEqualTo(1);
     }
 
     /// <summary>A list's label hangs to the left of its text, and a wrapped line lines up with the text.</summary>

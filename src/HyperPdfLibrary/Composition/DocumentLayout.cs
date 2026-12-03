@@ -7,21 +7,15 @@ using HyperPdfLibrary.Creation;
 
 namespace HyperPdfLibrary.Composition;
 
-/// <summary>Lays a whole document out on pages: sections in turn, each starting a new page, with the room headers, footers and footnotes take.</summary>
+/// <summary>
+/// Lays a whole document out on pages: sections in turn, each on a new page, a continuing page or the next odd or even page,
+/// with the room headers, footers and footnotes take, in one or more columns.
+/// </summary>
 [DebuggerDisplay("DocumentLayout: {Pages.Count} pages")]
 internal sealed class DocumentLayout : IPager
 {
-    /// <summary>The share of the text width a footnote separator takes.</summary>
-    private const float SeparatorShare = 0.33F;
-
-    /// <summary>The width of a footnote separator line, in points.</summary>
-    private const float SeparatorWidth = 0.5F;
-
-    /// <summary>The gap in points between a footnote separator and the notes below it.</summary>
-    private const float SeparatorGap = 2F;
-
-    /// <summary>The grey level of a footnote separator.</summary>
-    private const float SeparatorGray = 0.4F;
+    /// <summary>Page sizes and margins closer than this are the same.</summary>
+    private const float SizeTolerance = 0.01F;
 
     /// <summary>The document and its styles.</summary>
     private readonly LayoutEnv _env;
@@ -41,6 +35,9 @@ internal sealed class DocumentLayout : IPager
     /// <summary>The number the last page showed.</summary>
     private int _display;
 
+    /// <summary>The cursor, once the first page is started.</summary>
+    private FlowCursor? _cursor;
+
     /// <summary>Initializes a new instance of the <see cref="DocumentLayout"/> class.</summary>
     /// <param name="env">The document and its styles.</param>
     /// <param name="cancellationToken">Cancels the layout.</param>
@@ -59,17 +56,13 @@ internal sealed class DocumentLayout : IPager
     /// <inheritdoc/>
     public void StartPage(FlowCursor cursor)
     {
-        FinishPage(cursor);
+        cursor.EndRegion(false);
         var info = _section ?? throw new InvalidOperationException("No section is being laid out.");
         _sectionPage++;
         _display++;
-        var number = Pages.Count + 1;
-        var page = new PagePlan(number, info, _sectionPage, _display);
-        var sizes = GetSizes(info, _sectionPage, _display);
-        Pages.Add(page);
+        var page = AddPage(info);
         cursor.Page = page;
-        cursor.Reset(PageGeometry.For(info.Setup, number, sizes.HeaderHeight, sizes.FooterHeight));
-        _env.Fields = new(_display, info.Setup.PageNumberFormat, number, info.Number, _sectionPage, _env.Now, _env.Document.Title, _env.Document.Author);
+        cursor.Reset(GetGeometry(info, page));
     }
 
     /// <summary>Lays out every section.</summary>
@@ -77,12 +70,27 @@ internal sealed class DocumentLayout : IPager
     internal void Run()
     {
         var number = 0;
-        foreach (var section in _env.Document.Sections)
+        var sections = _env.Document.Sections;
+        foreach (var section in sections)
         {
             _cancellationToken.ThrowIfCancellationRequested();
             number++;
-            LayoutSection(new(number, section));
+            var info = new SectionInfo(number, section);
+            LayoutSection(info, number == sections.Count);
         }
+
+        if (_cursor is { } cursor)
+        {
+            cursor.EndRegion(false);
+        }
+
+        foreach (var info in _sections)
+        {
+            _env.Shared.Current.SectionPageCounts.Add(info.PageCount);
+        }
+
+        _env.Shared.Current.PageCount = Pages.Count;
+        RegisterTargets();
     }
 
     /// <summary>Works out which header and footer a page has and how tall they are.</summary>
@@ -98,6 +106,62 @@ internal sealed class DocumentLayout : IPager
         return new(header, footer, MeasureRunning(header, width), MeasureRunning(footer, width));
     }
 
+    /// <summary>Determines whether a section can continue on the page of the section before it.</summary>
+    /// <param name="before">The setup of the section before.</param>
+    /// <param name="next">The setup of the section that continues.</param>
+    /// <returns><see langword="true"/> when the paper, orientation and side margins are the same.</returns>
+    private static bool CanContinue(PdfPageSetup before, PdfPageSetup next) =>
+        Same(before.PageWidth, next.PageWidth)
+        && Same(before.PageHeight, next.PageHeight)
+        && Same(before.MarginLeft, next.MarginLeft)
+        && Same(before.MarginRight, next.MarginRight)
+        && Same(before.Gutter, next.Gutter)
+        && before.MirrorMargins == next.MirrorMargins;
+
+    /// <summary>Determines whether two sizes are the same, allowing for rounding.</summary>
+    /// <param name="a">The first size.</param>
+    /// <param name="b">The second size.</param>
+    /// <returns><see langword="true"/> when they differ by less than the tolerance.</returns>
+    private static bool Same(float a, float b) => MathF.Abs(a - b) < SizeTolerance;
+
+    /// <summary>
+    /// Records the named places the pass drew, with their pages, and the headings and captions a table of contents lists, in
+    /// page order. This is done once the pages are known, because content in table cells is laid out before its page is.
+    /// </summary>
+    private void RegisterTargets()
+    {
+        if (!_env.IsPrimary)
+        {
+            return;
+        }
+
+        foreach (var page in Pages)
+        {
+            foreach (var command in page.Commands)
+            {
+                if (command is DestinationCommand destination)
+                {
+                    RegisterTarget(page, destination);
+                }
+            }
+        }
+    }
+
+    /// <summary>Records one named place and the contents entry it makes.</summary>
+    /// <param name="page">The page it is on.</param>
+    /// <param name="destination">The place.</param>
+    private void RegisterTarget(PagePlan page, DestinationCommand destination)
+    {
+        _ = _env.RegisterTarget(new(destination.Name, page.Number, page.Label) { Label = destination.Label, Number = destination.Number, Text = destination.Text });
+        if (destination.EntryLevel <= 0)
+        {
+            return;
+        }
+
+        var text = destination.EntryText ?? destination.Text ?? string.Empty;
+        _env.Shared.Current.Entries.Add(new(destination.EntryKind, destination.EntryLevel, text, destination.Name, page.Number, page.Label));
+    }
+
     /// <summary>Measures a header or footer.</summary>
     /// <param name="content">The content, or <see langword="null"/> for none.</param>
     /// <param name="width">The width of the text area.</param>
@@ -105,70 +169,162 @@ internal sealed class DocumentLayout : IPager
     private float MeasureRunning(PdfRunningContent? content, float width) =>
         content is null ? 0F : StackLayout.Build(_env.WithoutTags(), content.Blocks, width, PdfArtifactKind.Pagination, new(0F, null, null), _cancellationToken).Height;
 
-    /// <summary>Lays out one section: starts its first page and flows its blocks.</summary>
+    /// <summary>Lays out one section: starts it where its break says and flows its blocks.</summary>
     /// <param name="info">The section.</param>
-    private void LayoutSection(SectionInfo info)
+    /// <param name="last">Whether it is the last section, after which the endnotes not yet shown are gathered.</param>
+    private void LayoutSection(SectionInfo info, bool last)
     {
-        _section = info;
+        var previous = _section;
         _sections.Add(info);
-        _sectionPage = 1;
-        _display = info.Setup.StartPageNumber is { } start ? start : _display + 1;
-        var number = Pages.Count + 1;
-        var page = new PagePlan(number, info, _sectionPage, _display);
-        Pages.Add(page);
-        var sizes = GetSizes(info, _sectionPage, _display);
-        var geometry = PageGeometry.For(info.Setup, number, sizes.HeaderHeight, sizes.FooterHeight);
-        _env.Fields = new(_display, info.Setup.PageNumberFormat, number, info.Number, _sectionPage, _env.Now, _env.Document.Title, _env.Document.Author);
-        var cursor = new FlowCursor(_env, page, geometry, this);
+        _env.SectionNumber = info.Number;
+        if (info.Section.RestartEndnotes)
+        {
+            _env.EndnoteNumber = 0;
+        }
+
+        if (_cursor is { } cursor && previous is not null)
+        {
+            StartAfter(cursor, previous, info);
+        }
+        else
+        {
+            _section = info;
+            StartFirst(info);
+        }
+
         var items = new Flattener(_env).Flatten(info.Section.Blocks, new(0F, null, null));
-        FlowEngine.Run(items, cursor, _cancellationToken);
-        FinishPage(cursor);
+        if (last && _env.IsPrimary)
+        {
+            // The list is made when it is reached, from the endnotes no list has shown yet, so it draws nothing when there are none.
+            items.AddRange(new Flattener(_env).Flatten([new PdfEndnoteList { Title = _env.Document.EndnotesTitle }], new(0F, null, null)));
+        }
+
+        FlowEngine.Run(items, _cursor!, _cancellationToken);
+        _cursor!.EndRegion(info.Section.Columns?.Balance == true);
         info.PageCount = _sectionPage;
     }
 
-    /// <summary>Draws the footnotes at the foot of the page the cursor is on.</summary>
-    /// <param name="cursor">The cursor.</param>
-    private void FinishPage(FlowCursor cursor)
+    /// <summary>Starts the first page of the document.</summary>
+    /// <param name="info">The first section.</param>
+    private void StartFirst(SectionInfo info)
     {
-        var page = cursor.Page;
-        if (page.Notes.Count == 0)
+        _sectionPage = 1;
+        _display = info.Setup.StartPageNumber ?? 1;
+        var page = AddPage(info);
+        var geometry = GetGeometry(info, page);
+        _cursor = new(_env, page, geometry, this) { Columns = info.Section.Columns };
+        _cursor.Reset(geometry);
+    }
+
+    /// <summary>Starts a section after another, on the same page or a new one as its break says.</summary>
+    /// <param name="cursor">The cursor.</param>
+    /// <param name="previous">The section before.</param>
+    /// <param name="info">The section.</param>
+    private void StartAfter(FlowCursor cursor, SectionInfo previous, SectionInfo info)
+    {
+        var kind = info.Section.Break;
+        if (kind == PdfSectionBreak.Continuous && !CanContinue(previous.Setup, info.Setup))
         {
+            var message = $"Section {info.Number} changes the paper or side margins, so it starts on a new page instead of continuing.";
+            _env.Report(PdfComposeIssue.SectionBreakChanged, PdfComposeSeverity.Information, message, null, cursor.Page.Number);
+            kind = PdfSectionBreak.NextPage;
+        }
+
+        if (kind == PdfSectionBreak.Continuous)
+        {
+            // The shared page keeps the section before as its own; the new section counts it as its first page.
+            cursor.EndRegion(true);
+            _section = info;
+            _sectionPage = 1;
+            if (info.Setup.StartPageNumber is { } start)
+            {
+                _display = start;
+            }
+
+            cursor.Columns = info.Section.Columns;
+            SetFields(info, cursor.Page);
+            cursor.StartRegion(cursor.Y);
             return;
         }
 
-        var top = cursor.BottomBase + cursor.NotesHeight;
-        var separatorY = top - SeparatorGap;
-        var pen = new PdfPen(PdfCanvasColor.Gray(SeparatorGray), SeparatorWidth);
-        page.Commands.Add(new StrokeCommand(null, PdfArtifactKind.Layout, pen, new(cursor.Left, separatorY), new(cursor.Left + (cursor.Width * SeparatorShare), separatorY)));
-        var y = top - FlowCursor.NoteSeparatorHeight;
-        foreach (var note in page.Notes)
+        cursor.EndRegion(false);
+        if (kind is PdfSectionBreak.OddPage or PdfSectionBreak.EvenPage && NeedsBlank(kind))
         {
-            y = DrawNote(page, note, cursor, y);
+            AddBlank(previous, info);
         }
+
+        _section = info;
+        _sectionPage = 1;
+        _display = info.Setup.StartPageNumber ?? (_display + 1);
+        var page = AddPage(info);
+        cursor.Page = page;
+        cursor.Columns = info.Section.Columns;
+        cursor.Reset(GetGeometry(info, page));
     }
 
-    /// <summary>Draws one footnote.</summary>
-    /// <param name="page">The page.</param>
-    /// <param name="note">The footnote.</param>
-    /// <param name="cursor">The cursor, for the text area.</param>
-    /// <param name="top">The y of the top of the footnote.</param>
-    /// <returns>The y below the footnote.</returns>
-    private float DrawNote(PagePlan page, LaidOutNote note, FlowCursor cursor, float top)
+    /// <summary>Determines whether a blank page is needed so the next page is odd or even as a break asks.</summary>
+    /// <param name="kind">The break.</param>
+    /// <returns><see langword="true"/> when the next page would be on the wrong side.</returns>
+    private bool NeedsBlank(PdfSectionBreak kind)
     {
-        var noteNode = _env.CreateNode("Note", null);
-        var y = top;
-        foreach (var paragraph in note.Paragraphs)
-        {
-            paragraph.Node = _env.CreateNode("P", noteNode);
-            foreach (var line in paragraph.Lines)
-            {
-                new LineDrawer(paragraph, line, cursor.Left, y, paragraph.Node, PdfArtifactKind.Layout, page.Commands).Draw();
-                y -= line.Height;
-            }
+        var nextIsOdd = ((Pages.Count + 1) & 1) == 1;
+        return kind == PdfSectionBreak.OddPage ? !nextIsOdd : nextIsOdd;
+    }
 
-            y -= paragraph.Style.SpaceAfter;
+    /// <summary>Adds a blank page to the section before, numbered as one of its pages.</summary>
+    /// <param name="previous">The section before.</param>
+    /// <param name="info">The section that needs the blank page.</param>
+    private void AddBlank(SectionInfo previous, SectionInfo info)
+    {
+        _section = previous;
+        _sectionPage++;
+        _display++;
+        var blank = AddPage(previous);
+        blank.IsBlank = true;
+        blank.ShowsRunningContent = info.Section.RunningContentOnBlankPages;
+        previous.PageCount = _sectionPage;
+    }
+
+    /// <summary>Adds a page to the document and sets the values its fields show.</summary>
+    /// <param name="info">The section the page belongs to.</param>
+    /// <returns>The page.</returns>
+    private PagePlan AddPage(SectionInfo info)
+    {
+        var page = new PagePlan(Pages.Count + 1, info, _sectionPage, _display);
+        Pages.Add(page);
+        SetFields(info, page);
+        return page;
+    }
+
+    /// <summary>Sets the values fields show on a page, with the counts the pass before found.</summary>
+    /// <param name="info">The section being laid out.</param>
+    /// <param name="page">The page.</param>
+    private void SetFields(SectionInfo info, PagePlan page)
+    {
+        var previous = _env.Shared.Previous;
+        var pageCount = previous?.PageCount is > 0 and var known ? known : page.Number;
+        var sectionCount = previous?.GetSectionPageCount(info.Number) is > 0 and var count ? count : _sectionPage;
+        _env.Fields = new(_display, info.Setup.PageNumberFormat, pageCount, info.Number, sectionCount, _env.Now, _env.Document.Title, _env.Document.Author)
+        {
+            PhysicalNumber = page.Number,
+            Shared = _env.Shared,
+        };
+    }
+
+    /// <summary>Works out the text area of a page from its section's setup and the room its header and footer take.</summary>
+    /// <param name="info">The section.</param>
+    /// <param name="page">The page.</param>
+    /// <returns>The text area.</returns>
+    private PageGeometry GetGeometry(SectionInfo info, PagePlan page)
+    {
+        var sizes = GetSizes(info, page.SectionPage, page.DisplayNumber);
+        var geometry = PageGeometry.For(info.Setup, page.Number, sizes.HeaderHeight, sizes.FooterHeight);
+        if (geometry.Width <= 1F || geometry.Height <= 1F)
+        {
+            var message = $"The margins, header and footer of section {info.Number} leave no room for text on page {page.Number}.";
+            _env.Report(PdfComposeIssue.InvalidGeometry, PdfComposeSeverity.Error, message, null, page.Number);
         }
 
-        return y;
+        return geometry;
     }
 }

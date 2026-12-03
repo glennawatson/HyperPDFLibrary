@@ -70,6 +70,15 @@ internal sealed class Atom
     /// <summary>Gets or sets the structure node the atom belongs to when it is not the paragraph's, such as a list label's, or <see langword="null"/>.</summary>
     internal StructNode? Node { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether a line may break after the atom even though the next one joins it, such as after a hyphen or between two ideographs.</summary>
+    internal bool BreakAfter { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether a hyphen is drawn after the atom when a line breaks there, at a soft hyphen or a hyphenation point.</summary>
+    internal bool HyphenAfter { get; set; }
+
+    /// <summary>Gets or sets what an <see cref="AtomKind.Object"/> draws, given its structure parent and artifact kind, in points from the left of its baseline.</summary>
+    internal Func<StructNode?, PdfArtifactKind, List<DrawCommand>>? Drawing { get; set; }
+
     /// <summary>Makes a copy that holds different text, with the same formatting and measuring.</summary>
     /// <param name="text">The text.</param>
     /// <returns>The copy, which still needs measuring.</returns>
@@ -87,5 +96,7 @@ internal sealed class Atom
         Bookmark = Bookmark,
         IsSmallCapital = IsSmallCapital,
         Node = Node,
+        BreakAfter = BreakAfter,
+        HyphenAfter = HyphenAfter,
     };
 }

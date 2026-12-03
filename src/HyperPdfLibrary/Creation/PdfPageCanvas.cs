@@ -371,6 +371,18 @@ public ref struct PdfPageCanvas
         (_annotations ??= []).Add(annotation);
     }
 
+    /// <summary>Embeds a file and associates it with this page (<c>/AF</c> of the page, ISO 32000-2 14.13), such as the data a chart on the page shows.</summary>
+    /// <param name="spec">The file.</param>
+    /// <returns>The file specification's object.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="spec"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The name is empty or the MIME type is not valid.</exception>
+    /// <exception cref="ObjectDisposedException">The page was already finished or disposed.</exception>
+    public PdfObjectId AddAssociatedFile(HyperPdfLibrary.Document.PdfAttachmentSpec spec)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _finished) != 0, typeof(PdfPageCanvas));
+        return _creator.AddPageAssociatedFile(_page, spec);
+    }
+
     /// <summary>Starts marked content that belongs to a structure element (ISO 32000-2 14.7.4); close it with <see cref="EndContent"/>.</summary>
     /// <param name="element">The element the content belongs to.</param>
     /// <exception cref="ArgumentNullException"><paramref name="element"/> is <see langword="null"/>.</exception>
