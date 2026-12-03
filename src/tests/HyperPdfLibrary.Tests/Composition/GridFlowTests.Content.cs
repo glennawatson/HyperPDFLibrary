@@ -19,6 +19,12 @@ public sealed partial class GridFlowTests
     /// <summary>The grey of the shaded cell.</summary>
     private const float PaleGray = 0.9F;
 
+    /// <summary>The name of the layer inside the cell.</summary>
+    private const string CellLayer = "cells";
+
+    /// <summary>The number of lines that leave less than a line of room at the foot of the first page.</summary>
+    private const int FillLines = 9;
+
     /// <summary>The side of the test image in pixels.</summary>
     private const int ImagePixels = 4;
 
@@ -65,6 +71,41 @@ public sealed partial class GridFlowTests
         await Assert.That(commands.OfType<FormWidgetCommand>().Count()).IsEqualTo(1);
         await Assert.That(commands.OfType<PathCommand>().Count()).IsEqualTo(1);
         await Assert.That(pages.TrueForAll(static p => p.Commands.OfType<FillCommand>().Any())).IsTrue();
+    }
+
+    /// <summary>A split cell keeps a layered paragraph with files, whose layer and file markers take no room, on its first part.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task LayeredContentInSplitCellsIsKept()
+    {
+        var data = new HyperPdfLibrary.Document.PdfAttachmentSpec("cell.txt", "1"u8.ToArray());
+        var layered = PdfParagraph.Of("layered") with { Layer = CellLayer, AssociatedFiles = [data] };
+        var grid = new PdfGrid([PdfGridColumn.Star(1F)], [new([new PdfGridCell([layered, PdfParagraph.Of(Lines(TallLines))])])]);
+
+        var pages = CompositionKit.Layout(Compose(grid) with { Layers = [new(CellLayer)] }).Pages;
+
+        await Assert.That(pages[0].Commands.OfType<LayerCommand>().Count()).IsEqualTo(Two);
+        await Assert.That(pages[0].Commands.OfType<AssociatedFileCommand>().Count()).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// A group of rows joined by a tall spanning cell starts on the next page when no line of it fits at the foot of a page, and a
+    /// cell of its second row is drawn only once the split reaches it.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task SpanningGroupsWaitForRoom()
+    {
+        var spanning = new PdfGridCell([PdfParagraph.Of(Lines(TallLines))]) { RowSpan = Two };
+        var rows = new PdfGridRow[] { new([spanning, PdfGridCell.Of("top right")]), PdfGridRow.Of("lower right") };
+        var grid = new PdfGrid([PdfGridColumn.Star(1F), PdfGridColumn.Star(1F)], rows);
+
+        var pages = CompositionKit.Layout(Compose(PdfParagraph.Of(Lines(FillLines)), grid)).Pages;
+        var seen = AllText(pages);
+
+        await Assert.That(CompositionKit.TextOf(pages[0]).Exists(static t => t.Text == Line(0) && t.X > CompositionKit.Margin)).IsFalse();
+        await Assert.That(seen.Count(static t => t == "lower right")).IsEqualTo(1);
+        await Assert.That(seen.Count(static t => t == "top right")).IsEqualTo(1);
     }
 
     /// <summary>A drawing of a line and a path.</summary>

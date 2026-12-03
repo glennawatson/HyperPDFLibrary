@@ -44,6 +44,19 @@ public sealed class AtomBuilderTests
         await Assert.That(Words(paragraph)).IsEqualTo(expected);
     }
 
+    /// <summary>A tab inline moves the next word along the line, and a line break inline starts a new line.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task TabAndLineBreakInlinesMoveTheText()
+    {
+        var paragraph = PdfParagraph.Of(new PdfRun("a"), PdfTab.Instance, new PdfRun("b"), PdfLineBreak.Instance, new PdfRun("c"));
+
+        var texts = Texts(CompositionKit.CreateCreator(false), paragraph);
+
+        await Assert.That(texts[1].X).IsGreaterThan(texts[0].X + Side);
+        await Assert.That(texts[2].Y).IsLessThan(texts[0].Y);
+    }
+
     /// <summary>A word with a character that is not a letter is not hyphenated.</summary>
     /// <returns>A task.</returns>
     [Test]

@@ -22,12 +22,8 @@ internal sealed record SvgCommand(StructNode? Node, PdfArtifactKind Artifact, Pd
     /// <inheritdoc/>
     internal override void Write(ref PdfPageCanvas canvas, RenderState state)
     {
+        // The parser gives every picture a size above zero, falling back to the default size.
         var scene = Image.Scene;
-        if (scene.Width <= 0F || scene.Height <= 0F)
-        {
-            return;
-        }
-
         var form = state.GetSvgForm(Image);
         canvas.DrawForm(form, Box.Width / scene.Width, 0F, 0F, Box.Height / scene.Height, Box.X, Box.Y);
     }

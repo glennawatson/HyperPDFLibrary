@@ -15,6 +15,9 @@ public sealed class PdfCrossReferenceTests
     /// <summary>The id of the figure.</summary>
     private const string FigureId = "fig-map";
 
+    /// <summary>A page past the end of the one-page documents.</summary>
+    private const int MissingPage = 9;
+
     /// <summary>A reference to a caption shows its label and number, even when the caption comes later.</summary>
     /// <returns>A task.</returns>
     [Test]
@@ -55,6 +58,37 @@ public sealed class PdfCrossReferenceTests
         var (pdf, _) = await CompositionKit.WriteAsync(creator, composition, null);
 
         await Assert.That(await Creation.CreatedFiles.TextOfAsync(pdf, 0)).Contains(expected);
+    }
+
+    /// <summary>A reference to a bookmark, which has no text or label, shows the bookmark's page.</summary>
+    /// <param name="display">What the reference shows.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    [Arguments(PdfReferenceDisplay.Text)]
+    [Arguments(PdfReferenceDisplay.Label)]
+    public async Task ReferencesToBookmarksShowThePage(PdfReferenceDisplay display)
+    {
+        var creator = CompositionKit.CreateCreator(false);
+        var reference = new PdfCrossReference(FigureId) { Display = display };
+        var marked = PdfParagraph.Of(new PdfBookmark(FigureId), new PdfRun("marked"));
+        var composition = CompositionKit.Compose(creator, PageHeight, PdfParagraph.Of(new PdfRun("See "), reference, new PdfRun(".")), marked);
+
+        var (pdf, _) = await CompositionKit.WriteAsync(creator, composition, null);
+
+        await Assert.That(await Creation.CreatedFiles.TextOfAsync(pdf, 0)).Contains("See 1.");
+    }
+
+    /// <summary>A link to a page goes to that page, and a link to a page past the end is reported.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task LinksToPagesAreCheckedAgainstThePageCount()
+    {
+        var creator = CompositionKit.CreateCreator(false);
+        var paragraph = PdfParagraph.Of(PdfHyperlink.To(PdfLinkTarget.ToPage(1), "first"), new PdfRun(" "), PdfHyperlink.To(PdfLinkTarget.ToPage(MissingPage), "missing"));
+
+        var (_, report) = await CompositionKit.WriteAsync(creator, CompositionKit.Compose(creator, PageHeight, paragraph), null);
+
+        await Assert.That(report.Diagnostics.Single().Issue).IsEqualTo(PdfComposeIssue.MissingTarget);
     }
 
     /// <summary>A reference to a target that does not exist shows question marks and is reported.</summary>

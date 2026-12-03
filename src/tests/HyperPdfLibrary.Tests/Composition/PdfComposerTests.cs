@@ -98,6 +98,32 @@ public sealed class PdfComposerTests
         await Assert.That(fields.Length).IsEqualTo(CheckBoxes);
     }
 
+    /// <summary>Radio buttons of one name become one field whose value is the checked button's export value, or its place when it has none.</summary>
+    /// <param name="exportValue">The checked button's export value, or <see langword="null"/>.</param>
+    /// <param name="expected">The field's expected value.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    [Arguments("yes", "yes")]
+    [Arguments(null, "Choice2")]
+    public async Task RadioButtonsTakeTheCheckedValue(string? exportValue, string expected)
+    {
+        var creator = CompositionKit.CreateCreator(true);
+        var paragraph = PdfParagraph.Of(
+            new PdfFormField(PdfFieldType.RadioButton, "pick") { ExportValue = "no" },
+            new PdfRun(" or "),
+            new PdfFormField(PdfFieldType.RadioButton, "pick") { ExportValue = exportValue, IsChecked = true },
+            new PdfRun(" Name "),
+            new PdfFormField(PdfFieldType.Text, "name") { Value = "Ann" });
+        var (pdf, report) = await CompositionKit.WriteAsync(creator, CompositionKit.Compose(creator, PageHeight, paragraph), null);
+
+        using var document = PdfDocumentReader.Open(pdf, null);
+        var fields = PdfComposer.AddFormFields(document, report, CancellationToken.None);
+
+        await Assert.That(fields.Length).IsEqualTo(TwoPages);
+        await Assert.That(report.FormWidgets.Count).IsEqualTo(CheckBoxes + 1);
+        await Assert.That(ComposedFormFields.CreateDefinitions(report).Single(static d => d.Type == PdfFieldType.RadioButton).Value).IsEqualTo(expected);
+    }
+
     /// <summary>Print-only form controls are drawn but make no widgets.</summary>
     /// <returns>A task.</returns>
     [Test]

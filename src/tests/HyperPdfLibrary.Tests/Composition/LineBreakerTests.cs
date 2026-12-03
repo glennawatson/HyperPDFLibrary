@@ -24,6 +24,9 @@ public sealed class LineBreakerTests
     /// <summary>A text size at which a few letters fill a line.</summary>
     private const float HugeSize = 80F;
 
+    /// <summary>A text size at which one letter is wider than a line.</summary>
+    private const float GiantSize = 300F;
+
     /// <summary>A word of capitals wider than a line at the huge size.</summary>
     private const string WideWord = "WWWWW";
 
@@ -104,15 +107,16 @@ public sealed class LineBreakerTests
 
     /// <summary>A word wider than a whole line is cut between characters, and a single character too wide stays whole.</summary>
     /// <param name="word">The word.</param>
+    /// <param name="size">The text size.</param>
     /// <param name="pieces">The number of lines it is expected on.</param>
     /// <returns>A task.</returns>
     [Test]
-    [Arguments(WideWord, 2)]
-    [Arguments("W", 1)]
-    [Arguments("Å̊", 1)]
-    public async Task WordsWiderThanALineAreCut(string word, int pieces)
+    [Arguments(WideWord, HugeSize, 2)]
+    [Arguments("W", GiantSize, 1)]
+    [Arguments("Å̊", GiantSize, 1)]
+    public async Task WordsWiderThanALineAreCut(string word, float size, int pieces)
     {
-        var texts = Texts(PdfParagraph.Of(word) with { CharacterFormat = new() { Size = HugeSize } });
+        var texts = Texts(PdfParagraph.Of(word) with { CharacterFormat = new() { Size = size } });
 
         await Assert.That(texts.Select(static t => t.Y).Distinct().Count()).IsEqualTo(pieces);
         await Assert.That(string.Concat(texts.Select(static t => t.Text))).IsEqualTo(word);
@@ -170,7 +174,9 @@ public sealed class LineBreakerTests
     public async Task TextWithoutATypefaceIsRefused(string text)
     {
         var creator = CompositionKit.CreateCreator(false);
-        var composition = new PdfComposition(new(), [new PdfSection([PdfParagraph.Of(text)]) { Setup = CompositionKit.CreateSetup(PageHeight) }]);
+        var styles = new PdfStyleSheet();
+        styles.Add(new(PdfStyleNames.Normal) { Character = new() { Size = HugeSize } });
+        var composition = new PdfComposition(styles, [new PdfSection([PdfParagraph.Of(text)]) { Setup = CompositionKit.CreateSetup(PageHeight) }]);
 
         await Assert.That(() => PdfComposer.Plan(creator, composition, null, CancellationToken.None)).Throws<InvalidOperationException>();
     }
