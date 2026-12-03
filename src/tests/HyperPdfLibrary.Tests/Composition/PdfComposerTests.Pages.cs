@@ -97,6 +97,43 @@ public sealed partial class PdfComposerTests
         await Assert.That(parts.Root!.Children.Length).IsEqualTo(TwoPages);
     }
 
+    /// <summary>A blank page added so a section starts on an odd page shows no header unless the section asks for it.</summary>
+    /// <param name="onBlank">Whether the section shows its running content on blank pages.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task BlankPagesShowRunningContentOnlyWhenAsked(bool onBlank)
+    {
+        var creator = CompositionKit.CreateCreator(false);
+        var header = PdfRunningContent.Of(PdfParagraph.Of("Header"));
+        var first = new PdfSection([PdfParagraph.Of("one")]) { Setup = CompositionKit.CreateSetup(PageHeight), Header = header };
+        var second = new PdfSection([PdfParagraph.Of("two")])
+        {
+            Setup = CompositionKit.CreateSetup(PageHeight),
+            Header = header,
+            Break = PdfSectionBreak.OddPage,
+            RunningContentOnBlankPages = onBlank,
+        };
+
+        var (pdf, report) = await CompositionKit.WriteAsync(creator, new(CompositionKit.CreateStyles(creator), [first, second]), null);
+
+        await Assert.That(report.PageCount).IsEqualTo(ThreePages);
+        await Assert.That((await Creation.CreatedFiles.TextOfAsync(pdf, 1)).Contains("Header", StringComparison.Ordinal)).IsEqualTo(onBlank);
+    }
+
+    /// <summary>A composition without form controls makes no fields.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task CompositionsWithoutControlsMakeNoFields()
+    {
+        var creator = CompositionKit.CreateCreator(false);
+        var (pdf, report) = await CompositionKit.WriteAsync(creator, CompositionKit.Compose(creator, PageHeight, PdfParagraph.Of("plain")), null);
+        using var document = PdfDocumentReader.Open(pdf, null);
+
+        await Assert.That(PdfComposer.AddFormFields(document, report, CancellationToken.None)).IsEmpty();
+    }
+
     /// <summary>Makes a one-page document of words, to use as stationery.</summary>
     /// <param name="words">The words.</param>
     /// <returns>The document.</returns>
