@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsBenchmarkProject>true</IsBenchmarkProject>
+    <IsPackable>false</IsPackable>
+    <Description>Allocation and throughput benchmarks for HyperPdfLibrary.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\HyperPdfLibrary\HyperPdfLibrary.csproj" />
+    <ProjectReference Include="..\..\HyperPdfLibrary.Render.Managed\HyperPdfLibrary.Render.Managed.csproj" />
+    <ProjectReference Include="..\..\HyperPdfLibrary.Render.Skia\HyperPdfLibrary.Render.Skia.csproj" />
+    <ProjectReference Include="..\..\tests\HyperPdf.TestAssets\HyperPdf.TestAssets.csproj" />
+    <PackageReference Include="BenchmarkDotNet" />
+  </ItemGroup>
+
+  <!-- The test file builders the benchmarks share with the library tests. -->
+  <ItemGroup>
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Graphics\Jpx\JpxTest*.cs" Link="Jpx\%(Filename)%(Extension)" />
+    <Compile Include="..\..\tools\JpxHtTableBuilder.cs" Link="Jpx\JpxHtTableBuilder.cs" />
+    <EmbeddedResource Include="..\..\HyperPdfLibrary\Graphics\Images\Jpx\Data\T814CxtVlc.txt" LogicalName="T814CxtVlc.txt" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Editing\CarryTestDocuments.cs" Link="Editing\CarryTestDocuments.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Editing\EditingTestDocuments.cs" Link="Editing\EditingTestDocuments.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Rendering\RenderTestPdf.cs" Link="Rendering\RenderTestPdf.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Security\PublicKeyPdf.cs" Link="Security\PublicKeyPdf.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Security\PublicKeyCipher.cs" Link="Security\PublicKeyCipher.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Security\EcdhRecipients.cs" Link="Security\EcdhRecipients.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Security\AesGcmPdf.cs" Link="Security\AesGcmPdf.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Security\AesGcmLayout.cs" Link="Security\AesGcmLayout.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Security\MacPdf.cs" Link="Security\MacPdf.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Security\MacToken.cs" Link="Security\MacToken.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Security\MacDer.cs" Link="Security\MacDer.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Security\MacProtection.cs" Link="Security\MacProtection.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Security\PdfBytes.cs" Link="Security\PdfBytes.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Syntax\RawPdf.cs" Link="Syntax\RawPdf.cs" />
+    <EmbeddedResource Include="..\..\tests\HyperPdfLibrary.Tests\Security\Data\*" LogicalName="HyperPdfLibrary.Tests.Security.Ecdh.%(Filename)%(Extension)" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Signatures\Sha3Signatures.cs" Link="Signatures\Sha3Signatures.cs" />
+    <EmbeddedResource Include="..\..\tests\HyperPdfLibrary.Tests\Signatures\Data\*" LogicalName="HyperPdfLibrary.Tests.Signatures.Sha3.%(Filename)%(Extension)" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Signatures\EcSignatures.cs" Link="Signatures\EcSignatures.cs" />
+    <EmbeddedResource Include="..\..\tests\HyperPdfLibrary.Tests\Signatures\EcData\*" LogicalName="HyperPdfLibrary.Tests.Signatures.Ec.%(Filename)%(Extension)" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Robustness\LinearizedDocuments.cs" Link="Robustness\LinearizedDocuments.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Robustness\SeededRandom.cs" Link="Robustness\SeededRandom.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Conformance\PdfAFixtures.cs" Link="Conformance\PdfAFixtures.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Conformance\PdfAFixtureLevel.cs" Link="Conformance\PdfAFixtureLevel.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Conformance\PdfAFixtureImage.cs" Link="Conformance\PdfAFixtureImage.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Conformance\ConformancePdf.cs" Link="Conformance\ConformancePdf.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Filters\SampleRandom.cs" Link="Filters\SampleRandom.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Pdf20\Pdf20TestPdf.cs" Link="Pdf20\Pdf20TestPdf.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Graphics\IccTestProfileBuilder.cs" Link="Graphics\IccTestProfileBuilder.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Graphics\IccCmykFixture.cs" Link="Graphics\IccCmykFixture.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Graphics\IccReference.cs" Link="Graphics\IccReference.cs" />
+  </ItemGroup>
+</Project>

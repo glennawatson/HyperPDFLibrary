@@ -70,6 +70,7 @@
     <InternalsVisibleTo Include="HyperPdf.Engine" />
     <InternalsVisibleTo Include="HyperPdf.Engine.Tests" />
     <InternalsVisibleTo Include="HyperPdf.Benchmarks" />
+    <InternalsVisibleTo Include="HyperPdfLibrary.Benchmarks" />
   </ItemGroup>
 
   <!-- The CMS digest and SHAKE256 checks are shared with HyperPdf.Core's signature verifier, which cannot reference

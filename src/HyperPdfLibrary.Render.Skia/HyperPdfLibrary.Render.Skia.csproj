@@ -27,6 +27,7 @@
     <InternalsVisibleTo Include="HyperPdfLibrary.Tests" />
     <InternalsVisibleTo Include="HyperPdf.Engine.Tests" />
     <InternalsVisibleTo Include="HyperPdf.Benchmarks" />
+    <InternalsVisibleTo Include="HyperPdfLibrary.Benchmarks" />
   </ItemGroup>
   <ItemGroup>
     <None Include="$(MSBuildThisFileDirectory)../../README.md" Pack="true" PackagePath="README.md" Visible="false" />

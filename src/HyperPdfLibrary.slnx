@@ -2,6 +2,9 @@
   <Project Path="HyperPdfLibrary/HyperPdfLibrary.csproj" />
   <Project Path="HyperPdfLibrary.Render.Managed/HyperPdfLibrary.Render.Managed.csproj" />
   <Project Path="HyperPdfLibrary.Render.Skia/HyperPdfLibrary.Render.Skia.csproj" />
+  <Folder Name="/Benchmarks/">
+    <Project Path="benchmarks/HyperPdfLibrary.Benchmarks/HyperPdfLibrary.Benchmarks.csproj" />
+  </Folder>
   <Folder Name="/Examples/">
     <Project Path="examples/HyperPdf.Examples.csproj" />
   </Folder>
