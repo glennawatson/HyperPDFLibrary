@@ -38,7 +38,11 @@ public sealed class PdfCompositionException : Exception
     /// <summary>Writes the message for a failed report.</summary>
     /// <param name="report">The report.</param>
     /// <returns>The message.</returns>
-    private static string Describe(PdfComposeReport? report) => report is null || report.Diagnostics.Count == 0
-        ? "The composition failed."
-        : $"The composition failed with {report.Diagnostics.Count} notes; the first is: {report.Diagnostics[0].Message}";
+    private static string Describe(PdfComposeReport report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        return report.Diagnostics.Count == 0
+            ? "The composition failed."
+            : $"The composition failed with {report.Diagnostics.Count} notes; the first is: {report.Diagnostics[0].Message}";
+    }
 }

@@ -41,13 +41,13 @@ internal sealed class LayoutPasses
     /// <param name="cancellationToken">Cancels the layout between passes, blocks and pages.</param>
     /// <returns>The last pass.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
-    /// <exception cref="UnreachableException">Never: the last pass always returns.</exception>
     internal static LayoutPasses Run(PdfComposition composition, PdfComposeOptions options, bool tagged, CancellationToken cancellationToken)
     {
         var now = (options.Clock ?? TimeProvider.System).GetUtcNow();
         var limit = Math.Max(1, options.MaximumPasses);
         LayoutResolution? previous = null;
-        for (var pass = 1; pass <= limit; pass++)
+        var pass = 1;
+        while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var shared = new LayoutShared(options, previous);
@@ -56,20 +56,20 @@ internal sealed class LayoutPasses
             layout.Run();
             ReferenceCycles.Check(env);
             var settled = !shared.UsesForwardValues || (previous is not null && shared.Current.SameAs(previous));
-            if (!settled && pass == limit)
-            {
-                var message = $"Page numbers, contents or references still changed after {limit} layout passes; the last pass was kept, so some may be out of date.";
-                env.Report(PdfComposeIssue.LayoutNotSettled, PdfComposeSeverity.Warning, message);
-            }
-
-            if (settled || pass == limit)
+            if (settled)
             {
                 return new(env, layout, pass);
             }
 
-            previous = shared.Current;
-        }
+            if (pass == limit)
+            {
+                var message = $"Page numbers, contents or references still changed after {limit} layout passes; the last pass was kept, so some may be out of date.";
+                env.Report(PdfComposeIssue.LayoutNotSettled, PdfComposeSeverity.Warning, message);
+                return new(env, layout, pass);
+            }
 
-        throw new UnreachableException("The last pass always returns.");
+            previous = shared.Current;
+            pass++;
+        }
     }
 }
