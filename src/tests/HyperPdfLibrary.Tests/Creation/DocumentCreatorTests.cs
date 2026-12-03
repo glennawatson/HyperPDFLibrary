@@ -13,7 +13,7 @@ using HyperPdfLibrary.Tests.Optimizing;
 namespace HyperPdfLibrary.Tests.Creation;
 
 /// <summary>New documents created from text, images and existing pages.</summary>
-public sealed class DocumentCreatorTests
+public sealed partial class DocumentCreatorTests
 {
     /// <summary>The width of the test pages.</summary>
     private const float PageWidth = 200F;
