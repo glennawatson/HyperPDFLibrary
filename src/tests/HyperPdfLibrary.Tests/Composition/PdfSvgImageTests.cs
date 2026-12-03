@@ -13,7 +13,7 @@ using HyperPdfLibrary.Tests.Rendering;
 namespace HyperPdfLibrary.Tests.Composition;
 
 /// <summary>Checks reading SVG, the limits that keep hostile SVG out, and the vector content it draws.</summary>
-public sealed class PdfSvgImageTests
+public sealed partial class PdfSvgImageTests
 {
     /// <summary>The height of the test pages.</summary>
     private const float PageHeight = 300F;
@@ -173,7 +173,7 @@ public sealed class PdfSvgImageTests
         await Assert.That(segments[^1].Kind).IsEqualTo(SvgSegmentKind.Close);
     }
 
-    /// <summary>A picture drawn twice in one document is written once, as a form both places share.</summary>
+    /// <summary>A picture drawn twice in one document is written once, as a vector form both places share.</summary>
     /// <returns>A task.</returns>
     [Test]
     public async Task PicturesAreWrittenOnce()
@@ -186,7 +186,10 @@ public sealed class PdfSvgImageTests
         using var document = PdfDocumentReader.Open(pdf, null);
         var page = PdfDocumentPages.GetPage(document, 0);
 
-        await Assert.That(page.Resources!.GetDictionary(KnownName.XObject)!.Count).IsEqualTo(1);
+        var pictures = page.Resources!.GetDictionary(KnownName.XObject)!;
+
+        await Assert.That(pictures.Count).IsEqualTo(1);
+        await Assert.That(pictures.GetStream(pictures.GetKeyAt(0))!.Dictionary.IsName(KnownName.Subtype, KnownName.Form)).IsTrue();
     }
 
     /// <summary>Fills render in the colours and places the SVG gives them.</summary>
