@@ -15,6 +15,9 @@ public sealed class PdfMathTests
     /// <summary>A nesting deeper than formulas are read or laid out.</summary>
     private const int TooDeep = 70;
 
+    /// <summary>The number of parts of the formula of operators.</summary>
+    private const int OperatorFormulaParts = 6;
+
     /// <summary>MathML using every element the reader knows.</summary>
     private const string Everything = """
         <math><semantics><mrow>
@@ -90,6 +93,33 @@ public sealed class PdfMathTests
         await Assert.That(report.Diagnostics).IsEmpty();
         await Assert.That(page.Commands.OfType<PathCommand>().Count()).IsGreaterThan(0);
         await Assert.That(page.Commands.OfType<TextCommand>().Count(static t => t.Text == "r")).IsEqualTo(1);
+    }
+
+    /// <summary>An operator leading a row, a tight one and a long one get the spacing they need.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task OperatorsAreSpaced()
+    {
+        var formula = PdfMath.FromMathML("<math><mo>-</mo><mi>a</mi><mo>(</mo><mi>b</mi><mo>&lt;=</mo><mi>c</mi></math>");
+        var creator = CompositionKit.CreateCreator(false);
+
+        var page = CompositionKit.Layout(CompositionKit.Compose(creator, PageHeight, PdfParagraph.Of(formula))).Pages[0];
+
+        await Assert.That(page.Commands.OfType<TextCommand>().Count()).IsEqualTo(OperatorFormulaParts);
+    }
+
+    /// <summary>A formula in text with no typeface is refused.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task FormulasWithoutATypefaceAreRefused()
+    {
+        var creator = CompositionKit.CreateCreator(false);
+        var styles = new PdfStyleSheet();
+        styles.Add(new(PdfStyleNames.Normal) { Character = new() { Size = PageHeight / OperatorFormulaParts } });
+        var paragraph = PdfParagraph.Of(new PdfMath(PdfMathText.Identifier("x")));
+        var composition = new PdfComposition(styles, [new PdfSection([paragraph]) { Setup = CompositionKit.CreateSetup(PageHeight) }]);
+
+        await Assert.That(() => PdfComposer.Plan(creator, composition, null, CancellationToken.None)).Throws<InvalidOperationException>();
     }
 
     /// <summary>Makes rows nested one in another.</summary>

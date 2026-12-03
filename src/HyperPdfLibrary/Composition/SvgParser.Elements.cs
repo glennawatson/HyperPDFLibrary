@@ -120,9 +120,10 @@ internal sealed partial class SvgParser
         }
 
         WarnUnsupportedAttributes(element);
-        if (!SvgValues.TryReadTransform(element.Attribute("transform")?.Value, out var local))
+        var transformText = element.Attribute("transform")?.Value;
+        if (!SvgValues.TryReadTransform(transformText, out var local))
         {
-            Warn($"A transform '{element.Attribute("transform")?.Value}' could not be read; the parts after the error were skipped.");
+            Warn($"A transform '{transformText}' could not be read; the parts after the error were skipped.");
         }
 
         var transform = local * parentTransform;
