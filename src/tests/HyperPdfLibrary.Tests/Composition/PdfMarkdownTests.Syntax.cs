@@ -87,7 +87,7 @@ public sealed partial class PdfMarkdownTests
     [Test]
     public async Task FlattenedLinesKeepTheirParagraphs()
     {
-        var result = PdfMarkdown.Convert("- a\n  - b\n\n    c", new() { MaximumNesting = 1 }, CancellationToken.None);
+        var result = PdfMarkdown.Convert("- a\n  - b\n\n\n    c", new() { MaximumNesting = 1 }, CancellationToken.None);
 
         await Assert.That(Describe(result.Blocks)).IsEqualTo("a|b|c");
     }

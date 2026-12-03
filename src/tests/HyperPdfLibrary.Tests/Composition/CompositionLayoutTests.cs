@@ -116,6 +116,19 @@ public sealed class CompositionLayoutTests
         await Assert.That(CompositionKit.TextOf(pages[1]).Count).IsEqualTo(1);
     }
 
+    /// <summary>A three line paragraph with room for two moves whole, since keeping two back for the next page would leave one.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task ThreeLineParagraphsWithRoomForTwoMoveWhole()
+    {
+        var composition = Compose(PageFor(RoomFor(ThreeLinesOfRoom)), PlainLine("first"), Plain(ThreeLines, true));
+
+        var pages = CompositionKit.Layout(composition).Pages;
+
+        await Assert.That(CompositionKit.TextOf(pages[0]).Count).IsEqualTo(1);
+        await Assert.That(CompositionKit.TextOf(pages[1]).Count).IsEqualTo(ThreeLineCount);
+    }
+
     /// <summary>A paragraph that would start the foot of a page with a single line moves to the next page.</summary>
     /// <returns>A task.</returns>
     [Test]
