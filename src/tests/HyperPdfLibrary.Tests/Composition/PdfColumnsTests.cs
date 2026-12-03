@@ -127,6 +127,23 @@ public sealed class PdfColumnsTests
         await Assert.That(emptyRules).IsEqualTo(0);
     }
 
+    /// <summary>Column widths of the wrong count, not above zero or not finite give equal columns, with a warning.</summary>
+    /// <param name="widths">The widths.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    [Arguments(new[] { 1F })]
+    [Arguments(new[] { 1F, 0F })]
+    [Arguments(new[] { 1F, float.PositiveInfinity })]
+    public async Task BadColumnWidthsGiveEqualColumns(float[] widths)
+    {
+        var creator = CompositionKit.CreateCreator(false);
+        var section = Section(PdfColumns.Of(TwoColumns) with { Widths = widths }, PdfParagraph.Of("text"));
+
+        var report = PdfComposer.Plan(creator, new(CompositionKit.CreateStyles(creator), [section]), null, CancellationToken.None);
+
+        await Assert.That(report.Diagnostics.Any(static d => d.Issue == PdfComposeIssue.InvalidGeometry)).IsTrue();
+    }
+
     /// <summary>Columns whose gap leaves no room are laid out as one column, with a warning.</summary>
     /// <returns>A task.</returns>
     [Test]

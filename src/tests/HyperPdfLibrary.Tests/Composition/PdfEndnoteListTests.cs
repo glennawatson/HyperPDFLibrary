@@ -76,6 +76,18 @@ public sealed class PdfEndnoteListTests
         await Assert.That(CompositionKit.TextOf(pages[0]).Exists(static t => t.Text.Contains("Framed", StringComparison.Ordinal))).IsTrue();
     }
 
+    /// <summary>A paragraph kept with an empty list is measured with nothing after it and stays on its page.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task ParagraphsKeptWithEmptyListsStay()
+    {
+        var kept = PdfParagraph.Of("kept") with { Format = new() { KeepWithNext = true } };
+
+        var pages = Layout(kept, new PdfEndnoteList(), PdfParagraph.Of("after"));
+
+        await Assert.That(pages.Count).IsEqualTo(1);
+    }
+
     /// <summary>Files given to an endnote list are associated with its structure element.</summary>
     /// <returns>A task.</returns>
     [Test]

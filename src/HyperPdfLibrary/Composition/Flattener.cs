@@ -33,7 +33,6 @@ internal sealed class Flattener
     /// <param name="blocks">The blocks.</param>
     /// <param name="scope">Where the blocks are.</param>
     /// <returns>The items, in order.</returns>
-    /// <exception cref="ArgumentException">A block is not supported.</exception>
     internal List<Flowable> Flatten(IReadOnlyList<PdfBlock> blocks, FlattenScope scope)
     {
         var items = new List<Flowable>();
@@ -45,11 +44,24 @@ internal sealed class Flattener
         return items;
     }
 
+    /// <summary>Works out what a barcode block needs.</summary>
+    /// <param name="barcode">The block.</param>
+    /// <returns>The specification.</returns>
+    private static FigureSpec GetBarcodeSpec(PdfBarcodeBlock barcode) => new(
+        barcode.Width,
+        barcode.Height,
+        0F,
+        0F,
+        barcode.Alignment,
+        barcode.SpaceBefore,
+        barcode.SpaceAfter,
+        barcode.AlternativeText ?? barcode.Barcode.Text,
+        (box, node, artifact) => new BarcodeCommand(node, artifact, barcode.Barcode, barcode.Style ?? PdfBarcodeStyle.Default, box));
+
     /// <summary>Adds the items of one block.</summary>
     /// <param name="items">The items so far.</param>
     /// <param name="block">The block.</param>
     /// <param name="scope">Where the block is.</param>
-    /// <exception cref="ArgumentException">The block is not supported.</exception>
     private void Add(List<Flowable> items, PdfBlock block, FlattenScope scope)
     {
         var start = items.Count;
@@ -64,7 +76,6 @@ internal sealed class Flattener
     /// <param name="items">The items so far.</param>
     /// <param name="block">The block.</param>
     /// <param name="scope">Where the block is.</param>
-    /// <exception cref="ArgumentException">The block is not supported.</exception>
     private void AddCore(List<Flowable> items, PdfBlock block, FlattenScope scope)
     {
         switch (block)
@@ -105,7 +116,6 @@ internal sealed class Flattener
     /// <param name="block">The block.</param>
     /// <param name="scope">Where the block is.</param>
     /// <returns>The item.</returns>
-    /// <exception cref="ArgumentException">The block is not supported.</exception>
     private Flowable CreateItem(PdfBlock block, FlattenScope scope) => block switch
     {
         PdfTableOfContents contents => CreateContents(contents, scope),
@@ -123,13 +133,11 @@ internal sealed class Flattener
     /// <param name="block">The block.</param>
     /// <param name="scope">Where the block is.</param>
     /// <returns>The item.</returns>
-    /// <exception cref="ArgumentException">The block is not supported.</exception>
     private FigureFlow CreateFigure(PdfBlock block, FlattenScope scope) => new(_env, GetFigureSpec(block), scope.Indent, scope.Parent);
 
     /// <summary>Works out what a figure block needs.</summary>
     /// <param name="block">The block.</param>
     /// <returns>The specification.</returns>
-    /// <exception cref="ArgumentException">The block is not an image, chart or barcode.</exception>
     private FigureSpec GetFigureSpec(PdfBlock block) => block switch
     {
         PdfImageBlock image => new(
@@ -152,17 +160,9 @@ internal sealed class Flattener
             chart.SpaceAfter,
             chart.AlternativeText ?? chart.Chart.Describe(),
             (box, node, artifact) => new ChartCommand(node, artifact, chart.Chart, chart.Style ?? CreateChartStyle(), box)),
-        PdfBarcodeBlock barcode => new(
-            barcode.Width,
-            barcode.Height,
-            0F,
-            0F,
-            barcode.Alignment,
-            barcode.SpaceBefore,
-            barcode.SpaceAfter,
-            barcode.AlternativeText ?? barcode.Barcode.Text,
-            (box, node, artifact) => new BarcodeCommand(node, artifact, barcode.Barcode, barcode.Style ?? PdfBarcodeStyle.Default, box)),
-        _ => throw new ArgumentException($"The block '{block}' is not supported.", nameof(block)),
+
+        // Every other kind of block is handled before figures, and only this library makes blocks, so what is left is a barcode.
+        _ => GetBarcodeSpec((PdfBarcodeBlock)block),
     };
 
     /// <summary>Makes the style charts use when a chart block names none: the Normal style's typeface at a small size.</summary>
