@@ -49,7 +49,7 @@ internal static class Pdf20ConversionForms
             PdfFormReading.GetWidgets(pdfForm, page, widgets);
             foreach (var widget in widgets)
             {
-                drawn += (all || !HasAppearance(pdfForm, page, widget.Index)) && PdfFormEditing.RegenerateAppearance(pdfForm, page, widget.Index) ? 1 : 0;
+                drawn += (all || !HasAppearance(pdfForm, page, widget.Index)) && PdfFormEditing.RegenerateAppearance(pdfForm, page, widget.Index, session.CancellationToken) ? 1 : 0;
             }
         }
 

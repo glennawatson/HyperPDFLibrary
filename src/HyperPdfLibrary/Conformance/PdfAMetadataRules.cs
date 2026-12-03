@@ -35,7 +35,7 @@ internal static class PdfAMetadataRules
     {
         var document = context.Document;
         var main = PdfAMetadataStreams.Main(document);
-        var mainPacket = main is null ? null : PdfAXmpPacketReader.Read(main.DecodeOrEmpty());
+        var mainPacket = main is null ? null : PdfAXmpPacketReader.Read(main.DecodeOrEmpty(context.CancellationToken));
         if (context.Part == Part1)
         {
             PdfAInfoCrosswalkRules.Check(context, CatalogPacket(document, main, mainPacket));
@@ -65,7 +65,7 @@ internal static class PdfAMetadataRules
         foreach (var other in PdfAMetadataStreams.Others(context.Document, main, context.CancellationToken))
         {
             // veraPDF reads the catalog packet again for each other packet and gives up on the other packet when that fails.
-            var packet = catalogPacket is { IsWellFormed: false } ? PdfAXmpPacket.Malformed : PdfAXmpPacketReader.Read(other.Stream.DecodeOrEmpty());
+            var packet = catalogPacket is { IsWellFormed: false } ? PdfAXmpPacket.Malformed : PdfAXmpPacketReader.Read(other.Stream.DecodeOrEmpty(context.CancellationToken));
             var definitions = packet.ExtensionSchemas is null ? [] : PdfAXmpExtensionDefinitions.Build(packet.ExtensionSchemas, false, mainDefinitions);
             Check(context, new(packet, other.Context, false, mainDefinitions, definitions));
         }

@@ -20,6 +20,9 @@ namespace HyperPdfLibrary.Creation;
 [DebuggerDisplay("PdfPageCanvas: {Width} x {Height}")]
 public ref struct PdfPageCanvas
 {
+    /// <summary>One half, for centring.</summary>
+    private const float Half = 0.5F;
+
     /// <summary>The document being created.</summary>
     private readonly PdfDocumentCreator _creator;
 
@@ -302,6 +305,63 @@ public ref struct PdfPageCanvas
         _content.RestoreState();
     }
 
+    /// <summary>
+    /// Paints a background that reaches the page edges, marked as a background artifact. Call it before other drawing so the
+    /// background stays under the content.
+    /// </summary>
+    /// <param name="background">The colour, edge strips and rectangles.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="background"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A colour or size is not valid.</exception>
+    public void DrawBackground(PdfPageBackground background)
+    {
+        ArgumentNullException.ThrowIfNull(background);
+        background.Validate();
+        BeginOwnArtifact("/Artifact <</Type /Background>> BDC\n"u8);
+        if (background.Color is { } color)
+        {
+            FillRectangle(color.Red, color.Green, color.Blue, 0F, 0F, Width, Height);
+        }
+
+        foreach (var band in background.Bands)
+        {
+            var (x, y, w, h) = band.Edge switch
+            {
+                PdfPageEdge.Top => (0F, Height - band.Size, Width, band.Size),
+                PdfPageEdge.Bottom => (0F, 0F, Width, band.Size),
+                PdfPageEdge.Left => (0F, 0F, band.Size, Height),
+                _ => (Width - band.Size, 0F, band.Size, Height),
+            };
+            FillRectangle(band.Color.Red, band.Color.Green, band.Color.Blue, x, y, w, h);
+        }
+
+        foreach (var rectangle in background.Rectangles)
+        {
+            FillRectangle(rectangle.Color.Red, rectangle.Color.Green, rectangle.Color.Blue, rectangle.X, rectangle.Y, rectangle.Width, rectangle.Height);
+        }
+
+        EndOwnArtifact();
+    }
+
+    /// <summary>
+    /// Paints a watermark centred on its point, turned and see-through, marked as a watermark artifact so it is not part of
+    /// the tagged content. <see cref="PdfWatermark.Placement"/> and <see cref="PdfWatermark.Pages"/> apply to flows only; on
+    /// this page it is painted where the call is made.
+    /// </summary>
+    /// <param name="watermark">The watermark. A text watermark needs its <see cref="PdfWatermark.Font"/>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="watermark"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">A text watermark has no font.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A size, colour or opacity is not valid.</exception>
+    public void DrawWatermark(PdfWatermark watermark)
+    {
+        ArgumentNullException.ThrowIfNull(watermark);
+        if (watermark.Text is not null && watermark.Font is null)
+        {
+            throw new ArgumentException("A text watermark drawn on a page needs a font.", nameof(watermark));
+        }
+
+        DrawWatermark(watermark, watermark.Font!);
+    }
+
     /// <summary>Adds an annotation, such as a link, to the page. The annotation's dictionary is written by the caller.</summary>
     /// <param name="annotation">The annotation's object, made with <see cref="PdfDocumentCreator.Sink"/>.</param>
     /// <exception cref="ObjectDisposedException">The page was already finished or disposed.</exception>
@@ -427,6 +487,94 @@ public ref struct PdfPageCanvas
         _content.Transform(box.Width, 0, 0, box.Height, box.X, box.Y);
         _content.DrawXObject(name.Utf8);
         _content.RestoreState();
+    }
+
+    /// <summary>Paints a watermark, using a font from the flow when the watermark names none.</summary>
+    /// <param name="watermark">The watermark.</param>
+    /// <param name="font">The font for a text watermark.</param>
+    internal void DrawWatermark(PdfWatermark watermark, PdfCanvasFont font)
+    {
+        watermark.Validate();
+        var (sin, cos) = MathF.SinCos(float.DegreesToRadians(watermark.Angle));
+        var centerX = watermark.CenterX ?? (Width * Half);
+        var centerY = watermark.CenterY ?? (Height * Half);
+        BeginOwnArtifact("/Artifact <</Type /Pagination /Subtype /Watermark>> BDC\n"u8);
+        _content.SaveState();
+        if (watermark.Opacity < 1F)
+        {
+            _content.SetGraphicsState(Resources.AddGraphicsState(_creator.GetOpacityState(watermark.Opacity)).Utf8);
+        }
+
+        _content.Transform(cos, sin, -sin, cos, centerX, centerY);
+        if (watermark.Image is { } image)
+        {
+            var width = watermark.ImageWidth ?? (Width * Half);
+            var height = width * image.AspectRatio;
+            DrawImage(image, -width * Half, -height * Half, width, height);
+        }
+        else
+        {
+            var text = watermark.Text.AsSpan();
+            var size = watermark.FontSize;
+            var x = -font.Measure(text, size) * Half;
+            var y = -(font.GetAscent(size) + font.GetDescent(size)) * Half;
+            DrawText(font, size, watermark.Color, x, y, text);
+        }
+
+        _content.RestoreState();
+        EndOwnArtifact();
+    }
+
+    /// <summary>Paints a form XObject that is written later, marked as a pagination artifact of the given subtype.</summary>
+    /// <param name="form">The reserved form object.</param>
+    /// <param name="marker">The artifact's opening operator.</param>
+    internal void DrawPendingForm(PdfObjectId form, ReadOnlySpan<byte> marker)
+    {
+        var name = Resources.AddForm(form);
+        BeginOwnArtifact(marker);
+        _content.DrawXObject(name.Utf8);
+        EndOwnArtifact();
+    }
+
+    /// <summary>Writes this canvas's content to its object as a form XObject the size of the page, instead of adding a page.</summary>
+    /// <exception cref="InvalidOperationException">The canvas was already finished.</exception>
+    internal void FinishAsForm()
+    {
+        if (Interlocked.Exchange(ref _finished, 1) != 0)
+        {
+            throw new InvalidOperationException("The form is already finished.");
+        }
+
+        try
+        {
+            var builder = _creator.Builder;
+            var form = _content.ToFormXObject(builder.Owner, new(0F, 0F, Width, Height), _resources?.ToDictionary() ?? new PdfDictionary(builder.Owner));
+            builder.Set(_page, PdfValue.FromStream(form));
+        }
+        finally
+        {
+            _content.Dispose();
+            _creator.ReturnResources(_resources);
+            _resources = null;
+        }
+    }
+
+    /// <summary>
+    /// Opens an artifact this canvas closes itself. It nests inside any marked content the caller has open, so drawing it
+    /// never needs the caller to close their own content first.
+    /// </summary>
+    /// <param name="marker">The artifact's opening operator.</param>
+    internal void BeginOwnArtifact(ReadOnlySpan<byte> marker)
+    {
+        _content.WriteRaw(marker);
+        _open++;
+    }
+
+    /// <summary>Closes an artifact opened with <see cref="BeginOwnArtifact"/>.</summary>
+    internal void EndOwnArtifact()
+    {
+        _content.EndMarkedContent();
+        _open--;
     }
 
     /// <summary>Strokes a row's top and bottom edges together.</summary>

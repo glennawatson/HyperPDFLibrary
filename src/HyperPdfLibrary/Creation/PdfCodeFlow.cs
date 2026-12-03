@@ -212,7 +212,7 @@ internal static class PdfCodeFlow
         var done = 0;
         while (done < total)
         {
-            var fit = FitLines(run.Top - run.Options.Margin, inset, leading);
+            var fit = FitLines(run.Top - run.PageBottom, inset, leading);
             var remaining = total - done;
             if (fit < remaining && run.Top < run.PageTop && (fit < 1 || (done == 0 && remaining <= FitLines(run.TextHeight, inset, leading))))
             {

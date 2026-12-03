@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Drawing;
 using SkiaSharp;
 
@@ -30,7 +31,12 @@ internal sealed class SkiaDrawingSession : IPdfDrawingSession
     internal TileComposer TileComposer => field ??= new();
 
     /// <inheritdoc/>
-    public unsafe bool DrawPage(IPdfRenderPicture content, IPdfRenderPicture? annotations, Matrix3x2 matrix, PdfTileTarget target, bool grayscale)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool DrawPage(IPdfRenderPicture content, IPdfRenderPicture? annotations, Matrix3x2 matrix, PdfTileTarget target, bool grayscale) =>
+        DrawPage(content, annotations, matrix, target, grayscale, transparent: false);
+
+    /// <inheritdoc/>
+    public unsafe bool DrawPage(IPdfRenderPicture content, IPdfRenderPicture? annotations, Matrix3x2 matrix, PdfTileTarget target, bool grayscale, bool transparent)
     {
         var surface = _surface ??= new RenderSurface();
         BorrowedPixelDrawing.CheckAvailable(surface);
@@ -43,7 +49,7 @@ internal sealed class SkiaDrawingSession : IPdfDrawingSession
                     return false;
                 }
 
-                DrawPageContent(new(surface.Canvas, grayscale ? surface.GrayPaint : null, target.Width, target.Height), content, annotations, matrix, grayscale);
+                DrawPageContent(new(surface.Canvas, grayscale ? surface.GrayPaint : null, target.Width, target.Height), content, annotations, matrix, grayscale, transparent);
                 return true;
             }
             finally
@@ -63,7 +69,7 @@ internal sealed class SkiaDrawingSession : IPdfDrawingSession
         }
 
         var grayPaint = grayscale ? _gpuGrayPaint ??= RenderSurface.CreateGrayPaint() : null;
-        DrawPageContent(new(skiaTarget.Canvas, grayPaint, target.Width, target.Height), content, annotations, matrix, grayscale);
+        DrawPageContent(new(skiaTarget.Canvas, grayPaint, target.Width, target.Height), content, annotations, matrix, grayscale, transparent: false);
         return true;
     }
 
@@ -120,13 +126,14 @@ internal sealed class SkiaDrawingSession : IPdfDrawingSession
     /// <param name="annotations">The optional annotation recording.</param>
     /// <param name="matrix">The page transform.</param>
     /// <param name="grayscale">Whether to convert the replay to grayscale.</param>
-    private static void DrawPageContent(DrawDestination destination, IPdfRenderPicture content, IPdfRenderPicture? annotations, Matrix3x2 matrix, bool grayscale)
+    /// <param name="transparent">Whether the page starts transparent rather than white.</param>
+    private static void DrawPageContent(DrawDestination destination, IPdfRenderPicture content, IPdfRenderPicture? annotations, Matrix3x2 matrix, bool grayscale, bool transparent)
     {
         var (canvas, grayPaint, width, height) = destination;
         var transform = SkiaConversions.ToSkMatrix(matrix);
         var saved = canvas.Save();
         canvas.ClipRect(new(0, 0, width, height));
-        canvas.Clear(White);
+        canvas.Clear(transparent ? SKColor.Empty : White);
         if (grayscale)
         {
             ArgumentNullException.ThrowIfNull(grayPaint);
