@@ -34,7 +34,7 @@ jobs:
       contents: write
       id-token: write
       packages: read
-    uses: glennawatson/actions-common/.github/workflows/workflow-common-release.yml@a5af4fef52ca61ab3dccafb2ae530c75ce6b9218 # main
+    uses: glennawatson/actions-common/.github/workflows/workflow-common-release.yml@b02765590dd7de874cf7373dac27b8d411f288d5 # main
     with:
       solutionFile: HyperPdfLibrary.slnx
       buildOs: ubuntu-latest
@@ -82,7 +82,7 @@ jobs:
     permissions:
       contents: write
     needs: [release, publish-nuget]
-    uses: glennawatson/actions-common/.github/workflows/workflow-common-create-release.yml@a5af4fef52ca61ab3dccafb2ae530c75ce6b9218 # main
+    uses: glennawatson/actions-common/.github/workflows/workflow-common-create-release.yml@b02765590dd7de874cf7373dac27b8d411f288d5 # main
     with:
       version: ${{ needs.release.outputs.semver2 }}
       tag: ${{ needs.release.outputs.tag }}
