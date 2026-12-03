@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Structure.Tagged;
 
@@ -29,11 +30,38 @@ public static class PdfDocumentChunker
     public static IEnumerable<PdfTextChunk> Chunk(PdfDocument document, PdfChunkOptions? options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(document);
+        return ChunkPages(document, Validate(options), cancellationToken);
+    }
+
+    /// <summary>
+    /// Splits a document into chunks like <see cref="Chunk(PdfDocument, PdfChunkOptions?, CancellationToken)"/>, asking the host's
+    /// recogniser for the words of pages that draw only images. Text from those pages is cited as recognised.
+    /// </summary>
+    /// <param name="document">The document.</param>
+    /// <param name="recogniser">The host's text recogniser.</param>
+    /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
+    /// <param name="cancellationToken">Cancels chunking and recognition.</param>
+    /// <returns>The chunks, made as they are asked for.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="document"/> or <paramref name="recogniser"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The size is not positive, or the overlap is negative or not less than half the size.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public static IAsyncEnumerable<PdfTextChunk> ChunkAsync(PdfDocument document, PdfPageRecogniser recogniser, PdfChunkOptions? options, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(recogniser);
+        return ChunkPagesAsync(document, recogniser, Validate(options), cancellationToken);
+    }
+
+    /// <summary>Checks the options.</summary>
+    /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
+    /// <returns>The options to use.</returns>
+    private static PdfChunkOptions Validate(PdfChunkOptions? options)
+    {
         var settings = options ?? PdfChunkOptions.Default;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(settings.MaximumCharacters, nameof(options));
         ArgumentOutOfRangeException.ThrowIfNegative(settings.OverlapCharacters, nameof(options));
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(settings.OverlapCharacters + settings.OverlapCharacters, settings.MaximumCharacters, nameof(options));
-        return ChunkPages(document, settings, cancellationToken);
+        return settings;
     }
 
     /// <summary>Reads the pages and makes the chunks.</summary>
@@ -48,28 +76,74 @@ public static class PdfDocumentChunker
         ChunkUnit? held = null;
         while (pages.MoveNext(cancellationToken))
         {
-            var blocks = SemanticBlocks.Read(pages.Current, pages.Context);
-            for (var i = 0; i < blocks.Count; i++)
-            {
-                held = AddBlock(builder, blocks[i], pages.Current.PageIndex, held, i == 0, i == blocks.Count - 1);
-            }
-
+            held = AddPage(builder, pages, held);
             foreach (var chunk in builder.Take())
             {
                 yield return chunk;
             }
         }
 
-        if (held is not null)
-        {
-            builder.Add(held);
-        }
-
-        builder.Finish();
+        Finish(builder, held);
         foreach (var chunk in builder.Take())
         {
             yield return chunk;
         }
+    }
+
+    /// <summary>Reads the pages, recognising image-only ones, and makes the chunks.</summary>
+    /// <param name="document">The document.</param>
+    /// <param name="recogniser">The host's text recogniser.</param>
+    /// <param name="options">The options.</param>
+    /// <param name="cancellationToken">Cancels chunking and recognition.</param>
+    /// <returns>The chunks.</returns>
+    private static async IAsyncEnumerable<PdfTextChunk> ChunkPagesAsync(
+        PdfDocument document,
+        PdfPageRecogniser recogniser,
+        PdfChunkOptions options,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var builder = new ChunkBuilder(options);
+        var pages = new PageWindow(document, new() { IncludeArtifacts = options.IncludeArtifacts }, PdfReadingStructure.Read);
+        ChunkUnit? held = null;
+        while (await pages.MoveNextAsync(recogniser, cancellationToken).ConfigureAwait(false))
+        {
+            held = AddPage(builder, pages, held);
+            foreach (var chunk in builder.Take())
+            {
+                yield return chunk;
+            }
+        }
+
+        Finish(builder, held);
+        foreach (var chunk in builder.Take())
+        {
+            yield return chunk;
+        }
+    }
+
+    /// <summary>Adds the current page's blocks.</summary>
+    /// <param name="builder">The chunks.</param>
+    /// <param name="pages">The pages, at the page to add.</param>
+    /// <param name="held">The previous page's last paragraph, held back, or <see langword="null"/>.</param>
+    /// <returns>The paragraph to hold back now, or <see langword="null"/>.</returns>
+    private static ChunkUnit? AddPage(ChunkBuilder builder, PageWindow pages, ChunkUnit? held)
+    {
+        var blocks = SemanticBlocks.Read(pages.Current, pages.Context);
+        for (var i = 0; i < blocks.Count; i++)
+        {
+            held = AddBlock(builder, blocks[i], pages.Current.PageIndex, held, i == 0, i == blocks.Count - 1);
+        }
+
+        return held;
+    }
+
+    /// <summary>Adds the held paragraph and closes the last chunk.</summary>
+    /// <param name="builder">The chunks.</param>
+    /// <param name="held">The paragraph, or <see langword="null"/>.</param>
+    private static void Finish(ChunkBuilder builder, ChunkUnit? held)
+    {
+        AddHeld(builder, held);
+        builder.Finish();
     }
 
     /// <summary>Adds a block, holding a page's last paragraph back in case the next page goes on with it.</summary>

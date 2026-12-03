@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using HyperPdfLibrary.Composition;
+using HyperPdfLibrary.Creation;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Export;
 using HyperPdfLibrary.Structure.Tagged;
@@ -48,6 +49,39 @@ public sealed class PdfDocumentChunkerTests
 
     /// <summary>The level of a second-level heading.</summary>
     private const int SecondLevel = 2;
+
+    /// <summary>The number of paragraphs in the long document.</summary>
+    private const int LargeParagraphs = 300;
+
+    /// <summary>The number of words in each paragraph of the long document.</summary>
+    private const int LargeParagraphWords = 20;
+
+    /// <summary>Fewer pages than the long document has.</summary>
+    private const int LargePages = 50;
+
+    /// <summary>The word the recogniser finds on the scanned page.</summary>
+    private const string ScannedText = "Recognised";
+
+    /// <summary>The side of the scanned image in points and pixels.</summary>
+    private const int ScanImageSize = 100;
+
+    /// <summary>The grey level of the scanned image.</summary>
+    private const byte ScanGray = 200;
+
+    /// <summary>The left of the recognised word.</summary>
+    private const float ScanLeft = 10F;
+
+    /// <summary>The top of the recognised word.</summary>
+    private const float ScanTop = 10F;
+
+    /// <summary>The right of the recognised word.</summary>
+    private const float ScanRight = 80F;
+
+    /// <summary>The bottom of the recognised word.</summary>
+    private const float ScanBottom = 24F;
+
+    /// <summary>The recogniser's confidence.</summary>
+    private const float ScanConfidence = 0.9F;
 
     /// <summary>A paragraph that runs over a page end under a heading is one chunk citing both pages exactly.</summary>
     /// <param name="tagged">Whether the document has a structure tree.</param>
@@ -149,6 +183,124 @@ public sealed class PdfDocumentChunkerTests
         await source.CancelAsync();
 
         await Assert.That(() => PdfDocumentChunker.Chunk(document, null, source.Token).ToList()).Throws<OperationCanceledException>();
+    }
+
+    /// <summary>A long document gives the same bounded chunks every time, with every paragraph in reading order.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task LargeDocumentChunksAreBoundedOrderedAndDeterministic()
+    {
+        using var document = PdfDocumentReader.Open(await CreateAsync(false, LongDocument()), null);
+        var options = new PdfChunkOptions { MaximumCharacters = SmallChunk, OverlapCharacters = SmallOverlap };
+
+        List<PdfTextChunk> first = [.. PdfDocumentChunker.Chunk(document, options, CancellationToken.None)];
+        List<PdfTextChunk> second = [.. PdfDocumentChunker.Chunk(document, options, CancellationToken.None)];
+
+        await Assert.That(document.PageCount).IsGreaterThan(LargePages);
+        await Assert.That(first.TrueForAll(static c => c.Text.Length <= SmallChunk)).IsTrue();
+        await Assert.That(first.Select(static c => c.Text)).IsEquivalentTo(second.Select(static c => c.Text));
+        await Assert.That(first.SelectMany(static c => c.Citations)).IsEquivalentTo(second.SelectMany(static c => c.Citations));
+        var firstChunkOf = Enumerable.Range(0, LargeParagraphs).Select(i => first.FindIndex(c => c.Text.Contains(Marker(i), StringComparison.Ordinal))).ToList();
+        await Assert.That(firstChunkOf.TrueForAll(static c => c >= 0)).IsTrue();
+        await Assert.That(firstChunkOf).IsOrderedBy(static c => c);
+        await Assert.That(first[^1].LastPage).IsEqualTo(document.PageCount - 1);
+    }
+
+    /// <summary>Chunks come out while later pages are still unread, and cancelling between chunks stops the reading.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task ChunksStreamAndStopWhenCancelled()
+    {
+        using var document = PdfDocumentReader.Open(await CreateAsync(false, LongDocument()), null);
+        using var source = new CancellationTokenSource();
+        var options = new PdfChunkOptions { MaximumCharacters = SmallChunk, OverlapCharacters = SmallOverlap };
+        using var chunks = PdfDocumentChunker.Chunk(document, options, source.Token).GetEnumerator();
+
+        await Assert.That(chunks.MoveNext()).IsTrue();
+        await Assert.That(chunks.Current.LastPage).IsLessThan(SecondLevel);
+        await source.CancelAsync();
+
+        await Assert.That(() => DrainChunks(chunks)).Throws<OperationCanceledException>();
+    }
+
+    /// <summary>Recognised words from image-only pages are cited as recognised, and nothing is invented without a recogniser.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task RecognisedPagesAreCitedAsRecognised()
+    {
+        using var document = PdfDocumentReader.Open(await CreateScannedAsync(), null);
+        var recognised = new List<PdfTextChunk>();
+
+        await foreach (var chunk in PdfDocumentChunker.ChunkAsync(document, RecogniseAsync, null, CancellationToken.None))
+        {
+            recognised.Add(chunk);
+        }
+
+        var plain = PdfDocumentChunker.Chunk(document, null, CancellationToken.None).ToList();
+        var citations = recognised.SelectMany(static c => c.Citations).ToList();
+        await Assert.That(citations.Single(static c => c.PageIndex == 0).Origin).IsEqualTo(PdfNodeOrigin.Inferred);
+        await Assert.That(citations.Single(static c => c.PageIndex == 1).Origin).IsEqualTo(PdfNodeOrigin.Ocr);
+        await Assert.That(string.Concat(recognised.Select(static c => c.Text))).Contains(ScannedText);
+        await Assert.That(plain.SelectMany(static c => c.Citations).All(static c => c.PageIndex == 0)).IsTrue();
+        await Assert.That(string.Concat(plain.Select(static c => c.Text))).DoesNotContain(ScannedText);
+    }
+
+    /// <summary>A recogniser is required.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task ChunkAsyncNeedsARecogniser()
+    {
+        using var document = PdfDocumentReader.Open(await CreateAsync(true, PdfParagraph.Of("x")), null);
+
+        await Assert.That(() => PdfDocumentChunker.ChunkAsync(document, null!, null, CancellationToken.None)).Throws<ArgumentNullException>();
+    }
+
+    /// <summary>Reads the remaining chunks.</summary>
+    /// <param name="chunks">The chunks.</param>
+    /// <returns>The number read.</returns>
+    private static int DrainChunks(IEnumerator<PdfTextChunk> chunks)
+    {
+        var count = 0;
+        while (chunks.MoveNext())
+        {
+            count++;
+        }
+
+        return count;
+    }
+
+    /// <summary>Makes a long run of numbered paragraphs.</summary>
+    /// <returns>The paragraphs.</returns>
+    private static PdfBlock[] LongDocument() =>
+        [.. Enumerable.Range(0, LargeParagraphs).Select(static i => (PdfBlock)PdfParagraph.Of($"{Marker(i)} {Words(LargeParagraphWords)}."))];
+
+    /// <summary>Makes the label that starts a numbered paragraph.</summary>
+    /// <param name="index">The paragraph number.</param>
+    /// <returns>The label.</returns>
+    private static string Marker(int index) => $"Paragraph{index:D3}.";
+
+    /// <summary>Recognises the scanned page's words.</summary>
+    /// <param name="pageIndex">The page.</param>
+    /// <param name="cancellationToken">Cancels recognition.</param>
+    /// <returns>The words.</returns>
+    private static ValueTask<IReadOnlyList<PdfOcrWord>?> RecogniseAsync(int pageIndex, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        IReadOnlyList<PdfOcrWord> words = [new(ScannedText, new(ScanLeft, ScanTop, ScanRight, ScanBottom), ScanConfidence)];
+        return ValueTask.FromResult<IReadOnlyList<PdfOcrWord>?>(words);
+    }
+
+    /// <summary>Composes a typed page followed by a page holding only a grey image.</summary>
+    /// <returns>The file.</returns>
+    private static async Task<byte[]> CreateScannedAsync()
+    {
+        var creator = CompositionKit.CreateCreator(false);
+        var pixels = new byte[ScanImageSize * ScanImageSize];
+        Array.Fill(pixels, ScanGray);
+        var image = PdfImageWriter.AddRaster(creator.Sink, new(PdfRasterFormat.Gray8, ScanImageSize, ScanImageSize, pixels));
+        PdfBlock[] blocks = [PdfParagraph.Of("Typed text."), PdfPageBreak.Instance, new PdfImageBlock(image) { Width = ScanImageSize, Height = ScanImageSize }];
+        var (pdf, _) = await CompositionKit.WriteAsync(creator, CompositionKit.Compose(creator, PageHeight, blocks), null);
+        return pdf;
     }
 
     /// <summary>Makes a heading.</summary>

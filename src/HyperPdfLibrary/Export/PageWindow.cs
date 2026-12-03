@@ -24,9 +24,6 @@ internal sealed class PageWindow
     /// <summary>Reads a page.</summary>
     private readonly Func<PdfDocument, int, CancellationToken, PdfSemanticPage> _read;
 
-    /// <summary>The page before the current one.</summary>
-    private PdfSemanticPage? _previous;
-
     /// <summary>The page after the current one.</summary>
     private PdfSemanticPage? _next;
 
@@ -63,10 +60,38 @@ internal sealed class PageWindow
             return false;
         }
 
-        _previous = _index == 0 ? null : Current;
-        Current = _next ?? _read(_document, _index, cancellationToken);
-        _next = _index + 1 < _document.PageCount ? _read(_document, _index + 1, cancellationToken) : null;
-        Context = new(_options, SemanticFurniture.Find(Current, _previous, _next));
+        var current = _next ?? _read(_document, _index, cancellationToken);
+        Move(current, _index + 1 < _document.PageCount ? _read(_document, _index + 1, cancellationToken) : null);
         return true;
+    }
+
+    /// <summary>Moves to the next page, asking the recogniser for the words of pages that draw only images.</summary>
+    /// <param name="recogniser">The host's text recogniser.</param>
+    /// <param name="cancellationToken">Cancels reading and recognition.</param>
+    /// <returns><see langword="true"/> when there is a page.</returns>
+    internal async ValueTask<bool> MoveNextAsync(PdfPageRecogniser recogniser, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        _index++;
+        if (_index >= _document.PageCount)
+        {
+            return false;
+        }
+
+        var current = _next ?? await PdfReadingStructure.ReadAsync(_document, _index, recogniser, cancellationToken).ConfigureAwait(false);
+        var next = _index + 1 < _document.PageCount ? await PdfReadingStructure.ReadAsync(_document, _index + 1, recogniser, cancellationToken).ConfigureAwait(false) : null;
+        Move(current, next);
+        return true;
+    }
+
+    /// <summary>Makes the read page current.</summary>
+    /// <param name="current">The page at the new index.</param>
+    /// <param name="next">The page after it, or <see langword="null"/> at the end.</param>
+    private void Move(PdfSemanticPage current, PdfSemanticPage? next)
+    {
+        var previous = _index == 0 ? null : Current;
+        Current = current;
+        _next = next;
+        Context = new(_options, SemanticFurniture.Find(Current, previous, _next));
     }
 }

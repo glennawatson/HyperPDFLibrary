@@ -300,7 +300,15 @@ foreach (var chunk in PdfDocumentChunker.Chunk(document, new() { MaximumCharacte
     var source = chunk.Citations[0];
     Console.WriteLine($"{string.Join(" > ", chunk.Headings)} (page {source.PageIndex + 1}): {chunk.Text}");
 }
+
+// Pages that hold only scanned images get their words from your recogniser; that text is cited with PdfNodeOrigin.Ocr.
+await foreach (var chunk in PdfDocumentChunker.ChunkAsync(document, RecognisePageAsync, null, cancellationToken))
+{
+    Console.WriteLine($"{chunk.Citations[0].Origin}: {chunk.Text}");
+}
 ```
+
+`RecognisePageAsync` is a `PdfPageRecogniser`: it gets a page index and returns that page's words with their boxes, or `null` when it finds none.
 
 ## Make scanned pages searchable
 
