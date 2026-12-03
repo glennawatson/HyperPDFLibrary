@@ -29,11 +29,7 @@ public static class PdfTableReader
         var pages = new PageWindow(document, null, (d, i, t) => ReadPage(d, i, settings, t));
         while (pages.MoveNext(cancellationToken))
         {
-            var blocks = new List<PdfSemanticNode>();
-            foreach (var node in pages.Current.Nodes)
-            {
-                Flatten(node, pages.Context, blocks);
-            }
+            var blocks = SemanticBlocks.Read(pages.Current, pages.Context);
 
             for (var i = 0; i < blocks.Count; i++)
             {
@@ -57,33 +53,6 @@ public static class PdfTableReader
         options.UseTags && PdfReadingStructure.ReadTagged(document, index, cancellationToken) is { Nodes.Count: > 0 } tagged
             ? tagged
             : PdfReadingStructure.InferLayout(document, index, options.Inference, cancellationToken);
-
-    /// <summary>Lists a page's content blocks in reading order, looking inside groups but not inside tables, and leaving out furniture.</summary>
-    /// <param name="node">The node.</param>
-    /// <param name="context">Which nodes are furniture.</param>
-    /// <param name="blocks">Receives the blocks.</param>
-    private static void Flatten(PdfSemanticNode node, SemanticContext context, List<PdfSemanticNode> blocks)
-    {
-        if (context.Skips(node))
-        {
-            return;
-        }
-
-        if (node.Role == PdfSemanticRole.Group && node.Children.Count > 0)
-        {
-            foreach (var child in node.Children)
-            {
-                Flatten(child, context, blocks);
-            }
-
-            return;
-        }
-
-        if (node.Role == PdfSemanticRole.Table || node.Children.Count > 0 || node.Text.Trim().Length > 0)
-        {
-            blocks.Add(node);
-        }
-    }
 
     /// <summary>Determines whether a table meets the region the options read from.</summary>
     /// <param name="table">The table.</param>
