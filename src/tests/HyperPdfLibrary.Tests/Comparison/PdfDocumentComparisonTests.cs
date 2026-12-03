@@ -56,6 +56,18 @@ public sealed class PdfDocumentComparisonTests
     /// <summary>The third page's text.</summary>
     private const string Charlie = "Charlie page sets out the signatures";
 
+    /// <summary>More words than the exact comparison takes: their square is over four million.</summary>
+    private const int LongWordCount = 2100;
+
+    /// <summary>The side of the page after the resize test grows it.</summary>
+    private const float LargeSide = Side * 2F;
+
+    /// <summary>How far the first line of a hand-written page is below its top.</summary>
+    private const int RawInset = 10;
+
+    /// <summary>The words on each line of a hand-written page.</summary>
+    private const int WordsPerLine = 30;
+
     /// <summary>The side of the test image in pixels.</summary>
     private const int ImagePixels = 8;
 
@@ -223,6 +235,102 @@ public sealed class PdfDocumentComparisonTests
         await Assert.That(PdfCompactWriter.Save(after.Objects, PdfCompactOptions.Default)).IsEquivalentTo(afterBytes);
     }
 
+    /// <summary>A page added or removed at the very start is found, and the page after it still pairs.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task FirstPageInsertedOrDeletedIsFound()
+    {
+        var inserted = await CompareAsync(Build(Alpha), Build(Charlie, Alpha));
+        var deleted = await CompareAsync(Build(Charlie, Alpha), Build(Alpha));
+
+        await Assert.That(inserted.Pages.Select(static p => p.Kind).ToArray()).IsEquivalentTo([PdfPageChangeKind.Inserted, PdfPageChangeKind.Unchanged]);
+        await Assert.That(deleted.Pages.Select(static p => p.Kind).ToArray()).IsEquivalentTo([PdfPageChangeKind.Deleted, PdfPageChangeKind.Unchanged]);
+    }
+
+    /// <summary>Two pages with no words are the same.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task BlankPagesMatch()
+    {
+        var page = (await CompareAsync(RawPage(string.Empty), RawPage(string.Empty))).Pages.Single();
+
+        await Assert.That(page.Kind).IsEqualTo(PdfPageChangeKind.Unchanged);
+        await Assert.That(page.Similarity).IsEqualTo(1F);
+    }
+
+    /// <summary>A word added is an insertion and a word taken away is a deletion.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task AddedAndRemovedWordsAreNamed()
+    {
+        var added = (await CompareAsync(Build("Pay 10 now"), Build("Pay 10 dollars now"))).Pages.Single().TextChanges.Single();
+        var removed = (await CompareAsync(Build("Pay 10 dollars now"), Build("Pay 10 now"))).Pages.Single().TextChanges.Single();
+
+        await Assert.That(added.Kind).IsEqualTo(PdfTextChangeKind.Inserted);
+        await Assert.That(added.AfterText).IsEqualTo("dollars");
+        await Assert.That(added.BeforeRects.Count).IsEqualTo(0);
+        await Assert.That(removed.Kind).IsEqualTo(PdfTextChangeKind.Deleted);
+        await Assert.That(removed.BeforeText).IsEqualTo("dollars");
+    }
+
+    /// <summary>Changes on either side of a word both pages keep are reported apart.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task ChangesAroundAKeptWordAreSeparate()
+    {
+        var page = (await CompareAsync(Build("Pay red blue cash"), Build("Pay green red blue card"))).Pages.Single();
+
+        await Assert.That(page.TextChanges.Select(static c => (c.Kind, c.BeforeText, c.AfterText)).ToArray())
+            .IsEquivalentTo([(PdfTextChangeKind.Inserted, string.Empty, "green"), (PdfTextChangeKind.Replaced, "cash", "card")]);
+    }
+
+    /// <summary>Pages too long to compare word by word are reported as one change between their shared start and end.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task LongPagesAreOneChangeBetweenSharedEnds()
+    {
+        using var before = PdfDocumentReader.Open(RawPage(LongText('a')), null);
+        using var after = PdfDocumentReader.Open(RawPage(LongText('b')), null);
+
+        var page = (await PdfDocumentComparison.CompareAsync(before, after, new() { PageMatchThreshold = 0F }, CancellationToken.None)).Pages.Single();
+
+        var change = page.TextChanges.Single();
+        await Assert.That(change.Kind).IsEqualTo(PdfTextChangeKind.Replaced);
+        await Assert.That(change.BeforeText).StartsWith("a0000 a0001");
+        await Assert.That(change.AfterText).EndsWith($"b{LongWordCount - 1:D4}");
+    }
+
+    /// <summary>A page whose size changed is one visual change over the whole page.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task ResizedPageIsWhollyChanged()
+    {
+        using var before = OpenDrawable(RawPage(string.Empty));
+        using var after = OpenDrawable(RawPage(string.Empty, (int)LargeSide));
+        using var beforeRenderer = new PdfPageRenderer(before);
+        using var afterRenderer = new PdfPageRenderer(after);
+
+        var page = (await PdfDocumentComparison.CompareAsync(before, after, new() { BeforeRenderer = beforeRenderer, AfterRenderer = afterRenderer }, CancellationToken.None)).Pages.Single();
+
+        await Assert.That(page.PixelRegions.Single()).IsEqualTo(new(0F, 0F, LargeSide, LargeSide));
+        await Assert.That(page.ChangedPixels).IsEqualTo((int)(LargeSide * LargeSide));
+    }
+
+    /// <summary>A renderer that cannot draw the page being compared is refused.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task RendererWithoutThePageIsRefused()
+    {
+        using var before = OpenDrawable(Build(Alpha, Bravo));
+        using var after = OpenDrawable(Build(Alpha, "Bravo page covers payment and taxes"));
+        using var shortDocument = OpenDrawable(Build(Alpha));
+        using var shortRenderer = new PdfPageRenderer(shortDocument);
+        using var afterRenderer = new PdfPageRenderer(after);
+        var options = new PdfCompareOptions { BeforeRenderer = shortRenderer, AfterRenderer = afterRenderer };
+
+        await Assert.That(async () => await PdfDocumentComparison.CompareAsync(before, after, options, CancellationToken.None)).Throws<InvalidOperationException>();
+    }
+
     /// <summary>A cancelled token stops the comparison.</summary>
     /// <returns>A task.</returns>
     [Test]
@@ -261,6 +369,30 @@ public sealed class PdfDocumentComparisonTests
     /// <param name="blue">The box's blue share.</param>
     /// <returns>The file.</returns>
     private static byte[] BuildBoxed(float red, float blue) => Create(new(), (red, blue), [Alpha]);
+
+    /// <summary>Writes a one-page file by hand with small Helvetica text, a line of words at a time.</summary>
+    /// <param name="text">The words; none leaves the page blank.</param>
+    /// <param name="side">The page's side in points.</param>
+    /// <returns>The file.</returns>
+    private static byte[] RawPage(string text, int side = (int)Side)
+    {
+        var content = new StringBuilder("BT /F1 4 Tf 5 TL 10 ").Append(side - RawInset).Append(" Td");
+        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < words.Length; i += WordsPerLine)
+        {
+            _ = content.Append(" (").AppendJoin(' ', words.Skip(i).Take(WordsPerLine)).Append(") Tj T*");
+        }
+
+        var pdf = new RenderTestPdf(side, side) { Content = content.Append(" ET").ToString() };
+        var font = pdf.AddObject("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+        pdf.Resources = $"/Font << /F1 {font} 0 R >>";
+        return pdf.ToBytes();
+    }
+
+    /// <summary>Makes more numbered words than are compared word by word.</summary>
+    /// <param name="prefix">The letter each word starts with.</param>
+    /// <returns>The words.</returns>
+    private static string LongText(char prefix) => string.Join(' ', Enumerable.Range(0, LongWordCount).Select(i => $"{prefix}{i:D4}"));
 
     /// <summary>Builds a one-page document with a grey image under its text.</summary>
     /// <param name="gray">The image's grey level.</param>
