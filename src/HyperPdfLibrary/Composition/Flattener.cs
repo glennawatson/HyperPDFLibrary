@@ -170,7 +170,7 @@ internal sealed class Flattener
     /// <exception cref="InvalidOperationException">The Normal style has no typeface.</exception>
     private PdfChartStyle CreateChartStyle()
     {
-        var family = _env.Styles.Resolve(PdfStyleNames.Normal).Character.Family ?? throw new InvalidOperationException("The Normal style has no typeface.");
+        var family = _env.Styles.Resolve(PdfStyleNames.Normal).Character.GetFamily();
         return new(family.Regular, ChartFontSize);
     }
 

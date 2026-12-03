@@ -32,12 +32,13 @@ public sealed class FormFieldDrawingTests
     [Arguments(PdfFieldType.CheckBox, null, true, null, true, WithMark)]
     [Arguments(PdfFieldType.CheckBox, null, false, null, true, 1)]
     [Arguments(PdfFieldType.RadioButton, null, true, null, false, WithMark)]
+    [Arguments(PdfFieldType.RadioButton, null, false, null, true, 1)]
     [Arguments(PdfFieldType.PushButton, "Go", false, FixedSize, true, WithMark)]
     [Arguments(PdfFieldType.Text, "Ann", false, null, true, WithMark)]
     [Arguments(PdfFieldType.Text, "", false, null, false, 1)]
     public async Task ControlsAreDrawnAndTagged(PdfFieldType type, string? value, bool isChecked, float? fontSize, bool tagged, int commands)
     {
-        var field = new PdfFormField(type, "field") { Value = value, IsChecked = isChecked, FontSize = fontSize, Tooltip = tagged ? "Tip" : null };
+        var field = new PdfFormField(type, "field") { Value = value, IsChecked = isChecked, FontSize = fontSize, Tooltip = tagged && type != PdfFieldType.Text ? "Tip" : null };
         var parent = tagged ? new StructNode("P", null, PdfTagOptions.Default) : null;
 
         var drawn = FormFieldDrawing.Print(field, new(0F, 0F, Side, Side), Format(), parent, PdfArtifactKind.Layout);

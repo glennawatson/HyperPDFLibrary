@@ -98,6 +98,12 @@ internal sealed class CompositionBuilder
         return new(cells);
     }
 
+    /// <summary>Makes the rows of a table fragment.</summary>
+    /// <param name="fragment">The fragment.</param>
+    /// <returns>The rows.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static List<PdfGridRow> MakeRows(TableFragment fragment) => fragment.Table.Rows.ConvertAll(MakeRow);
+
     /// <summary>Adds a paragraph, joining it to the previous page's last paragraph when it goes on from it.</summary>
     /// <param name="node">The paragraph.</param>
     /// <param name="first">Whether it is the first block on its page.</param>
@@ -149,7 +155,7 @@ internal sealed class CompositionBuilder
         }
 
         FlushTable();
-        _table = new(fragment, [.. fragment.Table.Rows.ConvertAll(MakeRow)]);
+        _table = new(fragment, MakeRows(fragment));
     }
 
     /// <summary>Determines whether a table goes on from the held one: it ends one page, the table starts the next, and they have as many columns.</summary>
@@ -257,7 +263,7 @@ internal sealed class CompositionBuilder
                 var fragment = new TableFragment(node, pageIndex, false, false);
                 var columns = new PdfGridColumn[Math.Max(fragment.ColumnCount, 1)];
                 Array.Fill(columns, PdfGridColumn.Star(1F));
-                output.Add(new PdfGrid(columns, fragment.Table.Rows.ConvertAll(MakeRow)) { HeaderRows = fragment.Table.HeaderRows });
+                output.Add(new PdfGrid(columns, MakeRows(fragment)) { HeaderRows = fragment.Table.HeaderRows });
                 break;
             }
 

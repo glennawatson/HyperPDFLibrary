@@ -51,7 +51,7 @@ internal sealed class LineBreaker
         _atoms = atoms;
         _paragraph = paragraph;
         _textWidth = textWidth;
-        var font = (empty.Family ?? throw new InvalidOperationException("Text has no typeface.")).Select(empty.Bold, empty.Italic);
+        var font = empty.GetFamily().Select(empty.Bold, empty.Italic);
         _emptyAscent = font.GetAscent(empty.Size);
         _emptyDescent = MathF.Abs(font.GetDescent(empty.Size));
     }

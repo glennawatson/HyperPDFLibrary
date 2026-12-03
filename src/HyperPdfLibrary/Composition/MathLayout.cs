@@ -55,7 +55,7 @@ internal static class MathLayout
     /// <exception cref="InvalidOperationException">The formatting has no typeface.</exception>
     internal static MathBox Lay(PdfMathNode node, ResolvedCharacter format)
     {
-        var family = format.Family ?? throw new InvalidOperationException("Text has no typeface.");
+        var family = format.GetFamily();
         return Lay(node, new(family, format.Size, format.Color, format.Bold), 0, true);
     }
 

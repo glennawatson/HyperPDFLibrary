@@ -63,7 +63,7 @@ internal static class FormFieldDrawing
             return commands;
         }
 
-        var font = (format.Family ?? throw new InvalidOperationException("Text has no typeface.")).Select(false, false);
+        var font = format.GetFamily().Select(false, false);
         var size = field.FontSize is > 0F and var fixedSize ? fixedSize : MathF.Max(1F, MathF.Min(format.Size, box.Height - Padding - Padding));
         var baseline = box.Y + ((box.Height - font.GetAscent(size)) * Half);
         commands.Add(new TextCommand(node, kind, font, size, format.Color, box.X + Padding, baseline, text));

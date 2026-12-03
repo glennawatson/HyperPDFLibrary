@@ -25,7 +25,7 @@ internal static class AtomMetrics
     internal static void Measure(Atom atom)
     {
         var format = atom.Format;
-        var family = format.Family ?? throw new InvalidOperationException("Text has no typeface.");
+        var family = format.GetFamily();
         var font = family.Select(format.Bold, format.Italic);
         var size = format.Size;
         var shift = 0F;
