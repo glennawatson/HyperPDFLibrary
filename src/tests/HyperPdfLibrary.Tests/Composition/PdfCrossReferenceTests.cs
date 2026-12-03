@@ -34,6 +34,29 @@ public sealed class PdfCrossReferenceTests
         await Assert.That(await Creation.CreatedFiles.TextOfAsync(pdf, 0)).Contains("See Figure 2 on page 2");
     }
 
+    /// <summary>A reference shows the number, text, label or page it asks for, and falls back to the page for a target that has none.</summary>
+    /// <param name="display">What the reference shows.</param>
+    /// <param name="caption">Whether the target is a caption rather than a plain paragraph.</param>
+    /// <param name="expected">The text the reference is expected to show.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    [Arguments(PdfReferenceDisplay.Number, true, "See 1.")]
+    [Arguments(PdfReferenceDisplay.Text, true, "See Offices.")]
+    [Arguments(PdfReferenceDisplay.Number, false, "See 1.")]
+    [Arguments(PdfReferenceDisplay.Text, false, "See Plain words.")]
+    [Arguments(PdfReferenceDisplay.Label, false, "See Plain words.")]
+    public async Task ReferencesShowWhatTheyAskFor(PdfReferenceDisplay display, bool caption, string expected)
+    {
+        var creator = CompositionKit.CreateCreator(false);
+        PdfBlock target = caption ? PdfCaption.Figure(PdfParagraph.Of("[map]"), "Offices") with { Id = FigureId } : PdfParagraph.Of("Plain words") with { Id = FigureId };
+        var reference = new PdfCrossReference(FigureId) { Display = display };
+        var composition = CompositionKit.Compose(creator, PageHeight, PdfParagraph.Of(new PdfRun("See "), reference, new PdfRun(".")), target);
+
+        var (pdf, _) = await CompositionKit.WriteAsync(creator, composition, null);
+
+        await Assert.That(await Creation.CreatedFiles.TextOfAsync(pdf, 0)).Contains(expected);
+    }
+
     /// <summary>A reference to a target that does not exist shows question marks and is reported.</summary>
     /// <returns>A task.</returns>
     [Test]

@@ -419,7 +419,7 @@ internal sealed class Flattener
             items.Add(new ParagraphFlow(_env, heading, new(scope.Indent, 0F, null, null), node) { ForceKeepWithNext = true });
         }
 
-        var style = _env.Styles.Contains("Endnote Text") ? "Endnote Text" : PdfStyleNames.FootnoteText;
+        var style = _env.Styles.Find("Endnote Text") ?? _env.Styles.Find(PdfStyleNames.FootnoteText);
         foreach (var note in notes)
         {
             var noteNode = _env.CreateNode("Note", node);

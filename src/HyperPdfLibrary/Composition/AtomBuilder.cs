@@ -209,12 +209,11 @@ internal sealed class AtomBuilder
     /// <summary>Adds one inline.</summary>
     /// <param name="inline">The inline.</param>
     /// <param name="format">The formatting it inherits.</param>
-    /// <exception cref="ArgumentException">The inline is not one of the library's.</exception>
     private void AddInline(PdfInline inline, ResolvedCharacter format)
     {
-        if (!TryAddText(inline, format) && !TryAddMark(inline, format) && !TryAddObject(inline, format))
+        if (!TryAddText(inline, format) && !TryAddMark(inline, format))
         {
-            throw new ArgumentException($"The inline '{inline}' is not supported.", nameof(inline));
+            AddInlineObject(inline, format);
         }
     }
 
@@ -299,38 +298,33 @@ internal sealed class AtomBuilder
     /// <summary>Adds an inline object: an image, a graphic, a formula or a form control.</summary>
     /// <param name="inline">The inline.</param>
     /// <param name="format">The formatting it inherits.</param>
-    /// <returns><see langword="true"/> when the inline was one of these.</returns>
-    private bool TryAddObject(PdfInline inline, ResolvedCharacter format)
+    private void AddInlineObject(PdfInline inline, ResolvedCharacter format)
     {
         switch (inline)
         {
             case PdfInlineImage image:
             {
                 AddImage(image, format);
-                return true;
+                break;
             }
 
             case PdfInlineGraphic graphic:
             {
                 AddGraphic(graphic, format);
-                return true;
+                break;
             }
 
             case PdfMath math:
             {
                 AddMath(math, format);
-                return true;
-            }
-
-            case PdfFormField field:
-            {
-                AddFormField(field, format);
-                return true;
+                break;
             }
 
             default:
             {
-                return false;
+                // Inlines can only be made inside the library, and a form field is the last kind.
+                AddFormField((PdfFormField)inline, format);
+                break;
             }
         }
     }

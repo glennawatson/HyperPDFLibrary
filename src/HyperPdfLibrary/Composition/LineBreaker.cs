@@ -40,9 +40,6 @@ internal sealed class LineBreaker
     /// <summary>The next atom to place.</summary>
     private int _index;
 
-    /// <summary>Whether the last line ended because the next word did not fit.</summary>
-    private bool _afterWrap;
-
     /// <summary>Initializes a new instance of the <see cref="LineBreaker"/> class.</summary>
     /// <param name="atoms">The atoms of the paragraph.</param>
     /// <param name="paragraph">The paragraph formatting.</param>
@@ -76,7 +73,6 @@ internal sealed class LineBreaker
         var lines = new List<LineBox>();
         var first = firstAtom == 0;
         _index = firstAtom;
-        _afterWrap = false;
         while (lines.Count == 0 || _index < _atoms.Count)
         {
             var estimate = (_emptyAscent + _emptyDescent) * _paragraph.LineSpacing;
@@ -100,10 +96,11 @@ internal sealed class LineBreaker
         fill.PendingSpaces = 0;
     }
 
-    /// <summary>Gets the width of the hyphen drawn after an atom at a soft break.</summary>
+    /// <summary>Gets the width of the hyphen drawn after a word at a soft break; a word has its font once it is measured.</summary>
     /// <param name="atom">The atom.</param>
     /// <returns>The width in points.</returns>
-    private static float GetHyphenWidth(Atom atom) => atom.Font is { } font ? font.Measure("-", atom.Size) : 0F;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static float GetHyphenWidth(Atom atom) => atom.Font!.Measure("-", atom.Size);
 
     /// <summary>Breaks one line.</summary>
     /// <param name="first">Whether the line is the first of the paragraph.</param>
@@ -111,11 +108,7 @@ internal sealed class LineBreaker
     /// <returns>The line.</returns>
     private LineBox BreakLine(bool first, LineSpan span)
     {
-        if (_afterWrap)
-        {
-            SkipSpaces();
-        }
-
+        // The spaces before a word that did not fit were passed over when the line ended, so a new line starts at a word.
         var start = _paragraph.LeftIndent + (first ? _paragraph.FirstLineIndent : 0F) + span.Left;
         var end = MathF.Max(start + MinimumLineWidth, _textWidth - _paragraph.RightIndent - span.Right);
         var line = new LineBox { Start = _index, AvailableLeft = start, AvailableWidth = end - start };
@@ -125,7 +118,6 @@ internal sealed class LineBreaker
             Place(line, fill);
         }
 
-        _afterWrap = fill.Wrapped;
         line.End = fill.AcceptedEnd;
         line.ContentWidth = fill.Cursor - start;
         if (fill.Wrapped && line.End > line.Start && _atoms[line.End - 1].HyphenAfter)
@@ -137,15 +129,6 @@ internal sealed class LineBreaker
         MeasureLine(line);
         ApplyJustify(line, fill);
         return line;
-    }
-
-    /// <summary>Skips the spaces at the start of a line that follows a wrap.</summary>
-    private void SkipSpaces()
-    {
-        while (_index < _atoms.Count && _atoms[_index].Kind == AtomKind.Space)
-        {
-            _index++;
-        }
     }
 
     /// <summary>Places the next atom, or the group of atoms that stay together, on the line.</summary>

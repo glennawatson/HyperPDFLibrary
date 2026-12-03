@@ -26,8 +26,8 @@ internal static class NoteLayout
                 continue;
             }
 
-            var inlines = paragraphs.Count == 0 ? Prefix(note.Label, paragraph.Inlines) : paragraph.Inlines;
-            var styled = paragraph with { Inlines = inlines, Style = paragraph.Style ?? PdfStyleNames.FootnoteText };
+            var inlines = paragraphs.Count == 0 ? Prefix(env.Styles, note.Label, paragraph.Inlines) : paragraph.Inlines;
+            var styled = paragraph with { Inlines = inlines, Style = paragraph.Style ?? env.Styles.Find(PdfStyleNames.FootnoteText) };
             paragraphs.Add(ParagraphBuilder.Build(env, styled, width, ParagraphAdjust.None, 0F, FullLineBounds.Instance));
         }
 
@@ -35,12 +35,13 @@ internal static class NoteLayout
     }
 
     /// <summary>Puts a footnote's number in front of its first paragraph.</summary>
+    /// <param name="styles">The styles.</param>
     /// <param name="label">The number as written.</param>
     /// <param name="inlines">The paragraph's inlines.</param>
     /// <returns>The inlines with the number and a space first.</returns>
-    private static List<PdfInline> Prefix(string label, IReadOnlyList<PdfInline> inlines)
+    private static List<PdfInline> Prefix(PdfStyleSheet styles, string label, IReadOnlyList<PdfInline> inlines)
     {
-        var all = new List<PdfInline>(inlines.Count + PrefixInlines) { new PdfRun(label) { Style = PdfStyleNames.FootnoteReference }, new PdfRun(" ") };
+        var all = new List<PdfInline>(inlines.Count + PrefixInlines) { new PdfRun(label) { Style = styles.Find(PdfStyleNames.FootnoteReference) }, new PdfRun(" ") };
         all.AddRange(inlines);
         return all;
     }
