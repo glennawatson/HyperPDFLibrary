@@ -302,11 +302,44 @@ foreach (var chunk in PdfDocumentChunker.Chunk(document, new() { MaximumCharacte
 }
 ```
 
-For scanned pages, `PdfOcrOrchestrator.RecogniseAsync` renders each image region and passes it to your text recogniser. It can write the words back as an invisible text layer, so the page becomes searchable.
+## Make scanned pages searchable
+
+`PdfOcrOrchestrator.RecogniseAsync` finds the image regions on each page that hold no text yet, renders each one and passes it to your text recogniser. The library has no recognition engine of its own. Words below `MinimumConfidence`, and words already on the page, are reported and not kept. The kept words are written as an invisible text layer, so the page looks the same but can be searched and copied. Turned and cropped pages are handled: regions and words are on the page as shown.
+
+```csharp
+using HyperPdfLibrary.Document;
+using HyperPdfLibrary.Drawing;
+using HyperPdfLibrary.Render.Managed;
+using HyperPdfLibrary.Rendering;
+using HyperPdfLibrary.Structure.Tagged;
+using HyperPdfLibrary.TextLayer;
+using HyperPdfLibrary.Writing;
+
+var cancellationToken = CancellationToken.None;
+var drawing = new PdfDrawingServices(new PdfRenderBackendRegistration().UseManaged());
+using var document = await PdfDocumentReader.OpenWithAsync("scan.pdf", new PdfOpenOptions { DrawingServices = drawing }, cancellationToken);
+using var renderer = new PdfPageRenderer(document);
+
+var reports = await PdfOcrOrchestrator.RecogniseAsync(document, RecogniseAsync, new() { Renderer = renderer, MinimumConfidence = 0.6f }, cancellationToken);
+foreach (var report in reports)
+{
+    Console.WriteLine($"page {report.PageIndex + 1}: {report.WordsWritten} words written, {report.LowConfidenceWords.Count} unsure");
+}
+
+await using var output = File.Create("scan-searchable.pdf");
+PdfCompactWriter.Save(document.Objects, PdfCompactOptions.Default, output);
+
+// Pass the region's premultiplied BGRA pixels to your recognition engine, and return each word with its box in those pixels.
+static ValueTask<IReadOnlyList<PdfOcrWord>?> RecogniseAsync(PdfOcrRegion region, CancellationToken cancellationToken)
+{
+    IReadOnlyList<PdfOcrWord> words = [new("Invoice", new PdfViewerRect(12f, 8f, 96f, 30f), 0.97f)];
+    return ValueTask.FromResult<IReadOnlyList<PdfOcrWord>?>(words);
+}
+```
 
 ## Find and replace text
 
-`PdfTextSearchEditing.Plan` finds every match on a page, even across text objects and styles, and changes nothing. Each match says whether it can be replaced safely and why not if it cannot. Matches inside ligatures, over line ends, in right-to-left text or in tagged content are refused, and so is new text that would overlap the text after it, unless you choose to shrink or allow it. Text inside form objects is never changed. This is not redaction: the old text may still be in the file.
+`PdfTextSearchEditing.Plan` finds every match on a page, even across text objects and styles, and changes nothing. Each match says whether it can be replaced safely and why not if it cannot. Matches inside ligatures, over line ends, in right-to-left text or in tagged content are refused, and so is new text that would overlap the text after it, unless you choose to shrink or allow it. Text inside form objects is left alone unless you set `SearchForms`. Each drawing of a form then gets its own matches, and passing only the matches you want to `Apply` changes only those drawings. This is not redaction: the old text may still be in the file.
 
 ```csharp
 using HyperPdfLibrary.Document;
