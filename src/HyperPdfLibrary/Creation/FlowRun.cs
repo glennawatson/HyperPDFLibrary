@@ -350,6 +350,13 @@ internal ref struct FlowRun
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static float GetHeadingScale(int level) => HeadingScales[Math.Clamp(level, 1, MaxHeadingLevel) - 1];
 
+    /// <summary>Gets the level of a heading or bookmark: 1 to 6, and at most one below the level before it.</summary>
+    /// <param name="level">The level asked for.</param>
+    /// <param name="previous">The level of the heading or bookmark before it, or 0 for none.</param>
+    /// <returns>The level to use.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int GetLevel(int level, int previous) => Math.Clamp(level, 1, Math.Min(previous + 1, MaxHeadingLevel));
+
     /// <summary>Validates that a float value is finite and strictly positive.</summary>
     /// <param name="value">The value to check.</param>
     /// <param name="paramName">The parameter name.</param>
@@ -403,9 +410,15 @@ internal ref struct FlowRun
                 break;
             }
 
+            case PdfFlowBookmark bookmark:
+            {
+                WriteBookmark(bookmark);
+                break;
+            }
+
             case PdfFlowParagraph paragraph:
             {
-                WriteText(_options.BodyFont, _options.BodySize, paragraph.Text, "P", _options.BodyColor, _options.BodyAlignment, nextKeepHeight);
+                WriteText(paragraph.Text, new(_options.BodyFont, _options.BodySize, "P", _options.BodyColor, _options.BodyAlignment, null, null), nextKeepHeight);
                 break;
             }
 
@@ -539,15 +552,22 @@ internal ref struct FlowRun
         {
             case PdfFlowHeading heading:
             {
-                headingLevel = Math.Clamp(heading.Level, 1, Math.Min(headingLevel + 1, MaxHeadingLevel));
+                headingLevel = GetLevel(heading.Level, headingLevel);
                 var font = _options.HeadingFont ?? _options.BodyFont;
                 var size = _options.BodySize * GetHeadingScale(headingLevel);
-                return MeasureTextHeight(font, size, heading.Text, fullBlock);
+                var badge = HeadingBadge.Create(heading.Badge, font, size, TextWidth);
+                return MeasureTextHeight(font, size, heading.Text, TextWidth - (badge?.Reserve ?? 0F), fullBlock);
+            }
+
+            case PdfFlowBookmark bookmark:
+            {
+                headingLevel = GetLevel(bookmark.Level, headingLevel);
+                return 0F;
             }
 
             case PdfFlowParagraph paragraph:
             {
-                return MeasureTextHeight(_options.BodyFont, _options.BodySize, paragraph.Text, fullBlock);
+                return MeasureTextHeight(_options.BodyFont, _options.BodySize, paragraph.Text, TextWidth, fullBlock);
             }
 
             case PdfFlowRule rule:
@@ -582,9 +602,10 @@ internal ref struct FlowRun
     /// <param name="font">The font.</param>
     /// <param name="size">The font size.</param>
     /// <param name="text">The text.</param>
+    /// <param name="width">The width the text wraps to.</param>
     /// <param name="fullBlock">Whether to measure all wrapped lines or only the first line.</param>
     /// <returns>The height in points.</returns>
-    private float MeasureTextHeight(PdfCanvasFont font, float size, string text, bool fullBlock)
+    private float MeasureTextHeight(PdfCanvasFont font, float size, string text, float width, bool fullBlock)
     {
         ArgumentNullException.ThrowIfNull(text);
         var leading = size * _options.LineSpacing;
@@ -594,7 +615,7 @@ internal ref struct FlowRun
         }
 
         _lines.Clear();
-        PdfTextWrapper.Wrap(font, size, text, TextWidth, ref _lines);
+        PdfTextWrapper.Wrap(font, size, text, width, ref _lines);
         return Math.Max(_lines.Count, 1) * leading;
     }
 
@@ -618,6 +639,7 @@ internal ref struct FlowRun
         block switch
         {
             PdfFlowHeading => _options.BodySize * GetHeadingScale(headingLevel) * SpaceBefore,
+            PdfFlowBookmark => 0F,
             PdfFlowRule rule => rule.SpaceBefore ?? (_options.BodySize * SpaceBefore),
             PdfFlowCodeBlock code => code.FontSize * SpaceBefore,
             PdfFlowTable table => (table.FontSize ?? _options.BodySize) * SpaceBefore,
@@ -632,6 +654,7 @@ internal ref struct FlowRun
         block switch
         {
             PdfFlowHeading => _options.BodySize * GetHeadingScale(headingLevel) * SpaceAfter,
+            PdfFlowBookmark => 0F,
             PdfFlowRule rule => rule.SpaceAfter ?? (_options.BodySize * SpaceAfter),
             PdfFlowCodeBlock code => code.FontSize * SpaceAfter,
             PdfFlowTable table => (table.FontSize ?? _options.BodySize) * SpaceAfter,
@@ -643,56 +666,105 @@ internal ref struct FlowRun
     /// <param name="nextKeepHeight">The height required after this heading when <see cref="PdfFlowBlock.KeepWithNext"/> is enabled.</param>
     private void WriteHeading(PdfFlowHeading heading, float nextKeepHeight)
     {
-        _headingLevel = Math.Clamp(heading.Level, 1, Math.Min(_headingLevel + 1, MaxHeadingLevel));
+        heading.Color?.Validate();
+        heading.Background?.Validate();
+        _headingLevel = GetLevel(heading.Level, _headingLevel);
         var font = _options.HeadingFont ?? _options.BodyFont;
+        var size = _options.BodySize * GetHeadingScale(_headingLevel);
+        var badge = HeadingBadge.Create(heading.Badge, font, size, TextWidth);
         var type = HeadingTypes[_headingLevel - 1];
         _outlineTitle = _options.Outline && heading.InOutline ? heading.OutlineTitle ?? heading.Text : null;
-        WriteText(font, _options.BodySize * GetHeadingScale(_headingLevel), heading.Text, type, _options.HeadingColor ?? _options.BodyColor, _options.HeadingAlignment, nextKeepHeight);
+        var color = heading.Color ?? _options.HeadingColor ?? _options.BodyColor;
+        WriteText(heading.Text, new(font, size, type, color, _options.HeadingAlignment, heading.Background, badge), nextKeepHeight);
         _outlineTitle = null;
     }
 
-    /// <summary>Writes wrapped text as one structure element, starting a new page when the page is full.</summary>
-    /// <param name="font">The font.</param>
-    /// <param name="size">The font size.</param>
-    /// <param name="text">The text.</param>
-    /// <param name="type">The structure type.</param>
-    /// <param name="color">The text colour.</param>
-    /// <param name="alignment">How lines align within the page margins.</param>
-    /// <param name="nextKeepHeight">The vertical space required after the last line when keeping with the next block.</param>
-    private void WriteText(PdfCanvasFont font, float size, string text, string type, PdfRgbColor color, PdfTableAlignment alignment, float nextKeepHeight)
+    /// <summary>Records an outline entry where the next block starts, keeping its level in order with the headings.</summary>
+    /// <param name="bookmark">The bookmark.</param>
+    /// <exception cref="ArgumentNullException">The title is <see langword="null"/>.</exception>
+    private void WriteBookmark(PdfFlowBookmark bookmark)
     {
-        var leading = size * _options.LineSpacing;
+        ArgumentNullException.ThrowIfNull(bookmark.Title, nameof(bookmark));
+        _headingLevel = GetLevel(bookmark.Level, _headingLevel);
+        if (!_hasPage)
+        {
+            StartPage();
+        }
+
+        _creator.AddOutlineEntry(new(_headingLevel, bookmark.Title, _canvas.Page, _options.Margin, _top));
+    }
+
+    /// <summary>Writes wrapped text as one structure element, starting a new page when the page is full.</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="style">How the text is drawn.</param>
+    /// <param name="nextKeepHeight">The vertical space required after the last line when keeping with the next block.</param>
+    private void WriteText(string text, in FlowTextStyle style, float nextKeepHeight)
+    {
+        var leading = style.Size * _options.LineSpacing;
         _lines.Clear();
-        PdfTextWrapper.Wrap(font, size, text, TextWidth, ref _lines);
-        var element = _creator.Tags is { } tags ? tags.AddElement(tags.Root, type) : null;
+        PdfTextWrapper.Wrap(style.Font, style.Size, text, TextWidth - (style.Badge?.Reserve ?? 0F), ref _lines);
+        var element = _creator.Tags is { } tags ? tags.AddElement(tags.Root, style.Type) : null;
         for (var i = 0; i < _lines.Count; i++)
         {
-            _ = Reserve(GetLineReservation(i, _lines.Count, size, leading, nextKeepHeight));
-            if (i == 0 && _top < PageTop)
-            {
-                _top -= size * SpaceBefore;
-            }
-
-            if (i == 0 && _outlineTitle is { } outlineTitle)
-            {
-                // Recorded here, after the page break and space before, so the entry points at where the heading landed.
-                _creator.AddOutlineEntry(new(_headingLevel, outlineTitle, _canvas.Page, _options.Margin, _top));
-                _outlineTitle = null;
-            }
-
+            StartTextLine(i, style, leading, nextKeepHeight);
             OpenContent(element);
-            var line = _lines[i];
-            if (line.Length > 0)
-            {
-                var baseline = _top - ((leading - (font.GetAscent(size) - font.GetDescent(size))) * Half) - font.GetAscent(size);
-                _canvas.DrawText(font, size, color, GetAlignedX(line.Width, alignment), baseline, text.AsSpan(line.Start, line.Length));
-            }
-
+            DrawTextLine(text, i, style, leading, element);
             _top -= leading;
         }
 
         CloseContent();
-        _top -= size * SpaceAfter;
+        _top -= style.Size * SpaceAfter;
+    }
+
+    /// <summary>Makes room for a line of text, adds the space before the first line, records its outline entry and fills its background.</summary>
+    /// <param name="index">The line's index.</param>
+    /// <param name="style">How the text is drawn.</param>
+    /// <param name="leading">The line pitch.</param>
+    /// <param name="nextKeepHeight">The vertical space required after the last line when keeping with the next block.</param>
+    private void StartTextLine(int index, in FlowTextStyle style, float leading, float nextKeepHeight)
+    {
+        _ = Reserve(GetLineReservation(index, _lines.Count, style.Size, leading, nextKeepHeight));
+        if (index == 0 && _top < PageTop)
+        {
+            _top -= style.Size * SpaceBefore;
+        }
+
+        if (index == 0 && _outlineTitle is { } outlineTitle)
+        {
+            // Recorded here, after the page break and space before, so the entry points at where the heading landed.
+            _creator.AddOutlineEntry(new(_headingLevel, outlineTitle, _canvas.Page, _options.Margin, _top));
+            _outlineTitle = null;
+        }
+
+        if (style.Background is { } fill)
+        {
+            FillDecoration(fill, _options.Margin, _top - leading, TextWidth, leading);
+        }
+    }
+
+    /// <summary>Draws a line of text, and the badge after the last line.</summary>
+    /// <param name="text">The whole text.</param>
+    /// <param name="index">The line's index.</param>
+    /// <param name="style">How the text is drawn.</param>
+    /// <param name="leading">The line pitch.</param>
+    /// <param name="element">The element the text belongs to, or <see langword="null"/> in an untagged document.</param>
+    private void DrawTextLine(string text, int index, in FlowTextStyle style, float leading, PdfTagElement? element)
+    {
+        var line = _lines[index];
+        var badge = index == _lines.Count - 1 ? style.Badge : null;
+        var x = GetAlignedX(line.Width + (badge?.Reserve ?? 0F), style.Alignment);
+        if (line.Length > 0)
+        {
+            var font = style.Font;
+            var size = style.Size;
+            var baseline = _top - ((leading - (font.GetAscent(size) - font.GetDescent(size))) * Half) - font.GetAscent(size);
+            _canvas.DrawText(font, size, style.Color, x, baseline, text.AsSpan(line.Start, line.Length));
+        }
+
+        if (badge is { } label)
+        {
+            DrawBadge(label, x + line.Width + label.Gap, _top - (leading * Half), element);
+        }
     }
 
     /// <summary>Computes the vertical space to reserve before drawing line <paramref name="lineIndex"/> of a text block.</summary>
@@ -707,6 +779,42 @@ internal ref struct FlowRun
         var before = lineIndex == 0 ? GetPendingSpaceBefore(size) : 0F;
         var tailKeep = lineIndex == lineCount - 1 && nextKeepHeight > 0F ? (size * SpaceAfter) + nextKeepHeight : 0F;
         return Math.Min(leading + before + tailKeep, TextHeight);
+    }
+
+    /// <summary>Fills a rectangle as decoration: a layout artifact in a tagged document, outside any open content.</summary>
+    /// <param name="color">The fill colour.</param>
+    /// <param name="x">The left edge.</param>
+    /// <param name="y">The bottom edge.</param>
+    /// <param name="width">The width.</param>
+    /// <param name="height">The height.</param>
+    private void FillDecoration(PdfRgbColor color, float x, float y, float width, float height)
+    {
+        var tagged = _creator.Tags is not null;
+        if (tagged)
+        {
+            CloseContent();
+            _canvas.BeginArtifact(PdfArtifactKind.Layout);
+        }
+
+        _canvas.FillRectangle(color.Red, color.Green, color.Blue, x, y, width, height);
+        if (tagged)
+        {
+            _canvas.EndArtifact();
+        }
+    }
+
+    /// <summary>Draws a heading's badge: its box as decoration, then its label as part of the heading's content.</summary>
+    /// <param name="badge">The badge.</param>
+    /// <param name="x">The left edge of the box.</param>
+    /// <param name="middle">The vertical middle of the heading's line.</param>
+    /// <param name="element">The heading's element, or <see langword="null"/> in an untagged document.</param>
+    private void DrawBadge(in HeadingBadge badge, float x, float middle, PdfTagElement? element)
+    {
+        var height = badge.BoxHeight;
+        FillDecoration(badge.Label.Background, x, middle - (height * Half), badge.BoxWidth, height);
+        OpenContent(element);
+        var baseline = middle - ((badge.Font.GetAscent(badge.Size) + badge.Font.GetDescent(badge.Size)) * Half);
+        _canvas.DrawText(badge.Font, badge.Size, badge.Label.Color, x + badge.SidePadding, baseline, badge.Label.Text);
     }
 
     /// <summary>Writes a horizontal rule block, wrapping it in a layout artifact when the document is tagged.</summary>

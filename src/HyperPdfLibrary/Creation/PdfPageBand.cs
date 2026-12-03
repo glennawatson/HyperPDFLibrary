@@ -29,6 +29,24 @@ public sealed record PdfPageBand(IReadOnlyList<PdfPageBandItem> Items)
     /// <summary>Gets the line drawn across the margins between the band and the body, or <see langword="null"/> for none.</summary>
     public PdfStroke? Rule { get; init; }
 
+    /// <summary>
+    /// Gets the colour that fills the band from the left edge of the page to the right edge, whatever the margins, or
+    /// <see langword="null"/> for none. It is painted under the band's items.
+    /// </summary>
+    public PdfRgbColor? Background { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether <see cref="Background"/> also covers the margin outside the band, reaching the top
+    /// edge of the page for a header and the bottom edge for a footer.
+    /// </summary>
+    public bool BackgroundToEdge { get; init; }
+
+    /// <summary>
+    /// Gets the distance in points from each side of the page to the band's items, or <see langword="null"/> to line them up
+    /// with the page margins. A smaller inset places items inside a full-width <see cref="Background"/>.
+    /// </summary>
+    public float? Inset { get; init; }
+
     /// <summary>Gets the space in points the band takes from the body: its height and spacing.</summary>
     internal float Reserve => Height + Spacing;
 
@@ -37,22 +55,23 @@ public sealed record PdfPageBand(IReadOnlyList<PdfPageBandItem> Items)
     /// <returns>The band.</returns>
     public static PdfPageBand Of(params PdfPageBandItem[] items) => new(items);
 
-    /// <summary>Checks the band's sizes and items.</summary>
+    /// <summary>Checks the band's sizes, colours and items.</summary>
     /// <exception cref="ArgumentNullException">The item list, an item or a text is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">A text has a line break.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A size is negative, zero where it must be positive, or not finite, or a colour level is outside 0 to 1.</exception>
     internal void Validate()
     {
         ArgumentNullException.ThrowIfNull(Items);
         ThrowIfNotPositive(Height, nameof(Height));
-        if (!float.IsFinite(Spacing) || Spacing < 0F)
-        {
-            throw new ArgumentOutOfRangeException(nameof(Spacing), Spacing, "The spacing must be a finite non-negative number.");
-        }
-
+        ThrowIfNegativeOrNotFinite(Spacing, nameof(Spacing));
         if (Rule is { } rule)
         {
             ArgumentOutOfRangeException.ThrowIfNegative(rule.Width, nameof(Rule));
+        }
+
+        Background?.Validate();
+        if (Inset is { } inset)
+        {
+            ThrowIfNegativeOrNotFinite(inset, nameof(Inset));
         }
 
         foreach (var item in Items)
@@ -72,16 +91,10 @@ public sealed record PdfPageBand(IReadOnlyList<PdfPageBandItem> Items)
     /// <summary>Checks a text item.</summary>
     /// <param name="text">The item.</param>
     /// <exception cref="ArgumentNullException">The text is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">The text has a line break.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The size is not a finite positive number, or a colour level is outside 0 to 1.</exception>
     private static void ValidateText(PdfPageBandText text)
     {
         ArgumentNullException.ThrowIfNull(text.Text, nameof(Items));
-        if (text.Text.AsSpan().IndexOfAny('\r', '\n') >= 0)
-        {
-            throw new ArgumentException("Header and footer text must not have line breaks.", nameof(Items));
-        }
-
         if (text.FontSize is { } size)
         {
             ThrowIfNotPositive(size, nameof(Items));
@@ -99,6 +112,18 @@ public sealed record PdfPageBand(IReadOnlyList<PdfPageBandItem> Items)
         if (!float.IsFinite(value) || value <= 0F)
         {
             throw new ArgumentOutOfRangeException(name, value, "The value must be a finite positive number.");
+        }
+    }
+
+    /// <summary>Throws when a size is not a finite non-negative number.</summary>
+    /// <param name="value">The size.</param>
+    /// <param name="name">The name of the property.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The size is NaN, infinite or negative.</exception>
+    private static void ThrowIfNegativeOrNotFinite(float value, string name)
+    {
+        if (!float.IsFinite(value) || value < 0F)
+        {
+            throw new ArgumentOutOfRangeException(name, value, "The value must be a finite non-negative number.");
         }
     }
 }

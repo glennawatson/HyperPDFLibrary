@@ -10,7 +10,7 @@ using HyperPdfLibrary.Tests.Rendering;
 namespace HyperPdfLibrary.Tests.Creation;
 
 /// <summary>Headers, footers and page fields repeated by <see cref="PdfFlowOptions.PageTemplate"/>.</summary>
-public sealed class FlowPageTemplateTests
+public sealed partial class FlowPageTemplateTests
 {
     /// <summary>The width of the test pages.</summary>
     private const float PageWidth = 300F;
@@ -217,14 +217,17 @@ public sealed class FlowPageTemplateTests
         await Assert.That(await CreatedFiles.TextOfAsync(pdf, 0)).Contains("Header");
     }
 
-    /// <summary>Bands that do not fit, or that have bad sizes or line breaks, are refused before any page is added.</summary>
+    /// <summary>Bands that do not fit, or that have bad sizes or colours, are refused before any page is added.</summary>
     /// <returns>A task.</returns>
     [Test]
     public async Task InvalidBandsThrow()
     {
         await Assert.That(static () => Flow(new() { Header = new([]) { Height = -1F } })).Throws<ArgumentOutOfRangeException>();
         await Assert.That(static () => Flow(new() { Footer = new([]) { Height = PageHeight } })).Throws<ArgumentOutOfRangeException>();
-        await Assert.That(static () => Flow(new() { Footer = PdfPageBand.Of(new PdfPageBandText("a\nb")) })).Throws<ArgumentException>();
+        await Assert.That(static () => Flow(new() { Footer = new([]) { Spacing = float.NaN } })).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(static () => Flow(new() { Footer = new([]) { Inset = -1F } })).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(static () => Flow(new() { Footer = new([]) { Inset = float.PositiveInfinity } })).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(static () => Flow(new() { Header = new([]) { Background = new(OutOfRangeLevel, 0F, 0F) } })).Throws<ArgumentOutOfRangeException>();
         await Assert.That(static () => Flow(new() { Footer = PdfPageBand.Of(new PdfPageBandText("a") { FontSize = 0F }) })).Throws<ArgumentOutOfRangeException>();
     }
 

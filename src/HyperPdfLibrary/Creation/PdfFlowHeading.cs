@@ -36,6 +36,18 @@ public sealed record PdfFlowHeading : PdfFlowBlock
     /// <summary>Gets a value indicating whether the heading adds an outline entry when <see cref="PdfFlowOptions.Outline"/> is set; <see langword="true"/> by default.</summary>
     public bool InOutline { get; init; } = true;
 
+    /// <summary>Gets the colour of this heading's text, or <see langword="null"/> to use <see cref="PdfFlowOptions.HeadingColor"/>.</summary>
+    public PdfRgbColor? Color { get; init; }
+
+    /// <summary>
+    /// Gets the colour that fills the lines of this heading between the page margins, or <see langword="null"/> for none.
+    /// The fill is decoration, outside the heading's tagged content.
+    /// </summary>
+    public PdfRgbColor? Background { get; init; }
+
+    /// <summary>Gets the label drawn after the heading's last line, or <see langword="null"/> for none.</summary>
+    public PdfFlowBadge? Badge { get; init; }
+
     /// <summary>Deconstructs the heading into its level and text.</summary>
     /// <param name="level">Receives the heading level.</param>
     /// <param name="text">Receives the heading text.</param>
