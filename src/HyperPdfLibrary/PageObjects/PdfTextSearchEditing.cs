@@ -100,7 +100,7 @@ public static class PdfTextSearchEditing
                 continue;
             }
 
-            Replace(content, plan, match);
+            Replace(plan, match);
             applied++;
         }
 
@@ -108,10 +108,9 @@ public static class PdfTextSearchEditing
     }
 
     /// <summary>Removes a match's glyphs and writes the new text at the first one.</summary>
-    /// <param name="content">The page content.</param>
     /// <param name="plan">The plan.</param>
     /// <param name="match">The match.</param>
-    private static void Replace(PdfPageContent content, PdfTextEditPlan plan, PdfTextMatch match)
+    private static void Replace(PdfTextEditPlan plan, PdfTextMatch match)
     {
         var first = match.Parts[0];
         var origin = first.Text.Glyphs[first.FirstGlyph].Origin;
@@ -128,9 +127,9 @@ public static class PdfTextSearchEditing
             return;
         }
 
-        // New text inside a form goes into that drawing's content, which is then written as a new form.
+        // Every parsed object has its owner set: the page content, or the form drawing whose content is then written as a new form.
         var options = plan.Options;
-        PdfPageContentTextReplacement.WriteAt(first.Text.Owner ?? content, first.Text, origin, plan.Replacement, options.Font, match.Size, options.Fallback);
+        PdfPageContentTextReplacement.WriteAt(first.Text.Owner!, first.Text, origin, plan.Replacement, options.Font, match.Size, options.Fallback);
     }
 
     /// <summary>Makes a match of a range of the page text.</summary>
@@ -151,7 +150,7 @@ public static class PdfTextSearchEditing
             issue = FitWidth(stream, end, parts, replacement, options, ref size);
         }
 
-        return new(text, bounds, parts, size, issue, issue == PdfTextEditIssue.None ? null : Describe(issue)) { Form = parts[0].Text.Owner?.FormObject };
+        return new(text, bounds, parts, size, issue, issue == PdfTextEditIssue.None ? null : Describe(issue)) { Form = parts[0].Text.Owner!.FormObject };
     }
 
     /// <summary>Groups a range's characters into the glyphs of each text object, and finds their boxes together.</summary>

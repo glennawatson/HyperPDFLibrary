@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using HyperPdfLibrary.Annotations;
 using HyperPdfLibrary.Composition;
 using HyperPdfLibrary.Creation;
 using HyperPdfLibrary.Document;
@@ -351,6 +352,61 @@ public sealed class PdfDocumentChunkerTests
 
         var plain = PdfDocumentChunker.Chunk(document, options, CancellationToken.None).Select(static c => c.Text).ToList();
         await Assert.That(chunks.Select(static c => c.Text)).IsEquivalentTo(plain);
+    }
+
+    /// <summary>A paragraph with no text at a page end is not joined to the next page's first paragraph.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task EmptyParagraphsAtPageEndsAreNotContinued()
+    {
+        var creator = new PdfDocumentCreator(new() { Title = "Pictures", Language = "en", Tagged = true });
+        var tags = creator.Tags!;
+        var font = creator.AddBuiltInFont(AppearanceFont.Helvetica);
+        var pixels = new byte[ScanImageSize * ScanImageSize];
+        Array.Fill(pixels, ScanGray);
+        var image = creator.AddRaster(new(PdfRasterFormat.Gray8, ScanImageSize, ScanImageSize, pixels), PdfImageOptions.Default, CancellationToken.None);
+        var figure = tags.AddElement(tags.AddElement(tags.Root, "P"), "Figure");
+        var next = tags.AddElement(tags.Root, "P");
+        using (var canvas = creator.BeginPage(PageHeight, PageHeight))
+        {
+            canvas.BeginContent(figure);
+            canvas.DrawImage(image, ScanLeft, ScanLeft, ScanImageSize, ScanImageSize);
+            canvas.EndContent();
+            _ = canvas.Finish();
+        }
+
+        using (var canvas = creator.BeginPage(PageHeight, PageHeight))
+        {
+            canvas.BeginContent(next);
+            canvas.DrawText(font, ScanBottom, ScanLeft, PageHeight - ScanImageSize, "Next words");
+            canvas.EndContent();
+            _ = canvas.Finish();
+        }
+
+        using var document = PdfDocumentReader.Open(creator.ToArray(), null);
+
+        var chunks = PdfDocumentChunker.Chunk(document, null, CancellationToken.None).ToList();
+
+        await Assert.That(chunks.Single().Text).IsEqualTo("Next words");
+        await Assert.That(chunks.Single().FirstPage).IsEqualTo(1);
+    }
+
+    /// <summary>Chunking with a recogniser takes a second token when enumerated, and finishes cleanly with both.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task ChunkAsyncTakesAnEnumerationToken()
+    {
+        using var document = PdfDocumentReader.Open(await CreateAsync(true, PdfParagraph.Of("Only words.")), null);
+        using var first = new CancellationTokenSource();
+        using var second = new CancellationTokenSource();
+        var chunks = new List<PdfTextChunk>();
+
+        await foreach (var chunk in PdfDocumentChunker.ChunkAsync(document, RecogniseAsync, null, first.Token).WithCancellation(second.Token))
+        {
+            chunks.Add(chunk);
+        }
+
+        await Assert.That(chunks.Single().Text).IsEqualTo("Only words.");
     }
 
     /// <summary>A chunk with no citations has no pages.</summary>

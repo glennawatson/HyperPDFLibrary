@@ -16,6 +16,12 @@ public sealed class PdfTextSearchEditingTests
     /// <summary>The number of text objects the split phrase covers.</summary>
     private const int TwoObjects = 2;
 
+    /// <summary>The word the plan tests look for.</summary>
+    private const string WorldWord = "World";
+
+    /// <summary>The word the plan tests write.</summary>
+    private const string ThereWord = "There";
+
     /// <summary>New text much wider than the old.</summary>
     private const string Wide = "WWWWWWWWWW";
 
@@ -66,9 +72,9 @@ public sealed class PdfTextSearchEditingTests
         using var document = PdfDocumentReader.Open(PageObjectSamples.Page("BT /F1 12 Tf 10 100 Td (Hello World) Tj ET"), null);
         var content = PdfDocumentPageContent.GetPageContent(document, 0);
 
-        var plan = PdfTextSearchEditing.Plan(content, "World", "There", null);
+        var plan = PdfTextSearchEditing.Plan(content, WorldWord, ThereWord, null);
 
-        await Assert.That(plan.Matches.Single().Text).IsEqualTo("World");
+        await Assert.That(plan.Matches.Single().Text).IsEqualTo(WorldWord);
         await Assert.That(PdfPageContentEditing.IsModified(content)).IsFalse();
     }
 
@@ -236,6 +242,81 @@ public sealed class PdfTextSearchEditingTests
         await Assert.That(second).IsEqualTo(0);
         await Assert.That(() => PdfTextSearchEditing.Apply(PdfDocumentPageContent.GetPageContent(other, 0), plan)).Throws<ArgumentException>();
         await Assert.That(((PdfTextObject)PdfDocumentPageContent.GetPageContent(other, 0).Objects[0]).Text).IsEqualTo("Hello");
+    }
+
+    /// <summary>Searching can ignore case.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task CaseCanBeIgnored()
+    {
+        using var document = PdfDocumentReader.Open(PageObjectSamples.Page("BT /F1 12 Tf 10 100 Td (Hello World) Tj ET"), null);
+        var content = PdfDocumentPageContent.GetPageContent(document, 0);
+
+        var exact = PdfTextSearchEditing.Plan(content, "world", ThereWord, null);
+        var loose = PdfTextSearchEditing.Plan(content, "world", ThereWord, new() { IgnoreCase = true });
+
+        await Assert.That(exact.Matches.Count).IsEqualTo(0);
+        await Assert.That(loose.Matches.Single().Text).IsEqualTo(WorldWord);
+    }
+
+    /// <summary>An empty replacement removes the matched text and leaves the rest.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task EmptyReplacementsRemoveText()
+    {
+        var edited = PageObjectSamples.Edit(PageObjectSamples.Page("BT /F1 12 Tf 10 100 Td (Keep Drop) Tj ET"), static content =>
+            _ = PdfTextSearchEditing.Apply(content, PdfTextSearchEditing.Plan(content, "Drop", string.Empty, null)));
+
+        var text = await CreatedFiles.TextOfAsync(edited, 0);
+
+        await Assert.That(text).Contains("Keep");
+        await Assert.That(text).DoesNotContain("Drop");
+    }
+
+    /// <summary>Glyphs with no Unicode text are skipped and noted.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task UnmappedGlyphsAreNoted()
+    {
+        using var document = PdfDocumentReader.Open(MappedFontPage("<43> <0043>", "<0042>"), null);
+        var content = PdfDocumentPageContent.GetPageContent(document, 0);
+
+        var plan = PdfTextSearchEditing.Plan(content, "B", "C", null);
+
+        await Assert.That(plan.Matches.Count).IsEqualTo(1);
+        await Assert.That(plan.Notes.Single()).Contains("1 glyph(s) have no Unicode text");
+    }
+
+    /// <summary>A gap between text objects reads as a space, unless one side already has one.</summary>
+    /// <param name="show">The content.</param>
+    /// <param name="phrase">The phrase that is found.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    [Arguments("BT /F1 12 Tf 10 100 Td (Hello) Tj ET BT /F1 12 Tf 80 100 Td (World) Tj ET", "Hello World")]
+    [Arguments("BT /F1 12 Tf 10 100 Td (Hello ) Tj ET BT /F1 12 Tf 80 100 Td (World) Tj ET", "Hello World")]
+    [Arguments("BT /F1 12 Tf 10 100 Td (Hello) Tj ET BT /F1 12 Tf 80 100 Td ( World) Tj ET", "Hello World")]
+    [Arguments("BT /F1 12 Tf 10 100 Td (Hello) Tj ET BT /F1 12 Tf 37.4 100 Td (World) Tj ET", "HelloWorld")]
+    public async Task GapsBetweenObjectsReadAsSpaces(string show, string phrase)
+    {
+        using var document = PdfDocumentReader.Open(PageObjectSamples.Page(show), null);
+        var content = PdfDocumentPageContent.GetPageContent(document, 0);
+
+        var plan = PdfTextSearchEditing.Plan(content, phrase, "x", null);
+
+        await Assert.That(plan.Matches.Count).IsEqualTo(1);
+    }
+
+    /// <summary>Text drawn at size zero is still searched.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task ZeroSizeTextIsSearched()
+    {
+        using var document = PdfDocumentReader.Open(PageObjectSamples.Page("BT /F1 0 Tf 10 100 Td (Hidden) Tj ET BT /F1 12 Tf 10 80 Td (Shown) Tj ET"), null);
+        var content = PdfDocumentPageContent.GetPageContent(document, 0);
+
+        var plan = PdfTextSearchEditing.Plan(content, "Hidden", "x", null);
+
+        await Assert.That(plan.Matches.Count).IsEqualTo(1);
     }
 
     /// <summary>Builds a page that draws a form holding one word.</summary>

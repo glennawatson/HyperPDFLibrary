@@ -177,8 +177,8 @@ internal sealed class PageTextStream
             return;
         }
 
-        var lastChar = _builder.Length > 0 ? _builder[^1] : ' ';
-        if (along > size * SpaceShare && !char.IsWhiteSpace(lastChar) && !char.IsWhiteSpace(firstChar))
+        // A separator follows a glyph already appended, so the text is never empty here.
+        if (along > size * SpaceShare && !char.IsWhiteSpace(_builder[^1]) && !char.IsWhiteSpace(firstChar))
         {
             AddVirtual(' ');
         }
