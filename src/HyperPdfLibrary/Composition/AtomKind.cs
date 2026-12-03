@@ -24,4 +24,7 @@ internal enum AtomKind
 
     /// <summary>A place that takes no room, such as a bookmark.</summary>
     Mark = 5,
+
+    /// <summary>An image, graphic, formula or form control in the text, with its own size.</summary>
+    Object = 6,
 }

@@ -258,6 +258,18 @@ public sealed class PdfDocumentBuilder : IPdfObjectSink
         }
     }
 
+    /// <summary>Gets the id of a page added so far.</summary>
+    /// <param name="index">The page's zero-based place.</param>
+    /// <returns>The page's id.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal PdfObjectId GetPageId(int index) => _pages[index];
+
+    /// <summary>Gets the dictionary of a page added so far.</summary>
+    /// <param name="index">The page's zero-based place.</param>
+    /// <returns>The dictionary, or <see langword="null"/> when the page object is not a dictionary.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal PdfDictionary? GetPageDictionary(int index) => _objects[_pages[index].Number - 1].AsDictionary();
+
     /// <summary>Writes a number and a space.</summary>
     /// <param name="content">The content being built.</param>
     /// <param name="number">The number.</param>

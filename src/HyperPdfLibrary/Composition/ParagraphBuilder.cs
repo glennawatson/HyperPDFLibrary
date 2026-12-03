@@ -19,12 +19,12 @@ internal static class ParagraphBuilder
     /// <param name="bounds">How much room each line has.</param>
     /// <returns>The laid out paragraph.</returns>
     /// <exception cref="InvalidOperationException">A style is missing or has no typeface.</exception>
-    internal static LaidOutParagraph Build(LayoutEnv env, PdfParagraph paragraph, float textWidth, ParagraphAdjust adjust, float top, ILineBounds bounds)
+    internal static LaidOutParagraph Build(LayoutEnv env, PdfParagraph paragraph, float textWidth, in ParagraphAdjust adjust, float top, ILineBounds bounds)
     {
         var resolved = env.Styles.Resolve(paragraph.Style);
         var format = ParagraphBox.ApplyInsets(Adjust(resolved.Paragraph.Apply(paragraph.Format), adjust));
         var character = resolved.Character.Apply(paragraph.CharacterFormat);
-        var builder = new AtomBuilder(env.Styles, env.Fields, env.Notes);
+        var builder = new AtomBuilder(env) { Paragraph = format };
         var atoms = builder.Build(adjust.Label is null ? paragraph.Inlines : Prefix(adjust.Label, paragraph.Inlines), character);
         if (adjust.Label is not null && adjust.LabelNode is not null)
         {
@@ -39,7 +39,7 @@ internal static class ParagraphBuilder
     /// <param name="format">The paragraph formatting.</param>
     /// <param name="adjust">The changes.</param>
     /// <returns>The adjusted formatting.</returns>
-    private static ResolvedParagraph Adjust(ResolvedParagraph format, ParagraphAdjust adjust)
+    private static ResolvedParagraph Adjust(ResolvedParagraph format, in ParagraphAdjust adjust)
     {
         if (adjust.LeftIndent == 0F && adjust.Hang == 0F)
         {
@@ -70,13 +70,14 @@ internal static class ParagraphBuilder
     /// <param name="node">The node.</param>
     private static void MarkLabel(List<Atom> atoms, StructNode node)
     {
-        foreach (var atom in atoms)
+        // The label is always followed by a tab, so the walk stops at it.
+        var i = 0;
+        while (atoms[i].Kind != AtomKind.Tab)
         {
-            atom.Node = node;
-            if (atom.Kind == AtomKind.Tab)
-            {
-                break;
-            }
+            atoms[i].Node = node;
+            i++;
         }
+
+        atoms[i].Node = node;
     }
 }

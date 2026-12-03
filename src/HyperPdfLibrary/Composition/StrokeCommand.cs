@@ -16,6 +16,12 @@ namespace HyperPdfLibrary.Composition;
 internal sealed record StrokeCommand(StructNode? Node, PdfArtifactKind Artifact, PdfPen Pen, PdfPoint From, PdfPoint To) : DrawCommand(Node, Artifact)
 {
     /// <inheritdoc/>
+    internal override float Low => MathF.Min(From.Y, To.Y);
+
+    /// <inheritdoc/>
+    internal override float High => MathF.Max(From.Y, To.Y);
+
+    /// <inheritdoc/>
     internal override void Write(ref PdfPageCanvas canvas, RenderState state) => canvas.DrawPolyline(Pen, [From, To]);
 
     /// <inheritdoc/>

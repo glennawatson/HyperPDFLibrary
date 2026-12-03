@@ -17,6 +17,9 @@ internal sealed class ParagraphFlow : Flowable
     /// <summary>The fewest lines that may be left alone at the start or end of a page by widow and orphan control.</summary>
     private const int MinimumRun = 2;
 
+    /// <summary>Widths that differ by less than this are the same, so a paragraph is not broken again for rounding.</summary>
+    private const float WidthTolerance = 0.01F;
+
     /// <summary>The structure type of each heading level.</summary>
     private static readonly string[] HeadingTypes = ["H1", "H2", "H3", "H4", "H5", "H6"];
 
@@ -44,12 +47,18 @@ internal sealed class ParagraphFlow : Flowable
     /// <summary>The footnotes of the paragraph laid out, by their place in the paragraph's notes.</summary>
     private Dictionary<int, LaidOutNote>? _notes;
 
+    /// <summary>The width the lines not placed yet were broken for.</summary>
+    private float _laidWidth;
+
+    /// <summary>Whether the lines about to be placed carry footnotes that are split to the next column, because they cannot fit whole.</summary>
+    private bool _splitNotes;
+
     /// <summary>Initializes a new instance of the <see cref="ParagraphFlow"/> class.</summary>
     /// <param name="env">The document and its styles.</param>
     /// <param name="paragraph">The paragraph.</param>
     /// <param name="adjust">What the container changes in the paragraph.</param>
     /// <param name="parent">The structure node the paragraph's node goes under, or <see langword="null"/> for the document.</param>
-    internal ParagraphFlow(LayoutEnv env, PdfParagraph paragraph, ParagraphAdjust adjust, StructNode? parent)
+    internal ParagraphFlow(LayoutEnv env, PdfParagraph paragraph, in ParagraphAdjust adjust, StructNode? parent)
     {
         _env = env;
         _paragraph = paragraph;
@@ -65,10 +74,25 @@ internal sealed class ParagraphFlow : Flowable
     internal override float SpaceAfter => _resolved.SpaceAfter;
 
     /// <inheritdoc/>
-    internal override bool KeepWithNext => _resolved.KeepWithNext;
+    internal override bool KeepWithNext => _resolved.KeepWithNext || ForceKeepWithNext;
 
     /// <inheritdoc/>
     internal override bool PageBreakBefore => _resolved.PageBreakBefore && _next == 0;
+
+    /// <inheritdoc/>
+    internal override StructNode? Node => _laid?.Node;
+
+    /// <inheritdoc/>
+    internal override bool OwnsTarget => Caption is not null;
+
+    /// <inheritdoc/>
+    internal override string? TargetText => _laid?.PlainText;
+
+    /// <summary>Gets or sets a value indicating whether the paragraph stays with the next item whatever its style says, such as a caption above its table.</summary>
+    internal bool ForceKeepWithNext { get; set; }
+
+    /// <summary>Gets or sets what the paragraph records as a caption, or <see langword="null"/> when it is not one.</summary>
+    internal CaptionInfo? Caption { get; set; }
 
     /// <inheritdoc/>
     internal override float MeasureStart(FlowCursor cursor)
@@ -90,13 +114,23 @@ internal sealed class ParagraphFlow : Flowable
     internal override PlaceResult Place(FlowCursor cursor)
     {
         var laid = EnsureLaidOut(cursor);
+        if (_next > 0 && MathF.Abs(cursor.Width - _laidWidth) > WidthTolerance)
+        {
+            Rebreak(cursor, laid);
+        }
+
         var remaining = laid.Lines.Count - _next;
         if (_next == 0 && ShouldMoveWhole(cursor, laid))
         {
             return PlaceResult.NeedsPage;
         }
 
-        var count = ChooseCount(cursor, CountFit(cursor, laid), remaining);
+        var fit = CountFit(cursor, laid);
+
+        // When the first line fits but its footnotes do not even on an empty column, the line goes here and its notes continue in the next.
+        // This is checked before widow control, which places at least one line at the top of a column with its notes whole.
+        _splitNotes = fit == 0 && cursor.AtTop && LineFitsWithoutNotes(cursor, laid);
+        var count = _splitNotes ? 1 : ChooseCount(cursor, fit, remaining);
         if (count == 0)
         {
             return PlaceResult.NeedsPage;
@@ -145,9 +179,34 @@ internal sealed class ParagraphFlow : Flowable
 
         ILineBounds bounds = cursor.Page.Exclusions.Count == 0 ? FullLineBounds.Instance : new CursorBounds(cursor.Page);
         var laid = ParagraphBuilder.Build(_env, _paragraph, cursor.Width, _adjust, cursor.Y, bounds);
-        laid.Node = _env.CreateNode(GetNodeType(laid.Style.OutlineLevel), _parent);
+        laid.Node = _env.CreateNode(_adjust.NodeType ?? GetNodeType(laid.Style.OutlineLevel), _parent);
         _laid = laid;
+        _laidWidth = cursor.Width;
         return laid;
+    }
+
+    /// <summary>Breaks the lines not placed yet again for a column of a different width.</summary>
+    /// <param name="cursor">The cursor.</param>
+    /// <param name="laid">The laid out paragraph.</param>
+    private void Rebreak(FlowCursor cursor, LaidOutParagraph laid)
+    {
+        var first = laid.Lines[_next].Start;
+        var lines = new LineBreaker(laid.Atoms, laid.Style, cursor.Width, laid.Format).Break(cursor.Y, FullLineBounds.Instance, first);
+        laid.Lines.RemoveRange(_next, laid.Lines.Count - _next);
+        laid.Lines.AddRange(lines);
+        _laidWidth = cursor.Width;
+    }
+
+    /// <summary>Determines whether the next line fits in the column when its footnotes are left to continue in the next one.</summary>
+    /// <param name="cursor">The cursor.</param>
+    /// <param name="laid">The laid out paragraph.</param>
+    /// <returns><see langword="true"/> when it does and it has footnotes.</returns>
+    private bool LineFitsWithoutNotes(FlowCursor cursor, LaidOutParagraph laid)
+    {
+        var line = laid.Lines[_next];
+        var insets = ParagraphBox.GetInsets(laid.Style);
+        var used = (_next == 0 ? insets.Top : 0F) + line.Height + (_next == laid.Lines.Count - 1 ? insets.Bottom : 0F);
+        return line.Notes.Count > 0 && used + FlowCursor.NoteSeparatorHeight < cursor.Remaining;
     }
 
     /// <summary>Determines whether a paragraph that wants to stay on one page should move to the next, because it would split here but fits whole on an empty page.</summary>
@@ -228,7 +287,8 @@ internal sealed class ParagraphFlow : Flowable
             return 0;
         }
 
-        if (remaining - count < MinimumRun)
+        // Nothing is taken back when nothing fits: the caller then places one line at the top of a page, or moves on.
+        if (count > 0 && remaining - count < MinimumRun)
         {
             count--;
         }
@@ -290,7 +350,11 @@ internal sealed class ParagraphFlow : Flowable
         }
 
         y -= last ? insets.Bottom : 0F;
-        if (notes.Count > 0)
+        if (notes.Count > 0 && _splitNotes)
+        {
+            cursor.AddNotesSplit(notes, y - cursor.Bottom);
+        }
+        else if (notes.Count > 0)
         {
             cursor.AddNotes(notes);
         }
@@ -304,13 +368,27 @@ internal sealed class ParagraphFlow : Flowable
     /// <param name="laid">The laid out paragraph.</param>
     private void AddOutline(FlowCursor cursor, LaidOutParagraph laid)
     {
+        if (Caption is { } caption)
+        {
+            var text = laid.PlainText;
+            cursor.Page.Commands.Add(new DestinationCommand(caption.Destination, cursor.Left, cursor.Y)
+            {
+                Label = caption.Label,
+                Number = caption.Number,
+                Text = caption.Text,
+                EntryLevel = 1,
+                EntryKind = caption.Kind,
+                EntryText = text,
+            });
+        }
+
         if (laid.Style.OutlineLevel <= 0)
         {
             return;
         }
 
         var name = _env.NextOutlineName();
-        cursor.Page.Commands.Add(new DestinationCommand(name, cursor.Left, cursor.Y));
+        cursor.Page.Commands.Add(new DestinationCommand(name, cursor.Left, cursor.Y) { Text = laid.PlainText, Label = laid.PlainText, EntryLevel = laid.Style.OutlineLevel });
         _env.Outline.Add(new(laid.Style.OutlineLevel, laid.PlainText, name));
     }
 }

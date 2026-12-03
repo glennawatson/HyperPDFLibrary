@@ -16,6 +16,12 @@ namespace HyperPdfLibrary.Composition;
 internal sealed record BarcodeCommand(StructNode? Node, PdfArtifactKind Artifact, PdfBarcode Barcode, PdfBarcodeStyle Style, PdfCanvasBox Box) : DrawCommand(Node, Artifact)
 {
     /// <inheritdoc/>
+    internal override float Low => Box.Y;
+
+    /// <inheritdoc/>
+    internal override float High => Box.Y + Box.Height;
+
+    /// <inheritdoc/>
     internal override void Write(ref PdfPageCanvas canvas, RenderState state) => canvas.DrawBarcode(Barcode, Style, Box);
 
     /// <inheritdoc/>

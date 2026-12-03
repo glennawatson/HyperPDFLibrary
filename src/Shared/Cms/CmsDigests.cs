@@ -297,7 +297,18 @@ internal static class CmsDigests
             return MaxLength;
         }
 
-        return CryptographicOperations.HashData(HashName(algorithm), data, destination);
+        // Each algorithm is called directly so SHA-1 is only ever computed in Sha1Digest. The status check above leaves
+        // SHA3-512 as the only algorithm not named here.
+        return algorithm switch
+        {
+            CmsDigestAlgorithm.Sha1 => Sha1Digest.Compute(data, destination),
+            CmsDigestAlgorithm.Sha256 => SHA256.HashData(data, destination),
+            CmsDigestAlgorithm.Sha384 => SHA384.HashData(data, destination),
+            CmsDigestAlgorithm.Sha512 => SHA512.HashData(data, destination),
+            CmsDigestAlgorithm.Sha3_256 => SHA3_256.HashData(data, destination),
+            CmsDigestAlgorithm.Sha3_384 => SHA3_384.HashData(data, destination),
+            _ => SHA3_512.HashData(data, destination),
+        };
     }
 
     /// <summary>Maps the content bytes of an encoded digest OID to its algorithm.</summary>

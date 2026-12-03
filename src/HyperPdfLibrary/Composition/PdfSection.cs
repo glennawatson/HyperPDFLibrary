@@ -31,4 +31,25 @@ public sealed record PdfSection(IReadOnlyList<PdfBlock> Blocks)
 
     /// <summary>Gets the footer of even pages when <see cref="PdfPageSetup.DifferentOddAndEven"/> is set, or <see langword="null"/> to use <see cref="Footer"/>.</summary>
     public PdfRunningContent? EvenPageFooter { get; init; }
+
+    /// <summary>Gets where the section starts; the default is a new page.</summary>
+    public PdfSectionBreak Break { get; init; }
+
+    /// <summary>Gets the columns the section's text flows through, or <see langword="null"/> for one column as wide as the text area.</summary>
+    public PdfColumns? Columns { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether a blank page added before the section by an odd or even page break shows the header and
+    /// footer of the section before. The blank page belongs to the section before and is counted and numbered as one of its pages.
+    /// </summary>
+    public bool RunningContentOnBlankPages { get; init; }
+
+    /// <summary>Gets a value indicating whether endnote numbers start again at 1 in this section.</summary>
+    public bool RestartEndnotes { get; init; }
+
+    /// <summary>Gets the stationery drawn behind or in front of the section's pages, such as a letterhead from another PDF, or <see langword="null"/> for none.</summary>
+    public PdfStationery? Stationery { get; init; }
+
+    /// <summary>Gets the document part (PDF 2.0 DPart) the section's pages belong to, or <see langword="null"/> for none.</summary>
+    public PdfDocumentPartSpec? DocumentPart { get; init; }
 }

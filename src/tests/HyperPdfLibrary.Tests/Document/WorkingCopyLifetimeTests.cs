@@ -48,7 +48,7 @@ public sealed class WorkingCopyLifetimeTests
     {
         using var document = Open(encrypted);
         var password = encrypted ? EncryptionTestFiles.OwnerPassword : null;
-        var options = new PdfEncryptionOptions { Algorithm = PdfEncryptionAlgorithm.Aes256, UserPassword = "other-user", OwnerPassword = "other-owner" };
+        var options = new PdfEncryptionOptions { Algorithm = PdfEncryptionAlgorithm.Aes256, UserPassword = TestPasswords.Create(), OwnerPassword = TestPasswords.Create() };
         await using var output = new MemoryStream();
 
         var result = useAsync

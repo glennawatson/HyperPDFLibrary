@@ -32,6 +32,7 @@
     <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Security\MacDer.cs" Link="Security\MacDer.cs" />
     <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Security\MacProtection.cs" Link="Security\MacProtection.cs" />
     <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Security\PdfBytes.cs" Link="Security\PdfBytes.cs" />
+    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Security\TestPasswords.cs" Link="Security\TestPasswords.cs" />
     <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Syntax\RawPdf.cs" Link="Syntax\RawPdf.cs" />
     <EmbeddedResource Include="..\..\tests\HyperPdfLibrary.Tests\Security\Data\*" LogicalName="HyperPdfLibrary.Tests.Security.Ecdh.%(Filename)%(Extension)" />
     <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Signatures\Sha3Signatures.cs" Link="Signatures\Sha3Signatures.cs" />

@@ -212,6 +212,11 @@ public sealed class PdfSemanticNode
         _text = null;
     }
 
+    /// <summary>Gets the text of some of the node's own glyphs, for splitting its text around its children.</summary>
+    /// <param name="glyphs">The glyph indices, from <see cref="Items"/>.</param>
+    /// <returns>The text, or <see langword="null"/> when the node's items are not glyphs.</returns>
+    internal string? GetGlyphText(int[] glyphs) => _glyphSource is { } content ? JoinGlyphs(content, glyphs) : null;
+
     /// <summary>Sets the indices of what the node holds directly.</summary>
     /// <param name="items">The indices.</param>
     internal void SetItems(int[] items) => _items = items;

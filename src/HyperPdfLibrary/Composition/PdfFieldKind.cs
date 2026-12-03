@@ -27,4 +27,7 @@ public enum PdfFieldKind
 
     /// <summary>The document's author.</summary>
     Author = 6,
+
+    /// <summary>The page's place among the composed pages, counted from 1, whatever number the page shows.</summary>
+    PhysicalPageNumber = 7,
 }

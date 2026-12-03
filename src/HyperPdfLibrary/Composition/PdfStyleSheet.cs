@@ -124,6 +124,12 @@ public sealed class PdfStyleSheet
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public PdfStyle? Get(string name) => _styles.GetValueOrDefault(name);
 
+    /// <summary>Gets a style's name when the sheet has it, for the built-in styles the layout uses only where they exist.</summary>
+    /// <param name="name">The style's name.</param>
+    /// <returns>The name, or <see langword="null"/> when the sheet does not have the style.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal string? Find(string name) => _styles.ContainsKey(name) ? name : null;
+
     /// <summary>Settles everything a style inherits.</summary>
     /// <param name="name">The style's name, or <see langword="null"/> for <see cref="PdfStyleNames.Normal"/>.</param>
     /// <returns>The style with every property set.</returns>

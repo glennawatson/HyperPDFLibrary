@@ -5,6 +5,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
+using HyperPdf.Cms;
 
 namespace HyperPdfLibrary.Security;
 
@@ -55,8 +56,8 @@ internal static class PublicKeyFileKey
             }
 
             Span<byte> digest = stackalloc byte[PdfPasswordAlgorithms.Sha256Length];
-            var algorithm = keyLength == PdfPasswordAlgorithms.Sha256Length ? HashAlgorithmName.SHA256 : HashAlgorithmName.SHA1;
-            var written = CryptographicOperations.HashData(algorithm, input.AsSpan(0, length), digest);
+            var data = input.AsSpan(0, length);
+            var written = keyLength == PdfPasswordAlgorithms.Sha256Length ? SHA256.HashData(data, digest) : Sha1Digest.Compute(data, digest);
             return digest[..Math.Min(keyLength, written)].ToArray();
         }
         finally

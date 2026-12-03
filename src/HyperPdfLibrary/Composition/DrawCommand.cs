@@ -13,8 +13,26 @@ namespace HyperPdfLibrary.Composition;
 [DebuggerDisplay("DrawCommand: {Node}")]
 internal abstract record DrawCommand(StructNode? Node, PdfArtifactKind Artifact)
 {
+    /// <summary>Half, for the middle of a box.</summary>
+    private const float Half = 0.5F;
+
     /// <summary>Gets a value indicating whether the command paints, so a tagged document must draw it inside marked content.</summary>
     internal virtual bool Paints => true;
+
+    /// <summary>Gets the y the command belongs to when content is split between pages, such as a line's baseline; by default the middle of its height.</summary>
+    internal virtual float AnchorY => Between(Low, High);
+
+    /// <summary>Gets the lowest y the command draws at; <see cref="float.NaN"/> for a command with no place.</summary>
+    internal virtual float Low => float.NaN;
+
+    /// <summary>Gets the highest y the command draws at; <see cref="float.NaN"/> for a command with no place.</summary>
+    internal virtual float High => float.NaN;
+
+    /// <summary>Gets the y halfway between two heights.</summary>
+    /// <param name="low">One height.</param>
+    /// <param name="high">The other height.</param>
+    /// <returns>The y.</returns>
+    internal static float Between(float low, float high) => (low + high) * Half;
 
     /// <summary>Writes the command to a page.</summary>
     /// <param name="canvas">The page.</param>

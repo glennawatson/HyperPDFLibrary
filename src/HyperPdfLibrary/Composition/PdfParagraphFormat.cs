@@ -64,4 +64,19 @@ public sealed record PdfParagraphFormat
 
     /// <summary>Gets the level of the paragraph in the document outline, 1 to 9, or 0 for body text that is not in the outline.</summary>
     public int? OutlineLevel { get; init; }
+
+    /// <summary>Gets the language of the paragraph as a BCP 47 tag, such as <c>en-GB</c>, which the hyphenator is given.</summary>
+    public string? Language { get; init; }
+
+    /// <summary>Gets a value indicating whether words may be hyphenated at the places <see cref="PdfComposeOptions.Hyphenator"/> finds; soft hyphens in the text always allow a break.</summary>
+    public bool? Hyphenate { get; init; }
+
+    /// <summary>Gets the fewest letters a word must have to be hyphenated.</summary>
+    public int? HyphenationMinimumWord { get; init; }
+
+    /// <summary>Gets the fewest letters left on a line before a hyphen.</summary>
+    public int? HyphenationMinimumBefore { get; init; }
+
+    /// <summary>Gets the fewest letters carried to the next line after a hyphen.</summary>
+    public int? HyphenationMinimumAfter { get; init; }
 }

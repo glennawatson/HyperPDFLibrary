@@ -128,16 +128,16 @@ advanceAfter);
 
     /// <summary>Reads a boolean viewer preference.</summary>
     /// <param name="prefs">The preferences dictionary, or null.</param>
-    /// <param name="key">The key.</param>
+    /// <param name="entry">The name of the entry.</param>
     /// <returns>The value; false when missing.</returns>
-    private static bool PreferenceFlag(PdfDictionary? prefs, string key) => prefs?.Flag(key, false) ?? false;
+    private static bool PreferenceFlag(PdfDictionary? prefs, string entry) => prefs?.Flag(entry, false) ?? false;
 
     /// <summary>Reads a name viewer preference.</summary>
     /// <param name="prefs">The preferences dictionary, or null.</param>
-    /// <param name="key">The key.</param>
+    /// <param name="entry">The name of the entry.</param>
     /// <param name="fallback">The value when missing.</param>
     /// <returns>The name text.</returns>
-    private static string PreferenceName(PdfDictionary? prefs, string key, string fallback) => prefs?.NameText(key) ?? fallback;
+    private static string PreferenceName(PdfDictionary? prefs, string entry, string fallback) => prefs?.NameText(entry) ?? fallback;
 
     /// <summary>Copies the preferences inside the transaction.</summary>
     /// <param name="transaction">The transaction.</param>

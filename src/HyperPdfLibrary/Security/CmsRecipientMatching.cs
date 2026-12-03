@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Formats.Asn1;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
 namespace HyperPdfLibrary.Security;
@@ -58,6 +57,6 @@ internal static class CmsRecipientMatching
             }
         }
 
-        return CryptographicOperations.HashData(HashAlgorithmName.SHA1, certificate.PublicKey.EncodedKeyValue.RawData);
+        return new X509SubjectKeyIdentifierExtension(certificate.PublicKey, X509SubjectKeyIdentifierHashAlgorithm.Sha1, false).SubjectKeyIdentifierBytes;
     }
 }

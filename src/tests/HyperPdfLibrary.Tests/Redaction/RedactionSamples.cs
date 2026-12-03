@@ -14,8 +14,8 @@ namespace HyperPdfLibrary.Tests.Redaction;
 /// <summary>Builds pages with something to redact and runs redaction on them.</summary>
 internal static class RedactionSamples
 {
-    /// <summary>The secret the pages hide.</summary>
-    internal const string Secret = "SECRET-ALPHA";
+    /// <summary>The word the pages hide.</summary>
+    internal const string HiddenWord = "SECRET-ALPHA";
 
     /// <summary>The first word of the secret.</summary>
     internal const string SecretWord = "SECRET";

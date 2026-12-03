@@ -12,8 +12,35 @@ namespace HyperPdfLibrary.Composition;
 /// <param name="Y">The y of the place.</param>
 internal sealed record DestinationCommand(string Name, float X, float Y) : DrawCommand(null, PdfArtifactKind.Layout)
 {
+    /// <summary>How far below its y a place counts as being when content is split, so it goes with the content below it.</summary>
+    private const float PlaceDrop = 0.01F;
+
     /// <inheritdoc/>
     internal override bool Paints => false;
+
+    /// <summary>Gets the label cross-references show for the place, such as Figure 2, or <see langword="null"/>.</summary>
+    internal string? Label { get; init; }
+
+    /// <summary>Gets the number cross-references show for the place, or <see langword="null"/>.</summary>
+    internal string? Number { get; init; }
+
+    /// <summary>Gets the text cross-references show for the place, such as a heading's words, or <see langword="null"/>.</summary>
+    internal string? Text { get; init; }
+
+    /// <summary>Gets the level of the table of contents entry the place makes, or zero for none.</summary>
+    internal int EntryLevel { get; init; }
+
+    /// <summary>Gets the kind of caption the entry is for, or <see langword="null"/> for a heading.</summary>
+    internal string? EntryKind { get; init; }
+
+    /// <summary>Gets the text of the entry, or <see langword="null"/> for <see cref="Text"/>.</summary>
+    internal string? EntryText { get; init; }
+
+    /// <inheritdoc/>
+    internal override float Low => Y - PlaceDrop;
+
+    /// <inheritdoc/>
+    internal override float High => Low;
 
     /// <inheritdoc/>
     internal override void Write(ref PdfPageCanvas canvas, RenderState state) => state.AddDestination(Name, X, Y);

@@ -3,6 +3,8 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Creation;
 
 namespace HyperPdfLibrary.Composition;
@@ -38,9 +40,6 @@ internal sealed class LineBreaker
     /// <summary>The next atom to place.</summary>
     private int _index;
 
-    /// <summary>Whether the last line ended because the next word did not fit.</summary>
-    private bool _afterWrap;
-
     /// <summary>Initializes a new instance of the <see cref="LineBreaker"/> class.</summary>
     /// <param name="atoms">The atoms of the paragraph.</param>
     /// <param name="paragraph">The paragraph formatting.</param>
@@ -52,7 +51,7 @@ internal sealed class LineBreaker
         _atoms = atoms;
         _paragraph = paragraph;
         _textWidth = textWidth;
-        var font = (empty.Family ?? throw new InvalidOperationException("Text has no typeface.")).Select(empty.Bold, empty.Italic);
+        var font = empty.GetFamily().Select(empty.Bold, empty.Italic);
         _emptyAscent = font.GetAscent(empty.Size);
         _emptyDescent = MathF.Abs(font.GetDescent(empty.Size));
     }
@@ -61,13 +60,20 @@ internal sealed class LineBreaker
     /// <param name="top">The y of the top of the first line, which only matters to <paramref name="bounds"/>.</param>
     /// <param name="bounds">How much room each line has.</param>
     /// <returns>The lines, at least one.</returns>
-    internal List<LineBox> Break(float top, ILineBounds bounds)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal List<LineBox> Break(float top, ILineBounds bounds) => Break(top, bounds, 0);
+
+    /// <summary>Breaks the paragraph into lines from an atom on, for the rest of a paragraph that moves to a column of another width.</summary>
+    /// <param name="top">The y of the top of the first line, which only matters to <paramref name="bounds"/>.</param>
+    /// <param name="bounds">How much room each line has.</param>
+    /// <param name="firstAtom">The atom the first line starts with; above zero the first line is not the paragraph's first.</param>
+    /// <returns>The lines, at least one.</returns>
+    internal List<LineBox> Break(float top, ILineBounds bounds, int firstAtom)
     {
         var lines = new List<LineBox>();
-        var first = true;
-        _index = 0;
-        _afterWrap = false;
-        while (first || _index < _atoms.Count)
+        var first = firstAtom == 0;
+        _index = firstAtom;
+        while (lines.Count == 0 || _index < _atoms.Count)
         {
             var estimate = (_emptyAscent + _emptyDescent) * _paragraph.LineSpacing;
             var line = BreakLine(first, bounds.GetSpan(top, estimate));
@@ -90,17 +96,19 @@ internal sealed class LineBreaker
         fill.PendingSpaces = 0;
     }
 
+    /// <summary>Gets the width of the hyphen drawn after a word at a soft break; a word has its font once it is measured.</summary>
+    /// <param name="atom">The atom.</param>
+    /// <returns>The width in points.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static float GetHyphenWidth(Atom atom) => atom.Font!.Measure("-", atom.Size);
+
     /// <summary>Breaks one line.</summary>
     /// <param name="first">Whether the line is the first of the paragraph.</param>
     /// <param name="span">The space taken from the edges of the text area.</param>
     /// <returns>The line.</returns>
     private LineBox BreakLine(bool first, LineSpan span)
     {
-        if (_afterWrap)
-        {
-            SkipSpaces();
-        }
-
+        // The spaces before a word that did not fit were passed over when the line ended, so a new line starts at a word.
         var start = _paragraph.LeftIndent + (first ? _paragraph.FirstLineIndent : 0F) + span.Left;
         var end = MathF.Max(start + MinimumLineWidth, _textWidth - _paragraph.RightIndent - span.Right);
         var line = new LineBox { Start = _index, AvailableLeft = start, AvailableWidth = end - start };
@@ -110,21 +118,17 @@ internal sealed class LineBreaker
             Place(line, fill);
         }
 
-        _afterWrap = fill.Wrapped;
         line.End = fill.AcceptedEnd;
         line.ContentWidth = fill.Cursor - start;
+        if (fill.Wrapped && line.End > line.Start && _atoms[line.End - 1].HyphenAfter)
+        {
+            line.EndsWithHyphen = true;
+            line.ContentWidth += GetHyphenWidth(_atoms[line.End - 1]);
+        }
+
         MeasureLine(line);
         ApplyJustify(line, fill);
         return line;
-    }
-
-    /// <summary>Skips the spaces at the start of a line that follows a wrap.</summary>
-    private void SkipSpaces()
-    {
-        while (_index < _atoms.Count && _atoms[_index].Kind == AtomKind.Space)
-        {
-            _index++;
-        }
     }
 
     /// <summary>Places the next atom, or the group of atoms that stay together, on the line.</summary>
@@ -188,7 +192,10 @@ internal sealed class LineBreaker
     {
         var groupEnd = FindGroupEnd(_index);
         var width = SumWidths(_index, groupEnd);
-        var fits = fill.Cursor + fill.PendingWidth + width <= fill.End + Tolerance;
+
+        // A piece that ends at a soft hyphen needs room for the hyphen in case the line breaks after it.
+        var hyphen = _atoms[groupEnd - 1].HyphenAfter ? GetHyphenWidth(_atoms[groupEnd - 1]) : 0F;
+        var fits = fill.Cursor + fill.PendingWidth + width + hyphen <= fill.End + Tolerance;
         if (!fits && fill.HasContent)
         {
             fill.Done = true;
@@ -205,7 +212,8 @@ internal sealed class LineBreaker
         AcceptPending(fill);
         for (var i = _index; i < groupEnd; i++)
         {
-            if (_atoms[i].Kind == AtomKind.Note)
+            // An endnote's number is a note atom with no footnote to place at the foot of the page.
+            if (_atoms[i].Kind == AtomKind.Note && _atoms[i].NoteIndex >= 0)
             {
                 line.Notes.Add(_atoms[i].NoteIndex);
             }
@@ -222,8 +230,9 @@ internal sealed class LineBreaker
     /// <returns>The place after the last atom of the group.</returns>
     private int FindGroupEnd(int start)
     {
+        // Only words, note numbers, marks and objects are ever made to join the atom before them.
         var end = start + 1;
-        while (end < _atoms.Count && _atoms[end].JoinsPrevious && _atoms[end].Kind is AtomKind.Word or AtomKind.Note or AtomKind.Mark)
+        while (end < _atoms.Count && !_atoms[end - 1].BreakAfter && _atoms[end].JoinsPrevious)
         {
             end++;
         }
@@ -258,14 +267,28 @@ internal sealed class LineBreaker
             return false;
         }
 
-        var keep = 1;
-        while (keep + 1 < atom.Text.Length && atom.Font!.Measure(atom.Text.AsSpan(0, keep + 1), atom.Size) <= room)
+        // The word is cut between whole characters as the reader sees them, so accents, emoji and surrogate pairs stay whole.
+        var keep = StringInfo.GetNextTextElementLength(atom.Text);
+        while (keep < atom.Text.Length)
         {
-            keep++;
+            var next = keep + StringInfo.GetNextTextElementLength(atom.Text, keep);
+            if (next >= atom.Text.Length || atom.Font!.Measure(atom.Text.AsSpan(0, next), atom.Size) > room)
+            {
+                break;
+            }
+
+            keep = next;
+        }
+
+        if (keep >= atom.Text.Length)
+        {
+            return false;
         }
 
         var head = atom.WithText(atom.Text[..keep]);
         var tail = atom.WithText(atom.Text[keep..]);
+        head.BreakAfter = false;
+        head.HyphenAfter = false;
         tail.JoinsPrevious = true;
         AtomMetrics.Measure(head);
         AtomMetrics.Measure(tail);

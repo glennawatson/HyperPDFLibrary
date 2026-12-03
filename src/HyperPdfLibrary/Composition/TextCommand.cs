@@ -17,6 +17,21 @@ namespace HyperPdfLibrary.Composition;
 /// <param name="Text">The text, without line breaks.</param>
 internal sealed record TextCommand(StructNode? Node, PdfArtifactKind Artifact, PdfCanvasFont Font, float Size, PdfCanvasColor Color, float X, float Y, string Text) : DrawCommand(Node, Artifact)
 {
+    /// <summary>How far above the baseline most glyphs reach, as a share of the size.</summary>
+    private const float Ascent = 0.8F;
+
+    /// <summary>How far below the baseline most glyphs reach, as a share of the size.</summary>
+    private const float Descent = 0.25F;
+
+    /// <inheritdoc/>
+    internal override float AnchorY => Y;
+
+    /// <inheritdoc/>
+    internal override float Low => Y - (Size * Descent);
+
+    /// <inheritdoc/>
+    internal override float High => Y + (Size * Ascent);
+
     /// <inheritdoc/>
     internal override void Write(ref PdfPageCanvas canvas, RenderState state)
     {

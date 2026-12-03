@@ -14,6 +14,12 @@ namespace HyperPdfLibrary.Composition;
 internal sealed record ImageCommand(StructNode? Node, PdfArtifactKind Artifact, PdfCreatedImage Image, PdfCanvasBox Box) : DrawCommand(Node, Artifact)
 {
     /// <inheritdoc/>
+    internal override float Low => Box.Y;
+
+    /// <inheritdoc/>
+    internal override float High => Box.Y + Box.Height;
+
+    /// <inheritdoc/>
     internal override void Write(ref PdfPageCanvas canvas, RenderState state) => canvas.DrawImage(Image, Box.X, Box.Y, Box.Width, Box.Height);
 
     /// <inheritdoc/>

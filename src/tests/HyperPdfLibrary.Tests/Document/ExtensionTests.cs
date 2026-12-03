@@ -100,9 +100,9 @@ public sealed class ExtensionTests
 
     /// <summary>Finds an unknown entry by key.</summary>
     /// <param name="entries">The entries.</param>
-    /// <param name="key">The key.</param>
+    /// <param name="name">The entry name.</param>
     /// <returns>The entry.</returns>
-    private static PdfUnknownEntry Find(PdfUnknownEntry[] entries, string key) => Array.Find(entries, entry => entry.Key == key)!;
+    private static PdfUnknownEntry Find(PdfUnknownEntry[] entries, string name) => Array.Find(entries, entry => entry.Key == name)!;
 
     /// <summary>Opens the sample document.</summary>
     /// <returns>The document.</returns>

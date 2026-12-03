@@ -16,6 +16,12 @@ namespace HyperPdfLibrary.Composition;
 internal sealed record ChartCommand(StructNode? Node, PdfArtifactKind Artifact, PdfChart Chart, PdfChartStyle Style, PdfCanvasBox Box) : DrawCommand(Node, Artifact)
 {
     /// <inheritdoc/>
+    internal override float Low => Box.Y;
+
+    /// <inheritdoc/>
+    internal override float High => Box.Y + Box.Height;
+
+    /// <inheritdoc/>
     internal override void Write(ref PdfPageCanvas canvas, RenderState state) => canvas.DrawChart(Chart, Style, Box);
 
     /// <inheritdoc/>

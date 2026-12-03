@@ -177,9 +177,9 @@ internal static class PortfolioReader
 
     /// <summary>Reads a colour as three numbers.</summary>
     /// <param name="colors">The colours dictionary.</param>
-    /// <param name="key">The key.</param>
+    /// <param name="entry">The name of the entry.</param>
     /// <returns>The components, or null when the entry is not three numbers.</returns>
-    private static double[]? Color(PdfDictionary colors, string key) => colors.Array(key).Numbers() is { Length: ColorComponents } components ? [.. components] : null;
+    private static double[]? Color(PdfDictionary colors, string entry) => colors.Array(entry).Numbers() is { Length: ColorComponents } components ? [.. components] : null;
 
     /// <summary>Reads the <c>/Free</c> array of id ranges.</summary>
     /// <param name="free">The array, or null.</param>

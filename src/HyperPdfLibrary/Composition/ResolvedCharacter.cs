@@ -45,6 +45,11 @@ internal sealed record ResolvedCharacter(
     /// <returns>The combined formatting.</returns>
     internal ResolvedCharacter Apply(PdfCharacterFormat? over) => over is null ? this : ApplyFont(over).ApplyLook(over);
 
+    /// <summary>Gets the typeface, which drawing text needs.</summary>
+    /// <returns>The typeface.</returns>
+    /// <exception cref="InvalidOperationException">The formatting has no typeface.</exception>
+    internal PdfFontFamily GetFamily() => Family ?? throw new InvalidOperationException("Text has no typeface.");
+
     /// <summary>Lays the typeface, size and weight of a format over this one.</summary>
     /// <param name="over">The format.</param>
     /// <returns>The combined formatting.</returns>

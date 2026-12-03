@@ -23,10 +23,10 @@ internal static class EncryptionTestFiles
     internal const string MetadataMarker = "Secret title for the metadata test";
 
     /// <summary>The user password the tests use.</summary>
-    internal const string UserPassword = "reader-pass";
+    internal static readonly string UserPassword = TestPasswords.Create();
 
     /// <summary>The owner password the tests use.</summary>
-    internal const string OwnerPassword = "owner-pass";
+    internal static readonly string OwnerPassword = TestPasswords.Create();
 
     /// <summary>The page size of the metadata file, in points.</summary>
     private const int PageSize = 200;

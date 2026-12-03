@@ -19,8 +19,14 @@ internal static class RunningRenderer
     {
         var section = plan.Section;
         var setup = section.Setup;
+        if (!plan.ShowsRunningContent)
+        {
+            return [];
+        }
+
         var runEnv = env.WithoutTags();
-        runEnv.Fields = new(plan.DisplayNumber, setup.PageNumberFormat, pageCount, section.Number, section.PageCount, env.Now, env.Document.Title, env.Document.Author);
+        var document = env.Document;
+        runEnv.Fields = new(plan.DisplayNumber, setup.PageNumberFormat, pageCount, section.Number, section.PageCount, env.Now, document.Title, document.Author) { PhysicalNumber = plan.Number };
         var header = RunningContentSelector.SelectHeader(section.Section, plan.SectionPage, plan.DisplayNumber);
         var footer = RunningContentSelector.SelectFooter(section.Section, plan.SectionPage, plan.DisplayNumber);
         var commands = new List<DrawCommand>();

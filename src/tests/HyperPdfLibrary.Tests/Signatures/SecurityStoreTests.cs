@@ -5,6 +5,7 @@
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using HyperPdf.Cms;
 using HyperPdf.TestAssets;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Signatures;
@@ -57,7 +58,7 @@ public sealed class SecurityStoreTests
         string key;
         using (var original = PdfDocumentReader.Open(signed, null))
         {
-            key = Convert.ToHexString(CryptographicOperations.HashData(HashAlgorithmName.SHA1, PdfDocumentAttachments.GetSignatures(original)[0].Contents));
+            key = Convert.ToHexString(Sha1Digest.Compute(PdfDocumentAttachments.GetSignatures(original)[0].Contents));
         }
 
         var vri = $"<< /{key} << /Cert [12 0 R] /TU (D:20260102030405Z) >> >>";

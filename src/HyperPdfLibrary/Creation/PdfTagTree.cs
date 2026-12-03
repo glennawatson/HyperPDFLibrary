@@ -282,6 +282,10 @@ public sealed class PdfTagTree
         }
 
         PdfTagAttributes.Write(_sink, dictionary, element.Options);
+        if (element.AssociatedFiles is { Count: > 0 } files)
+        {
+            dictionary.Set(_sink.Names.Intern("AF"), PdfValue.FromArray(CreatedFileWriter.ToArray(files)));
+        }
 
         return dictionary;
     }
