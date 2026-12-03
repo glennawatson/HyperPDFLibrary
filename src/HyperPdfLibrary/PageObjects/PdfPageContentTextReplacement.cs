@@ -717,11 +717,7 @@ public static class PdfPageContentTextReplacement
             }
         }
 
-        if (ordered.Count == 0)
-        {
-            throw new ArgumentException("A paragraph needs a line with text.", nameof(lines));
-        }
-
+        // The first line with text was found before the lines were ordered, so there is always one.
         // The side the glyphs point to is up, so the line with the largest height along it is the highest.
         // A paragraph has few lines, so an insertion sort does it without a comparison delegate.
         var up = new Vector2(-direction.Y, direction.X);
