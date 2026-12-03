@@ -10,6 +10,9 @@ namespace HyperPdfLibrary.Export;
 /// <summary>Reads the inline content of a node as text pieces, some of them links, in reading order.</summary>
 internal static class SemanticInline
 {
+    /// <summary>The marks that close a phrase, which follow a link or styled run with no space before them.</summary>
+    private const string ClosingPunctuation = ".,;:!?)]}";
+
     /// <summary>The URL schemes a written link may use; others, such as <c>javascript:</c>, are written as plain text.</summary>
     private static readonly HashSet<string> SafeSchemes = [with(StringComparer.OrdinalIgnoreCase), "http", "https", "mailto", "ftp"];
 
@@ -26,7 +29,7 @@ internal static class SemanticInline
         {
             var before = pieces[i - 1].Text;
             var text = pieces[i].Text;
-            if (before.Length == 0 || text.Length == 0 || char.IsWhiteSpace(before[^1]) || char.IsWhiteSpace(text[0]))
+            if (before.Length == 0 || text.Length == 0 || char.IsWhiteSpace(before[^1]) || char.IsWhiteSpace(text[0]) || ClosingPunctuation.Contains(text[0]))
             {
                 continue;
             }

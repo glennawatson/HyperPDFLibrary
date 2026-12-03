@@ -36,7 +36,7 @@ public sealed class PdfSemanticExportTests
         await Assert.That(markdown).Contains("<a id=\"page-1\"></a>");
         await Assert.That(markdown).Contains("# Quarterly report");
         await Assert.That(markdown).Contains("- First point");
-        await Assert.That(markdown).Contains($"[the site](<{Site}>)");
+        await Assert.That(markdown).Contains($"See [the site](<{Site}>).");
         await Assert.That(markdown).Contains("| Item | Cost |");
         await Assert.That(markdown).Contains("colspan=\"2\"");
         await Assert.That(markdown).DoesNotContain(HeaderText);
@@ -165,7 +165,7 @@ public sealed class PdfSemanticExportTests
         PdfBlock[] blocks =
         [
             new PdfParagraph([new PdfRun("Quarterly report")]) { Style = PdfStyleNames.GetHeading(1) },
-            new PdfParagraph([new PdfRun("See "), PdfHyperlink.To(PdfLinkTarget.ToUri(Site), "the site"), new PdfRun(" for more.")]),
+            new PdfParagraph([new PdfRun("See "), PdfHyperlink.To(PdfLinkTarget.ToUri(Site), "the site"), new PdfRun(".")]),
             PdfParagraph.Of("Fish & chips <b>"),
             PdfList.Bulleted("First point", "Second point"),
             new PdfGrid(
