@@ -11,7 +11,7 @@ using HyperPdfLibrary.Objects;
 namespace HyperPdfLibrary.Tests.Composition;
 
 /// <summary>Checks what composing writes besides the page content: plans, block positions, form fields, layers, parts, files and stationery.</summary>
-public sealed class PdfComposerTests
+public sealed partial class PdfComposerTests
 {
     /// <summary>The height of the test pages.</summary>
     private const float PageHeight = 300F;
