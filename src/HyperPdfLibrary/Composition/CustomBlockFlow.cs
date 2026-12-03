@@ -58,6 +58,19 @@ internal sealed class CustomBlockFlow : Flowable
     /// <inheritdoc/>
     internal override StructNode? Node => _node;
 
+    /// <summary>
+    /// Determines whether a command goes with a piece of a split component: drawing above the component goes with the first piece,
+    /// drawing below it with the last, and a command with no place with the first.
+    /// </summary>
+    /// <param name="anchor">The y the command belongs to, from the component's bottom; <see cref="float.NaN"/> for none.</param>
+    /// <param name="top">The y of the top of the piece.</param>
+    /// <param name="bottom">The y of the bottom of the piece.</param>
+    /// <param name="first">Whether the piece is the first.</param>
+    /// <param name="last">Whether the piece is the last.</param>
+    /// <returns><see langword="true"/> when the command is drawn with the piece.</returns>
+    internal static bool IsInPiece(float anchor, float top, float bottom, bool first, bool last) =>
+        float.IsNaN(anchor) ? first : (first || anchor <= top + Tolerance) && (last || anchor > bottom);
+
     /// <inheritdoc/>
     internal override float MeasureStart(FlowCursor cursor) => Ensure(cursor).NextBreak(_consumed) - _consumed;
 
@@ -213,13 +226,11 @@ internal sealed class CustomBlockFlow : Flowable
         var dy = cursor.Y - top;
         var first = _consumed <= 0F;
 
-        // Drawing above the component goes with the first piece, and drawing below it with the last.
+        // The last piece is the one that reaches the bottom of the component.
         var last = end >= drawing.Height - Tolerance;
         foreach (var command in drawing.Commands)
         {
-            var anchor = command.AnchorY;
-            var inside = float.IsNaN(anchor) ? first : (first || anchor <= top + Tolerance) && (last || anchor > bottom);
-            if (inside)
+            if (IsInPiece(command.AnchorY, top, bottom, first, last))
             {
                 cursor.Page.Commands.Add(command.Offset(x, dy));
             }
@@ -231,7 +242,7 @@ internal sealed class CustomBlockFlow : Flowable
     /// <param name="Height">The height.</param>
     /// <param name="Commands">What it drew, from its bottom left corner.</param>
     /// <param name="Breaks">The distances from the top at which it may split, ending with its height.</param>
-    private sealed record ComponentDrawing(float Width, float Height, List<DrawCommand> Commands, List<float> Breaks)
+    internal sealed record ComponentDrawing(float Width, float Height, List<DrawCommand> Commands, List<float> Breaks)
     {
         /// <summary>Gets a drawing of nothing.</summary>
         internal static ComponentDrawing Empty => new(0F, 0F, [], [0F]);

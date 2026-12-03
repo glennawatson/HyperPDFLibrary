@@ -188,6 +188,34 @@ public sealed class PdfCustomBlockTests
         await Assert.That(CompositionKit.TextOf(pages[1])[0].Text).IsEqualTo("Heading");
     }
 
+    /// <summary>A command goes with the piece its anchor is in, drawing outside the component with the first or last piece, and a command with no place with the first.</summary>
+    /// <param name="anchor">The command's anchor, from the component's bottom.</param>
+    /// <param name="first">Whether the piece is the first.</param>
+    /// <param name="last">Whether the piece is the last.</param>
+    /// <param name="expected">Whether the command goes with the piece.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    [Arguments(float.NaN, true, false, true)]
+    [Arguments(float.NaN, false, true, false)]
+    [Arguments(Band + Side, true, false, true)]
+    [Arguments(Band + Side, false, false, false)]
+    [Arguments(HalfBand, false, false, true)]
+    [Arguments(-Side, false, false, false)]
+    [Arguments(-Side, false, true, true)]
+    public async Task CommandsGoWithTheirPiece(float anchor, bool first, bool last, bool expected) =>
+        await Assert.That(CustomBlockFlow.IsInPiece(anchor, Band, 0F, first, last)).IsEqualTo(expected);
+
+    /// <summary>The next break after the last one is the component's height.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task BreaksPastTheLastAreTheHeight()
+    {
+        var drawing = new CustomBlockFlow.ComponentDrawing(Side, Band, [], [HalfBand, Band]);
+
+        await Assert.That(drawing.NextBreak(0F)).IsEqualTo(HalfBand);
+        await Assert.That(drawing.NextBreak(Band)).IsEqualTo(Band);
+    }
+
     /// <summary>Lays blocks out on the test pages.</summary>
     /// <param name="blocks">The blocks.</param>
     /// <returns>The layout.</returns>

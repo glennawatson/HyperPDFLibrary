@@ -74,6 +74,29 @@ public sealed partial class PdfComposerTests
         await Assert.That(PdfDocumentLabels.GetPageLabel(document, TwoPages)).IsEqualTo(expected);
     }
 
+    /// <summary>Sections in the same batch share its part, levels without a name are numbered, and the record level is kept within the depth.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task NestedDocumentPartsShareTheirBatch()
+    {
+        var creator = CompositionKit.CreateCreator(false);
+        PdfSection Letter(string batch, string recipient) =>
+            new([PdfParagraph.Of(recipient)]) { Setup = CompositionKit.CreateSetup(PageHeight), DocumentPart = new([batch, recipient]), Break = PdfSectionBreak.NextPage };
+        var composition = new PdfComposition(CompositionKit.CreateStyles(creator), [Letter("one", "ann"), Letter("one", "bo"), Letter("two", "cy")])
+        {
+            DocumentPartLevels = ["Batch"],
+            DocumentPartRecordLevel = ThreePages,
+        };
+
+        var (pdf, _) = await CompositionKit.WriteAsync(creator, composition, null);
+        using var document = PdfDocumentReader.Open(pdf, null);
+        var parts = PdfDocumentWebCapture.GetDocumentParts(document)!;
+
+        await Assert.That(parts.NodeNames).IsEquivalentTo(["Document", "Batch", "Level2"]);
+        await Assert.That(parts.RecordLevel).IsEqualTo(TwoPages);
+        await Assert.That(parts.Root!.Children.Length).IsEqualTo(TwoPages);
+    }
+
     /// <summary>Makes a one-page document of words, to use as stationery.</summary>
     /// <param name="words">The words.</param>
     /// <returns>The document.</returns>
