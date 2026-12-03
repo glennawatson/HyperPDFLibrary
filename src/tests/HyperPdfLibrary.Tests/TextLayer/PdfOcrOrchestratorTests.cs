@@ -58,6 +58,39 @@ public sealed class PdfOcrOrchestratorTests
     /// <summary>The largest difference the rendered grey may have.</summary>
     private const int GrayTolerance = 3;
 
+    /// <summary>The width of the placed-image page, before any turn.</summary>
+    private const int PlacedPageWidth = 300;
+
+    /// <summary>The height of the placed-image page, before any turn.</summary>
+    private const int PlacedPageHeight = 400;
+
+    /// <summary>The image's left edge in user space.</summary>
+    private const int PlacedImageX = 50;
+
+    /// <summary>The image's bottom edge in user space.</summary>
+    private const int PlacedImageY = 100;
+
+    /// <summary>
+    /// The image's left edge on the page as shown. Turning a quarter clockwise puts the unturned page's bottom-left corner at
+    /// the top left, so a point's distance up the page becomes its distance across.
+    /// </summary>
+    private const float RotatedImageLeft = PlacedImageY;
+
+    /// <summary>The image's top edge on the page as shown: its distance from the unturned page's left edge.</summary>
+    private const float RotatedImageTop = PlacedImageX;
+
+    /// <summary>The crop box's left edge.</summary>
+    private const int CropLeft = 20;
+
+    /// <summary>The crop box's bottom edge.</summary>
+    private const int CropBottom = 30;
+
+    /// <summary>The crop box's right edge.</summary>
+    private const int CropRight = 280;
+
+    /// <summary>The crop box's top edge.</summary>
+    private const int CropTop = 380;
+
     /// <summary>The recognised word.</summary>
     private const string Word = "Scanned";
 
@@ -143,6 +176,56 @@ public sealed class PdfOcrOrchestratorTests
         await Assert.That((int)region.Pixels.Span[middle]).IsEqualTo(ImageGray).Within(GrayTolerance);
     }
 
+    /// <summary>
+    /// On a page turned a quarter, the region is the image as shown, the recogniser gets it upright, and the written word lands
+    /// over the word the recogniser saw and can be found again after saving.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task RotatedPagesAlignWithTheScan()
+    {
+        using var page = new RenderTestPage(CreatePlaced("/Rotate 90"));
+        var regions = new List<PdfOcrRegion>();
+        var options = new PdfOcrOptions { Renderer = page.Renderer };
+
+        var report = (await PdfOcrOrchestrator.RecogniseAsync(page.Document, (r, _) => Recognise(r, regions, Sure), options, CancellationToken.None)).Single();
+        var region = regions.Single();
+        var placed = report.Words.Single().Bounds;
+        using var reopened = PdfDocumentReader.Open(PdfCompactWriter.Save(page.Document.Objects, PdfCompactOptions.Default), null);
+        var glyphs = PdfDocumentTagged.GetMarkedContent(reopened, 0).Glyphs;
+        var middle = (((region.PixelHeight / Halves) * region.PixelWidth) + (region.PixelWidth / Halves)) * RenderedImage.BytesPerPixel;
+
+        await Assert.That(region.Bounds.Left).IsEqualTo(RotatedImageLeft).Within(Tolerance);
+        await Assert.That(region.Bounds.Top).IsEqualTo(RotatedImageTop).Within(Tolerance);
+        await Assert.That(region.Bounds.Width).IsEqualTo(ImageHeight).Within(Tolerance);
+        await Assert.That(region.Bounds.Height).IsEqualTo(ImageWidth).Within(Tolerance);
+        await Assert.That((int)region.Pixels.Span[middle]).IsEqualTo(ImageGray).Within(GrayTolerance);
+        await Assert.That(await Creation.CreatedFiles.TextOfAsync(PdfCompactWriter.Save(page.Document.Objects, PdfCompactOptions.Default), 0)).Contains(Word);
+        await Assert.That(glyphs[0].Bounds.Left).IsEqualTo(placed.Left).Within(WordHeight);
+        await Assert.That(glyphs[0].Bounds.Top).IsEqualTo(placed.Top).Within(WordHeight);
+        await Assert.That(glyphs[^1].Bounds.Right).IsGreaterThan(glyphs[0].Bounds.Left);
+    }
+
+    /// <summary>On a cropped page, the region is measured from the crop box, and the written word lands where the recogniser saw it.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task CroppedPagesAlignWithTheScan()
+    {
+        using var page = new RenderTestPage(CreatePlaced($"/CropBox [{CropLeft} {CropBottom} {CropRight} {CropTop}]"));
+        var regions = new List<PdfOcrRegion>();
+
+        var report = (await PdfOcrOrchestrator.RecogniseAsync(page.Document, (r, _) => Recognise(r, regions, Sure), new() { Renderer = page.Renderer }, CancellationToken.None)).Single();
+        var region = regions.Single();
+        var placed = report.Words.Single().Bounds;
+        using var reopened = PdfDocumentReader.Open(PdfCompactWriter.Save(page.Document.Objects, PdfCompactOptions.Default), null);
+        var glyph = PdfDocumentTagged.GetMarkedContent(reopened, 0).Glyphs[0].Bounds;
+
+        await Assert.That(region.Bounds.Left).IsEqualTo(PlacedImageX - CropLeft).Within(Tolerance);
+        await Assert.That(region.Bounds.Top).IsEqualTo(CropTop - PlacedImageY - ImageHeight).Within(Tolerance);
+        await Assert.That(glyph.Left).IsEqualTo(placed.Left).Within(WordHeight);
+        await Assert.That(glyph.Top).IsEqualTo(placed.Top).Within(WordHeight);
+    }
+
     /// <summary>A cancelled token stops recognition.</summary>
     /// <returns>A task.</returns>
     [Test]
@@ -176,6 +259,19 @@ public sealed class PdfOcrOrchestratorTests
     {
         var (left, top, scale) = (region.Bounds.Left, region.Bounds.Top, region.Scale);
         return new((bounds.Left - left) * scale, (bounds.Top - top) * scale, (bounds.Right - left) * scale, (bounds.Bottom - top) * scale);
+    }
+
+    /// <summary>Builds a page with a grey image drawn at a fixed place.</summary>
+    /// <param name="pageEntries">Extra page entries, such as a rotation or crop box.</param>
+    /// <returns>The file.</returns>
+    private static byte[] CreatePlaced(string pageEntries)
+    {
+        var pdf = new RenderTestPdf(PlacedPageWidth, PlacedPageHeight) { Content = $"q {ImageWidth} 0 0 {ImageHeight} {PlacedImageX} {PlacedImageY} cm /Im1 Do Q", PageEntries = pageEntries };
+        var pixels = new byte[ImageWidth * ImageHeight];
+        Array.Fill(pixels, ImageGray);
+        var image = pdf.AddStream($"/Type /XObject /Subtype /Image /Width {ImageWidth} /Height {ImageHeight} /ColorSpace /DeviceGray /BitsPerComponent 8", pixels);
+        pdf.Resources = $"/XObject << /Im1 {image} 0 R >>";
+        return pdf.ToBytes();
     }
 
     /// <summary>Composes an untagged page with blocks above a grey image.</summary>
