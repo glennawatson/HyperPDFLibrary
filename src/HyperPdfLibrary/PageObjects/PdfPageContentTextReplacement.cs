@@ -184,6 +184,33 @@ public static class PdfPageContentTextReplacement
         WriteLines(content, replacement, shape, new(font, fallback, userSize, fill));
     }
 
+    /// <summary>Writes new text with its baseline starting at a point, running the way a text object runs, in that object's colour.</summary>
+    /// <param name="content">The page content.</param>
+    /// <param name="style">The text object whose direction and colour the new text takes.</param>
+    /// <param name="origin">Where the baseline starts, in user space.</param>
+    /// <param name="replacement">The new text.</param>
+    /// <param name="font">The look to write in.</param>
+    /// <param name="size">The size in user space units.</param>
+    /// <param name="fallback">A font that has the letters the bundled font of that look lacks, or <see langword="null"/>.</param>
+    internal static void WriteAt(PdfPageContent content, PdfTextObject style, Vector2 origin, string replacement, AppearanceFont font, float size, PdfFontSource? fallback)
+    {
+        var run = PdfNewTextRun.Create(content, replacement, font, fallback);
+        Write(content, new(origin, DirectionOf(style), 0F, 0F), size, style.FillPaint, run);
+        run.Finish();
+    }
+
+    /// <summary>Gets the way an object's text runs, as a unit vector in user space.</summary>
+    /// <param name="text">The text object.</param>
+    /// <returns>The direction.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static Vector2 GetDirection(PdfTextObject text) => DirectionOf(text);
+
+    /// <summary>Gets the size an object's text is drawn at in user space.</summary>
+    /// <param name="text">The text object.</param>
+    /// <returns>The size.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static float GetSize(PdfTextObject text) => GetUserSize(text);
+
     /// <summary>Wraps new text to the width of a paragraph and writes its lines.</summary>
     /// <param name="content">The page content.</param>
     /// <param name="replacement">The new text.</param>
