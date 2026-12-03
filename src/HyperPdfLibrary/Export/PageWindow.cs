@@ -21,6 +21,9 @@ internal sealed class PageWindow
     /// <summary>The options.</summary>
     private readonly PdfSemanticExportOptions _options;
 
+    /// <summary>Reads a page.</summary>
+    private readonly Func<PdfDocument, int, CancellationToken, PdfSemanticPage> _read;
+
     /// <summary>The page before the current one.</summary>
     private PdfSemanticPage? _previous;
 
@@ -33,9 +36,11 @@ internal sealed class PageWindow
     /// <summary>Initializes a new instance of the <see cref="PageWindow"/> class.</summary>
     /// <param name="document">The document.</param>
     /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
-    internal PageWindow(PdfDocument document, PdfSemanticExportOptions? options)
+    /// <param name="read">Reads a page.</param>
+    internal PageWindow(PdfDocument document, PdfSemanticExportOptions? options, Func<PdfDocument, int, CancellationToken, PdfSemanticPage> read)
     {
         _document = document;
+        _read = read;
         _options = options ?? PdfSemanticExportOptions.Default;
         Context = SemanticContext.Of(_options);
     }
@@ -59,8 +64,8 @@ internal sealed class PageWindow
         }
 
         _previous = _index == 0 ? null : Current;
-        Current = _next ?? PdfReadingStructure.Read(_document, _index, cancellationToken);
-        _next = _index + 1 < _document.PageCount ? PdfReadingStructure.Read(_document, _index + 1, cancellationToken) : null;
+        Current = _next ?? _read(_document, _index, cancellationToken);
+        _next = _index + 1 < _document.PageCount ? _read(_document, _index + 1, cancellationToken) : null;
         Context = new(_options, SemanticFurniture.Find(Current, _previous, _next));
         return true;
     }

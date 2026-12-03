@@ -57,7 +57,7 @@ public static class PdfSemanticExport
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(output);
-        var pages = new PageWindow(document, options);
+        var pages = new PageWindow(document, options, PdfReadingStructure.Read);
         while (pages.MoveNext(cancellationToken))
         {
             var text = new StringBuilder();
@@ -79,7 +79,7 @@ public static class PdfSemanticExport
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(output);
         await output.WriteAsync("<!DOCTYPE html>\n<html>\n<head><meta charset=\"utf-8\"></head>\n<body>\n".AsMemory(), cancellationToken).ConfigureAwait(false);
-        var pages = new PageWindow(document, options);
+        var pages = new PageWindow(document, options, PdfReadingStructure.Read);
         while (pages.MoveNext(cancellationToken))
         {
             var text = new StringBuilder();
@@ -105,7 +105,7 @@ public static class PdfSemanticExport
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(output);
-        var pages = new PageWindow(document, options);
+        var pages = new PageWindow(document, options, PdfReadingStructure.Read);
         await using var writer = new Utf8JsonWriter(output);
         writer.WriteStartObject();
         writer.WriteNumber("version"u8, SemanticJsonWriter.Version);
