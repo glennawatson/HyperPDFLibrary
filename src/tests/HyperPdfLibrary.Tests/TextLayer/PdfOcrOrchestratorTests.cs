@@ -193,6 +193,7 @@ public sealed class PdfOcrOrchestratorTests
         var placed = report.Words.Single().Bounds;
         using var reopened = PdfDocumentReader.Open(PdfCompactWriter.Save(page.Document.Objects, PdfCompactOptions.Default), null);
         var glyphs = PdfDocumentTagged.GetMarkedContent(reopened, 0).Glyphs;
+        var (first, lastRight) = (glyphs[0].Bounds, glyphs[^1].Bounds.Right);
         var middle = (((region.PixelHeight / Halves) * region.PixelWidth) + (region.PixelWidth / Halves)) * RenderedImage.BytesPerPixel;
 
         await Assert.That(region.Bounds.Left).IsEqualTo(RotatedImageLeft).Within(Tolerance);
@@ -201,25 +202,32 @@ public sealed class PdfOcrOrchestratorTests
         await Assert.That(region.Bounds.Height).IsEqualTo(ImageWidth).Within(Tolerance);
         await Assert.That((int)region.Pixels.Span[middle]).IsEqualTo(ImageGray).Within(GrayTolerance);
         await Assert.That(await Creation.CreatedFiles.TextOfAsync(PdfCompactWriter.Save(page.Document.Objects, PdfCompactOptions.Default), 0)).Contains(Word);
-        await Assert.That(glyphs[0].Bounds.Left).IsEqualTo(placed.Left).Within(WordHeight);
-        await Assert.That(glyphs[0].Bounds.Top).IsEqualTo(placed.Top).Within(WordHeight);
-        await Assert.That(glyphs[^1].Bounds.Right).IsGreaterThan(glyphs[0].Bounds.Left);
+        await Assert.That(first.Left).IsEqualTo(placed.Left).Within(WordHeight);
+        await Assert.That(first.Top).IsEqualTo(placed.Top).Within(WordHeight);
+        await Assert.That(lastRight).IsGreaterThan(first.Left);
     }
 
-    /// <summary>On a cropped page, the region is measured from the crop box, and the written word lands where the recogniser saw it.</summary>
+    /// <summary>
+    /// On a cropped page, the region is measured from the crop box, the written word lands where the recogniser saw it, and the
+    /// page renders the same with its invisible text layer.
+    /// </summary>
     /// <returns>A task.</returns>
     [Test]
     public async Task CroppedPagesAlignWithTheScan()
     {
         using var page = new RenderTestPage(CreatePlaced($"/CropBox [{CropLeft} {CropBottom} {CropRight} {CropTop}]"));
         var regions = new List<PdfOcrRegion>();
+        var original = page.RenderPage().Pixels;
 
         var report = (await PdfOcrOrchestrator.RecogniseAsync(page.Document, (r, _) => Recognise(r, regions, Sure), new() { Renderer = page.Renderer }, CancellationToken.None)).Single();
         var region = regions.Single();
         var placed = report.Words.Single().Bounds;
-        using var reopened = PdfDocumentReader.Open(PdfCompactWriter.Save(page.Document.Objects, PdfCompactOptions.Default), null);
+        var saved = PdfCompactWriter.Save(page.Document.Objects, PdfCompactOptions.Default);
+        using var reopened = PdfDocumentReader.Open(saved, null);
         var glyph = PdfDocumentTagged.GetMarkedContent(reopened, 0).Glyphs[0].Bounds;
+        using var layered = new RenderTestPage(saved);
 
+        await Assert.That(layered.RenderPage().Pixels).IsEquivalentTo(original);
         await Assert.That(region.Bounds.Left).IsEqualTo(PlacedImageX - CropLeft).Within(Tolerance);
         await Assert.That(region.Bounds.Top).IsEqualTo(CropTop - PlacedImageY - ImageHeight).Within(Tolerance);
         await Assert.That(glyph.Left).IsEqualTo(placed.Left).Within(WordHeight);
