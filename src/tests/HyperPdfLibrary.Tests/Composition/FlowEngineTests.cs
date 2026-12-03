@@ -33,6 +33,25 @@ public sealed class FlowEngineTests
         await Assert.That(cursor.BreakPage).Throws<InvalidOperationException>();
     }
 
+    /// <summary>Only the first footnotes of a column pay for the separator line above them.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task OnlyTheFirstNotesOfAColumnPayForTheSeparator()
+    {
+        var cursor = CreateCursor(true);
+        List<LaidOutNote> notes = [new("1", [])];
+
+        var first = cursor.GetNotesCost(notes);
+        cursor.AddNotes(notes);
+        var second = cursor.GetNotesCost(notes);
+        var before = cursor.NotesHeight;
+        cursor.AddNotesSplit(notes, PageHeight);
+
+        await Assert.That(first).IsGreaterThan(0F);
+        await Assert.That(second).IsEqualTo(0F);
+        await Assert.That(cursor.NotesHeight).IsEqualTo(before);
+    }
+
     /// <summary>Makes a cursor at the top of the first page of a laid out one-page document.</summary>
     /// <param name="paging">Whether the cursor can start pages.</param>
     /// <returns>The cursor.</returns>

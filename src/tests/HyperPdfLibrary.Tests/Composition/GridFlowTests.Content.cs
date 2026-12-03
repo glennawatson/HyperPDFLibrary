@@ -22,6 +22,9 @@ public sealed partial class GridFlowTests
     /// <summary>The name of the layer inside the cell.</summary>
     private const string CellLayer = "cells";
 
+    /// <summary>The text of the cell of a group's second row.</summary>
+    private const string LowerRight = "lower right";
+
     /// <summary>The number of lines that leave less than a line of room at the foot of the first page.</summary>
     private const int FillLines = 9;
 
@@ -97,16 +100,37 @@ public sealed partial class GridFlowTests
     public async Task SpanningGroupsWaitForRoom()
     {
         var spanning = new PdfGridCell([PdfParagraph.Of(Lines(TallLines))]) { RowSpan = Two };
-        var rows = new PdfGridRow[] { new([spanning, PdfGridCell.Of("top right")]), PdfGridRow.Of("lower right") };
+        var rows = new PdfGridRow[] { new([spanning, PdfGridCell.Of("top right")]), PdfGridRow.Of(LowerRight) };
         var grid = new PdfGrid([PdfGridColumn.Star(1F), PdfGridColumn.Star(1F)], rows);
 
         var pages = CompositionKit.Layout(Compose(PdfParagraph.Of(Lines(FillLines)), grid)).Pages;
         var seen = AllText(pages);
 
         await Assert.That(CompositionKit.TextOf(pages[0]).Exists(static t => t.Text == Line(0) && t.X > CompositionKit.Margin)).IsFalse();
-        await Assert.That(seen.Count(static t => t == "lower right")).IsEqualTo(1);
+        await Assert.That(seen.Count(static t => t == LowerRight)).IsEqualTo(1);
         await Assert.That(seen.Count(static t => t == "top right")).IsEqualTo(1);
     }
+
+    /// <summary>A cell of a group's second row that starts below the first part is left out of it, and drawn once in a later part.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task LowerCellsWaitForTheirPart()
+    {
+        var spanning = new PdfGridCell([PdfParagraph.Of("left")]) { RowSpan = Two };
+        var rows = new PdfGridRow[] { new([spanning, PdfGridCell.Of(Lines(TallLines))]), PdfGridRow.Of(LowerRight) };
+        var grid = new PdfGrid([PdfGridColumn.Star(1F), PdfGridColumn.Star(1F)], rows);
+
+        var pages = CompositionKit.Layout(Compose(grid)).Pages;
+
+        await Assert.That(CompositionKit.TextOf(pages[0]).Exists(static t => t.Text == LowerRight)).IsFalse();
+        await Assert.That(AllText(pages).Count(static t => t == LowerRight)).IsEqualTo(1);
+    }
+
+    /// <summary>A marker with no place on the page, such as a layer's start, counts as at the top of its cell.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task MarkersWithoutAPlaceAreAtTheTop() =>
+        await Assert.That(GridGroupSplit.Top(new LayerCommand(CellLayer, true))).IsEqualTo(0F);
 
     /// <summary>A drawing of a line and a path.</summary>
     private sealed class Drawing : IPdfComponent

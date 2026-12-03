@@ -61,6 +61,11 @@ internal sealed class GridGroupSplit
     /// <summary>Gets a value indicating whether every cell's content is drawn.</summary>
     internal bool Finished { get; private set; }
 
+    /// <summary>Gets how far below a stack's top a command's top is.</summary>
+    /// <param name="command">The command.</param>
+    /// <returns>The depth in points; 0 for a command with no place.</returns>
+    internal static float Top(DrawCommand command) => float.IsNaN(command.High) ? 0F : -command.High;
+
     /// <summary>Draws the next part of the group.</summary>
     /// <param name="sink">Where the commands go.</param>
     /// <param name="left">The x of the table's left edge.</param>
@@ -117,11 +122,6 @@ internal sealed class GridGroupSplit
 
         return height;
     }
-
-    /// <summary>Gets how far below a stack's top a command's top is.</summary>
-    /// <param name="command">The command.</param>
-    /// <returns>The depth in points; 0 for a command with no place.</returns>
-    private static float Top(DrawCommand command) => float.IsNaN(command.High) ? 0F : -command.High;
 
     /// <summary>Gets how far below a stack's top a command's bottom is.</summary>
     /// <param name="command">The command.</param>
