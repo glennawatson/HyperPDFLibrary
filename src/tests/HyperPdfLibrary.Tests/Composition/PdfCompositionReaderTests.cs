@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using HyperPdf.TestAssets;
 using HyperPdfLibrary.Composition;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Export;
@@ -17,6 +18,9 @@ public sealed class PdfCompositionReaderTests
 
     /// <summary>The height of the short pages that make content run over page ends.</summary>
     private const float ShortPage = 200F;
+
+    /// <summary>The catalog of the hand-written documents.</summary>
+    private const string Catalog = "<< /Type /Catalog /Pages 2 0 R >>";
 
     /// <summary>The number of columns of the test tables.</summary>
     private const int TwoColumns = 2;
@@ -75,6 +79,25 @@ public sealed class PdfCompositionReaderTests
         var text = string.Concat(paragraph.Inlines.OfType<PdfRun>().Select(static r => r.Text));
         await Assert.That(text).StartsWith("word00");
         await Assert.That(text).EndsWith($"word{LongWords - 1:D2}");
+    }
+
+    /// <summary>The rebuilt section takes the setup the options give, else its first page's size, else the default setup when there are no pages.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task SetupComesFromTheOptionsOrThePages()
+    {
+        var styles = CompositionKit.CreateStyles(CompositionKit.CreateCreator(false));
+        var given = CompositionKit.CreateSetup(ShortPage);
+        using var composed = PdfDocumentReader.Open(await ComposeAsync(false, PageHeight, PdfParagraph.Of("text")), null);
+        using var empty = PdfDocumentReader.Open(MiniPdf.Build(Catalog, "<< /Type /Pages /Kids [] /Count 0 >>"), null);
+
+        var fromOptions = PdfCompositionReader.Read(composed, styles, new() { Setup = given }, CancellationToken.None);
+        var fromPage = PdfCompositionReader.Read(composed, styles, null, CancellationToken.None);
+        var fromNoPages = PdfCompositionReader.Read(empty, styles, null, CancellationToken.None);
+
+        await Assert.That(fromOptions.Composition.Sections[0].Setup).IsEqualTo(given);
+        await Assert.That(fromPage.Composition.Sections[0].Setup.Size.Height).IsEqualTo(PageHeight);
+        await Assert.That(fromNoPages.Composition.Sections[0].Setup).IsEqualTo(new());
     }
 
     /// <summary>Untagged two-column text is rebuilt in reading order, one column after the other.</summary>

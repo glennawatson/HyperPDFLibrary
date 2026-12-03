@@ -36,7 +36,10 @@ public static class PdfCompositionReader
         while (pages.MoveNext(cancellationToken))
         {
             var page = pages.Current;
-            setup ??= page.Content is { Width: > 0F } content ? new() { Size = new(content.Width, content.Height) } : null;
+
+            // Pages read without text recognition always have content, sized as the page, which reading never leaves empty.
+            var content = page.Content!;
+            setup ??= new() { Size = new(content.Width, content.Height) };
             var blocks = SemanticBlocks.Read(page, pages.Context);
             for (var i = 0; i < blocks.Count; i++)
             {

@@ -70,13 +70,14 @@ internal static class ParagraphBuilder
     /// <param name="node">The node.</param>
     private static void MarkLabel(List<Atom> atoms, StructNode node)
     {
-        foreach (var atom in atoms)
+        // The label is always followed by a tab, so the walk stops at it.
+        var i = 0;
+        while (atoms[i].Kind != AtomKind.Tab)
         {
-            atom.Node = node;
-            if (atom.Kind == AtomKind.Tab)
-            {
-                break;
-            }
+            atoms[i].Node = node;
+            i++;
         }
+
+        atoms[i].Node = node;
     }
 }
