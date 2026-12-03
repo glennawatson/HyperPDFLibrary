@@ -2,8 +2,10 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using HyperPdfLibrary.Barcodes;
 using HyperPdfLibrary.Charts;
 using HyperPdfLibrary.Composition;
+using HyperPdfLibrary.Creation;
 
 namespace HyperPdfLibrary.Tests.Composition;
 
@@ -21,6 +23,9 @@ public sealed class FlattenerTests
 
     /// <summary>The kind of captions no block has.</summary>
     private const string Table = "Table";
+
+    /// <summary>The text of the test heading.</summary>
+    private const string HeadingText = "Heading";
 
     /// <summary>The names of the test chart's bars.</summary>
     private static readonly string[] ChartNames = ["a"];
@@ -65,9 +70,29 @@ public sealed class FlattenerTests
         var headings = PdfTableOfContents.ForHeadings("Contents", 1);
         var caption = PdfCaption.Figure(PdfParagraph.Of("[map]"), "Map");
 
-        var report = await ComposeAsync(figures, tables, headings, PdfParagraph.Heading(1, "Heading"), caption);
+        var report = await ComposeAsync(figures, tables, headings, PdfParagraph.Heading(1, HeadingText), caption);
 
         await Assert.That(report.Diagnostics.Count(static d => d.Issue == PdfComposeIssue.EmptyContents)).IsEqualTo(1);
+    }
+
+    /// <summary>Contents entries take the document's style for their level when it has one, and a barcode draws in its own colours.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task EntriesAndBarcodesTakeTheirStyles()
+    {
+        var creator = CompositionKit.CreateCreator(false);
+        var styles = CompositionKit.CreateStyles(creator);
+        styles.Add(new("TOC 1") { BasedOn = PdfStyleNames.Normal, Character = new() { Color = PdfCanvasColor.Rgb(1F, 0F, 0F) } });
+        var style = new PdfBarcodeStyle(PdfCanvasColor.Rgb(0F, 0F, 1F), null);
+        var barcode = new PdfBarcodeBlock(PdfBarcode.CreateQr("code", PdfQrErrorCorrection.Low), ChartHeight, ChartHeight) { Style = style };
+        PdfBlock[] blocks = [PdfTableOfContents.ForHeadings("Contents", 1), PdfParagraph.Heading(1, HeadingText), barcode];
+        var section = new PdfSection(blocks) { Setup = CompositionKit.CreateSetup(PageHeight) };
+
+        var layout = LayoutPasses.Run(new(styles, [section]), PdfComposeOptions.Default, false, CancellationToken.None).Layout;
+        var commands = layout.Pages.SelectMany(static p => p.Commands).ToList();
+
+        await Assert.That(commands.OfType<TextCommand>().Any(static t => t.Text == HeadingText && t.Color == PdfCanvasColor.Rgb(1F, 0F, 0F))).IsTrue();
+        await Assert.That(commands.OfType<BarcodeCommand>().Single().Style).IsEqualTo(style);
     }
 
     /// <summary>A paragraph with an id in a header records no references, since headers are not part of the body.</summary>

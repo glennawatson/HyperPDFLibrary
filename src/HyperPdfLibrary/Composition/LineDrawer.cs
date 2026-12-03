@@ -196,15 +196,15 @@ internal sealed class LineDrawer
     /// <returns>The width in points.</returns>
     private float GetTabWidth(int index)
     {
-        foreach (var tab in _line.Tabs)
+        // Filling the line records every tab placed on it, so the search always ends at this one.
+        var tabs = _line.Tabs;
+        var at = 0;
+        while (tabs[at].AtomIndex != index)
         {
-            if (tab.AtomIndex == index)
-            {
-                return tab.Width;
-            }
+            at++;
         }
 
-        return 0F;
+        return tabs[at].Width;
     }
 
     /// <summary>Records the places of bookmarks on the line.</summary>
