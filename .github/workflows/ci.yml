@@ -11,6 +11,25 @@ concurrency:
   group: build-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  build:
+    name: Build and test
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: write
+    uses: glennawatson/actions-common/.github/workflows/workflow-common-setup-and-build.yml@fa2734ed6e2a7861ad8fdd23506b22ae6ac4e0bd # main
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+      SNYK_ORG_ID: ${{ secrets.SNYK_ORG_ID }}
+    with:
+      srcFolder: 'src'
+      solutionFile: HyperPdfLibrary.slnx
+      testTimeout: '45m'
+      uploadCodecov: false
+      dotnetVersions: |
+        11.x
+        10.x
   macos-changes:
     name: Check for macOS changes
     runs-on: ubuntu-latest
@@ -20,16 +39,17 @@ jobs:
     steps:
       - name: Check for changes affecting macOS
         id: changes
-        uses: glennawatson/actions-common/.github/actions/detect-changes@804f9721db60cf942baca54589e93202bcf2ab1c # main
+        uses: glennawatson/actions-common/.github/actions/detect-changes@fa2734ed6e2a7861ad8fdd23506b22ae6ac4e0bd # main
         with:
           detect-macos: 'true'
-  build:
+  # The shared build covers x64 Linux, Windows and macOS. These runners cover the other architectures.
+  build-arm:
     name: Build and test
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm]
-    uses: glennawatson/actions-common/.github/workflows/workflow-common-build-and-test.yml@804f9721db60cf942baca54589e93202bcf2ab1c # main
+        runner: [ubuntu-24.04-arm, windows-11-arm]
+    uses: glennawatson/actions-common/.github/workflows/workflow-common-build-and-test.yml@fa2734ed6e2a7861ad8fdd23506b22ae6ac4e0bd # main
     with:
       runner: ${{ matrix.runner }}
       srcFolder: 'src'
@@ -38,15 +58,15 @@ jobs:
       dotnetVersions: |
         11.x
         10.x
-  build-macos:
+  build-macos-intel:
     name: Build and test
     needs: macos-changes
     if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, macos-15-intel]
-    uses: glennawatson/actions-common/.github/workflows/workflow-common-build-and-test.yml@804f9721db60cf942baca54589e93202bcf2ab1c # main
+        runner: [macos-15-intel]
+    uses: glennawatson/actions-common/.github/workflows/workflow-common-build-and-test.yml@fa2734ed6e2a7861ad8fdd23506b22ae6ac4e0bd # main
     with:
       runner: ${{ matrix.runner }}
       # If change detection fails, require the full macOS checks.
@@ -64,8 +84,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Setup .NET
-        uses: glennawatson/actions-common/.github/actions/dotnet-environment@804f9721db60cf942baca54589e93202bcf2ab1c # main
+        uses: glennawatson/actions-common/.github/actions/dotnet-environment@fa2734ed6e2a7861ad8fdd23506b22ae6ac4e0bd # main
         with:
           src-folder: 'src'
           stamp-version: 'false'
@@ -109,8 +131,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Setup .NET
-        uses: glennawatson/actions-common/.github/actions/dotnet-environment@804f9721db60cf942baca54589e93202bcf2ab1c # main
+        uses: glennawatson/actions-common/.github/actions/dotnet-environment@fa2734ed6e2a7861ad8fdd23506b22ae6ac4e0bd # main
         with:
           src-folder: 'src'
           stamp-version: 'false'
@@ -135,7 +159,7 @@ jobs:
   ci-result:
     name: ci-result
     if: always()
-    needs: [macos-changes, build, build-macos, pdfa-validation, pdf20-syntax]
+    needs: [build, macos-changes, build-arm, build-macos-intel, pdfa-validation, pdf20-syntax]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
