@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using HyperPdf.Cms;
 using HyperPdfLibrary.Security;
 
 namespace HyperPdfLibrary.Tests.Security;
@@ -146,7 +147,7 @@ internal static class PublicKeyPdf
 
         return cipher == PublicKeyCipher.Aes256
             ? SHA256.HashData(input.ToArray())
-            : CryptographicOperations.HashData(HashAlgorithmName.SHA1, input.ToArray())[..ShortKeyLength];
+            : Sha1Digest.Compute(input.ToArray())[..ShortKeyLength];
     }
 
     /// <summary>Encrypts the content stream.</summary>

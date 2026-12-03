@@ -1,0 +1,8 @@
+# Snyk (https://snyk.io) policy file.
+version: v1.25.0
+exclude:
+  global:
+    # The one place that computes SHA-1. PDF and CMS standards fix it there: the public-key file key
+    # (ISO 32000 7.6.5.3), VRI entry names (ISO 32000-2 12.8.4.3) and SHA-1 signatures in existing files.
+    # Nothing in it hashes a password.
+    - src/Shared/Cms/Sha1Digest.cs

@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Security.Cryptography;
+using HyperPdf.Cms;
 using HyperPdfLibrary.Editing;
 using HyperPdfLibrary.Objects;
 
@@ -16,9 +17,6 @@ namespace HyperPdfLibrary.Signing;
 [DebuggerDisplay("PdfSecurityStoreBuilder")]
 internal ref struct PdfSecurityStoreBuilder
 {
-    /// <summary>The length of a SHA-1 hash in bytes.</summary>
-    private const int Sha1Length = 20;
-
     /// <summary>The bytes reserved to format the time of an entry, more than any PDF date takes.</summary>
     private const int DateBufferLength = 32;
 
@@ -141,8 +139,8 @@ internal ref struct PdfSecurityStoreBuilder
     private static string Vri(byte[] contents)
     {
         // The format fixes SHA-1 for this key; it only names the entry and protects nothing.
-        Span<byte> hash = stackalloc byte[Sha1Length];
-        _ = CryptographicOperations.HashData(HashAlgorithmName.SHA1, contents, hash);
+        Span<byte> hash = stackalloc byte[Sha1Digest.Length];
+        _ = Sha1Digest.Compute(contents, hash);
         return Convert.ToHexString(hash);
     }
 

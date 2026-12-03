@@ -2,8 +2,8 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
+using HyperPdf.Cms;
 using HyperPdf.Core.Signatures;
 using HyperPdf.TestAssets;
 using HyperPdfLibrary.Document;
@@ -93,7 +93,7 @@ public sealed class SignatureFormatTests
     public async Task Sha1EnvelopingSignatureIsChecked()
     {
         var prepared = PdfSigning.Prepare(IncrementalPdf.Append(SignatureSamples.Unsigned(), SignedUpdate("adbe.pkcs7.sha1")));
-        var cms = new SignedCms(new ContentInfo(CryptographicOperations.HashData(HashAlgorithmName.SHA1, prepared.SignedBytes)), false);
+        var cms = new SignedCms(new ContentInfo(Sha1Digest.Compute(prepared.SignedBytes)), false);
         cms.ComputeSignature(new(SignatureFixtures.Signer), true);
         var report = SignatureFixtures.ValidateSingle(PdfSigning.WriteContents(prepared, cms.Encode()));
 
