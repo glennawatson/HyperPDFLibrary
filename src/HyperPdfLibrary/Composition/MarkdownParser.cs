@@ -304,7 +304,21 @@ internal sealed partial class MarkdownParser
         var trimmed = text[indent..];
         return trimmed.StartsWith('>') || TryReadHeading(trimmed, out _, out _) || TryReadFence(trimmed, out _) || IsThematicBreak(trimmed)
             || (TryReadListMarker(text, out var marker) && (!marker.Ordered || marker.Start == 1) && text.Length > marker.ContentIndent)
-            || IsHtmlStart(trimmed);
+            || IsHtmlBlockStart(trimmed);
+    }
+
+    /// <summary>Determines whether a line starts a raw HTML block: it starts with a tag, comment or declaration that is not an autolink.</summary>
+    /// <param name="text">The line, without its indent.</param>
+    /// <returns><see langword="true"/> when it does.</returns>
+    private static bool IsHtmlBlockStart(string text)
+    {
+        if (!IsHtmlStart(text))
+        {
+            return false;
+        }
+
+        var close = text.IndexOf('>', StringComparison.Ordinal);
+        return close < 0 || !TryReadAutolink(text[1..close], out _);
     }
 
     /// <summary>Determines whether a line starts raw HTML.</summary>

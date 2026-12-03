@@ -257,7 +257,7 @@ internal sealed partial class MarkdownParser
             return ParseList(lines, i, marker, depth, blocks);
         }
 
-        if (IsHtmlStart(trimmed))
+        if (IsHtmlBlockStart(trimmed))
         {
             return ParseHtml(lines, i, blocks);
         }

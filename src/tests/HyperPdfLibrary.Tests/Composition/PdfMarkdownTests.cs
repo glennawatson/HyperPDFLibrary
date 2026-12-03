@@ -7,7 +7,7 @@ using HyperPdfLibrary.Composition;
 namespace HyperPdfLibrary.Tests.Composition;
 
 /// <summary>Checks the Markdown converter's mapping onto composition blocks, its refusals, and its notes.</summary>
-public sealed class PdfMarkdownTests
+public sealed partial class PdfMarkdownTests
 {
     /// <summary>The height of the test pages.</summary>
     private const float PageHeight = 400F;
