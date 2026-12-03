@@ -229,7 +229,8 @@ internal sealed class LineBreaker
         AcceptPending(fill);
         for (var i = _index; i < groupEnd; i++)
         {
-            if (_atoms[i].Kind == AtomKind.Note)
+            // An endnote's number is a note atom with no footnote to place at the foot of the page.
+            if (_atoms[i].Kind == AtomKind.Note && _atoms[i].NoteIndex >= 0)
             {
                 line.Notes.Add(_atoms[i].NoteIndex);
             }

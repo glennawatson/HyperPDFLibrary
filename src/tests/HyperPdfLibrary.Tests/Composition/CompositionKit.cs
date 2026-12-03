@@ -49,6 +49,40 @@ internal static class CompositionKit
         return layout;
     }
 
+    /// <summary>Makes a composition of one section of pages of a given height.</summary>
+    /// <param name="creator">The document the styles are for.</param>
+    /// <param name="height">The page height in points.</param>
+    /// <param name="blocks">The blocks.</param>
+    /// <returns>The composition.</returns>
+    internal static PdfComposition Compose(PdfDocumentCreator creator, float height, params PdfBlock[] blocks) =>
+        new(CreateStyles(creator), [new PdfSection(blocks) { Setup = CreateSetup(height) }]) { Title = "Test", Author = "Tester" };
+
+    /// <summary>Composes a document and writes it.</summary>
+    /// <param name="creator">The document.</param>
+    /// <param name="composition">The composition.</param>
+    /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
+    /// <returns>The file and the report.</returns>
+    internal static async Task<(byte[] Pdf, PdfComposeReport Report)> WriteAsync(PdfDocumentCreator creator, PdfComposition composition, PdfComposeOptions? options)
+    {
+        var report = await PdfComposer.ComposeAsync(creator, composition, options, CancellationToken.None);
+        return (creator.ToArray(), report);
+    }
+
+    /// <summary>Gets the text of every page of a document, page by page.</summary>
+    /// <param name="pdf">The document.</param>
+    /// <param name="pageCount">The number of pages.</param>
+    /// <returns>The text of each page.</returns>
+    internal static async Task<List<string>> PageTextsAsync(byte[] pdf, int pageCount)
+    {
+        var texts = new List<string>(pageCount);
+        for (var i = 0; i < pageCount; i++)
+        {
+            texts.Add(await Creation.CreatedFiles.TextOfAsync(pdf, i));
+        }
+
+        return texts;
+    }
+
     /// <summary>Gets the text commands of a page, in drawing order.</summary>
     /// <param name="plan">The page.</param>
     /// <returns>The commands.</returns>
