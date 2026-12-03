@@ -362,7 +362,7 @@ internal static class AccessibilityPageScan
     /// <param name="pageIndex">The zero based page index.</param>
     private static void CheckTables(ref AccessibilityPageState state, int pageIndex)
     {
-        foreach (var node in PdfReadingStructure.ReadTagged(state.Document, pageIndex).Nodes)
+        foreach (var node in PdfReadingStructure.ReadTagged(state.Document, pageIndex, state.Cancellation).Nodes)
         {
             CheckTableNodes(ref state, node, pageIndex);
         }

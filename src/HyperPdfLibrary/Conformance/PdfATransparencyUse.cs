@@ -57,7 +57,7 @@ internal static class PdfATransparencyUse
         }
 
         walk.CancellationToken.ThrowIfCancellationRequested();
-        return ContentUses(walk, stream.DecodeOrEmpty(), resources, depth + 1);
+        return ContentUses(walk, stream.DecodeOrEmpty(walk.CancellationToken), resources, depth + 1);
     }
 
     /// <summary>
