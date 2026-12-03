@@ -121,4 +121,14 @@ public sealed class PdfComponentCanvas
     /// <param name="box">The rectangle.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void DrawImage(PdfCreatedImage image, PdfCanvasBox box) => _commands.Add(new ImageCommand(_node, _artifact, image, box));
+
+    /// <summary>Draws an SVG picture scaled to a rectangle, as vector content the document writes once for the picture.</summary>
+    /// <param name="image">The picture.</param>
+    /// <param name="box">The rectangle.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="image"/> is <see langword="null"/>.</exception>
+    public void DrawSvg(PdfSvgImage image, PdfCanvasBox box)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        _commands.Add(new SvgCommand(_node, _artifact, image, box));
+    }
 }

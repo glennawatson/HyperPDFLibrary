@@ -589,6 +589,18 @@ public ref struct PdfPageCanvas
         _open--;
     }
 
+    /// <summary>
+    /// Draws one line of text in the current fill colour without marked content of its own, for a form whose content is
+    /// marked where the form is drawn.
+    /// </summary>
+    /// <param name="font">The font.</param>
+    /// <param name="size">The font size.</param>
+    /// <param name="x">The baseline's start x.</param>
+    /// <param name="y">The baseline's y.</param>
+    /// <param name="text">The text, without line breaks.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void DrawUnmarkedText(PdfCanvasFont font, float size, float x, float y, ReadOnlySpan<char> text) => DrawFallbackRuns(font, size, x, y, text);
+
     /// <summary>Strokes a row's top and bottom edges together.</summary>
     /// <param name="stroke">The row border.</param>
     /// <param name="left">The X position of the left end of each edge.</param>

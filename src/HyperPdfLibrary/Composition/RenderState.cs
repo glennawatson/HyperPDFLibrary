@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using HyperPdfLibrary.Creation;
 using HyperPdfLibrary.Objects;
 
@@ -42,6 +43,23 @@ internal sealed class RenderState
 
     /// <summary>Gets or sets the number of the page being written, counted from 1.</summary>
     internal int PageNumber { get; set; }
+
+    /// <summary>Gets the form written for each SVG picture, so a picture drawn many times is written once.</summary>
+    private Dictionary<PdfSvgImage, PdfObjectId> SvgForms { get; } = [];
+
+    /// <summary>Gets the form of an SVG picture, writing it the first time.</summary>
+    /// <param name="image">The picture.</param>
+    /// <returns>The form's object.</returns>
+    internal PdfObjectId GetSvgForm(PdfSvgImage image)
+    {
+        ref var form = ref CollectionsMarshal.GetValueRefOrAddDefault(SvgForms, image, out var exists);
+        if (!exists)
+        {
+            form = SvgRenderer.WriteForm(Creator, image.Scene);
+        }
+
+        return form;
+    }
 
     /// <summary>Records a named place on the page being written.</summary>
     /// <param name="name">The name.</param>
