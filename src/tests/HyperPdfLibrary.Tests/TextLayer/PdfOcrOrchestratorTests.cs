@@ -234,6 +234,76 @@ public sealed class PdfOcrOrchestratorTests
         await Assert.That(glyph.Top).IsEqualTo(placed.Top).Within(WordHeight);
     }
 
+    /// <summary>Confident words above or beside the page's own text are kept, not taken for duplicates.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task WordsAwayFromThePageTextAreKept()
+    {
+        using var document = PdfDocumentReader.Open(await CreateAsync(PdfParagraph.Of("Native words on the page")), null);
+        var native = PdfDocumentTagged.GetMarkedContent(document, 0).Glyphs[0].Bounds;
+        var above = new PdfViewerRect(native.Left - WordLeft, native.Top - WordTop - WordHeight, native.Left + ImageWidth, native.Top - WordTop);
+        var below = new PdfViewerRect(native.Left + WordLeft, native.Bottom + WordTop, native.Left + WordLeft + WordHeight, native.Bottom + WordTop + WordHeight);
+
+        var report = (await PdfOcrOrchestrator.RecogniseAsync(
+            document,
+            (r, _) => ValueTask.FromResult<IReadOnlyList<PdfOcrWord>?>([new("Above", ToPixels(r, above), Sure), new("Below", ToPixels(r, below), Sure)]),
+            new() { WriteTextLayer = false },
+            CancellationToken.None)).Single();
+
+        await Assert.That(report.Words.Select(static w => w.Text).ToArray()).IsEquivalentTo(["Above", "Below"]);
+        await Assert.That(report.DuplicateWords.Count).IsEqualTo(0);
+    }
+
+    /// <summary>A page with no images is not reported.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task PagesWithoutImagesAreSkipped()
+    {
+        var creator = CompositionKit.CreateCreator(false);
+        var (pdf, _) = await CompositionKit.WriteAsync(creator, CompositionKit.Compose(creator, PageHeight, PdfParagraph.Of("Only text")), null);
+        using var document = PdfDocumentReader.Open(pdf, null);
+        var calls = new List<PdfOcrRegion>();
+
+        var reports = await PdfOcrOrchestrator.RecogniseAsync(document, (r, _) => Recognise(r, calls, Sure), null, CancellationToken.None);
+
+        await Assert.That(reports.Count).IsEqualTo(0);
+        await Assert.That(calls.Count).IsEqualTo(0);
+    }
+
+    /// <summary>An image the reader cannot decode is still recognised, with the place it is drawn as its region.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task UndecodedImagesAreRecognisedWhereDrawn()
+    {
+        var pdf = new RenderTestPdf(PlacedPageWidth, PlacedPageHeight) { Content = $"q {ImageWidth} 0 0 {ImageHeight} {PlacedImageX} {PlacedImageY} cm /Im1 Do Q" };
+        var image = pdf.AddStream($"/Type /XObject /Subtype /Image /Width {ImageWidth} /Height {ImageHeight} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /JPXDecode", [0, 0, 0, 0]);
+        pdf.Resources = $"/XObject << /Im1 {image} 0 R >>";
+        using var document = PdfDocumentReader.Open(pdf.ToBytes(), null);
+        var regions = new List<PdfOcrRegion>();
+
+        _ = await PdfOcrOrchestrator.RecogniseAsync(document, (r, _) => Recognise(r, regions, Sure), new() { WriteTextLayer = false }, CancellationToken.None);
+
+        await Assert.That(regions.Single().Bounds).IsEqualTo(new(PlacedImageX, PlacedPageHeight - PlacedImageY - ImageHeight, PlacedImageX + ImageWidth, PlacedPageHeight - PlacedImageY));
+    }
+
+    /// <summary>A renderer that cannot draw the page gives the recogniser a region with no pixels.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task RegionsTheRendererCannotDrawHaveNoPixels()
+    {
+        using var other = new RenderTestPage(CreatePlaced(string.Empty));
+        var creator = CompositionKit.CreateCreator(false);
+        PdfBlock[] blocks = [PdfParagraph.Of("Cover"), PdfPageBreak.Instance];
+        var (pdf, _) = await CompositionKit.WriteAsync(creator, CompositionKit.Compose(creator, PageHeight, [.. blocks, .. ImageBlocks(creator)]), null);
+        using var document = PdfDocumentReader.Open(pdf, null);
+        var regions = new List<PdfOcrRegion>();
+
+        _ = await PdfOcrOrchestrator.RecogniseAsync(document, (r, _) => Recognise(r, regions, Sure), new() { Renderer = other.Renderer, WriteTextLayer = false }, CancellationToken.None);
+
+        await Assert.That(regions.Single().PageIndex).IsEqualTo(1);
+        await Assert.That(regions.Single().Pixels.IsEmpty).IsTrue();
+    }
+
     /// <summary>A cancelled token stops recognition.</summary>
     /// <returns>A task.</returns>
     [Test]
@@ -288,11 +358,18 @@ public sealed class PdfOcrOrchestratorTests
     private static async Task<byte[]> CreateAsync(params PdfBlock[] before)
     {
         var creator = CompositionKit.CreateCreator(false);
+        var (pdf, _) = await CompositionKit.WriteAsync(creator, CompositionKit.Compose(creator, PageHeight, [.. before, .. ImageBlocks(creator)]), null);
+        return pdf;
+    }
+
+    /// <summary>Makes the grey image block.</summary>
+    /// <param name="creator">The document.</param>
+    /// <returns>The block, alone.</returns>
+    private static PdfBlock[] ImageBlocks(PdfDocumentCreator creator)
+    {
         var pixels = new byte[ImageWidth * ImageHeight];
         Array.Fill(pixels, ImageGray);
         var image = PdfImageWriter.AddRaster(creator.Sink, new(PdfRasterFormat.Gray8, ImageWidth, ImageHeight, pixels));
-        PdfBlock[] blocks = [.. before, new PdfImageBlock(image) { Width = ImageWidth, Height = ImageHeight }];
-        var (pdf, _) = await CompositionKit.WriteAsync(creator, CompositionKit.Compose(creator, PageHeight, blocks), null);
-        return pdf;
+        return [new PdfImageBlock(image) { Width = ImageWidth, Height = ImageHeight }];
     }
 }

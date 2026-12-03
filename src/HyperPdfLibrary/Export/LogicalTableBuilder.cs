@@ -86,8 +86,8 @@ internal sealed class LogicalTableBuilder
         var headers = first.Table.HeaderRows > 0 ? first.Table.HeaderRows : 1;
         var count = CountMatchingRows(first, fragment, headers);
 
-        // Without marked headers, only a repeated first row reads as a header; a full match is needed either way.
-        return count == headers && (first.Table.HeaderRows > 0 || fragment.Table.HeaderRows > 0 || count == 1) ? count : 0;
+        // Without marked headers, only a repeated first row reads as a header; either way every header row must repeat.
+        return count == headers ? count : 0;
     }
 
     /// <summary>Determines whether a fragment continues the one before, noting near misses.</summary>

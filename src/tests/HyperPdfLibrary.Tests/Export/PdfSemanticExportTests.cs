@@ -108,6 +108,26 @@ public sealed partial class PdfSemanticExportTests
         await Assert.That(markdown).DoesNotContain(HeaderText);
     }
 
+    /// <summary>An untagged footer that repeats with only its numbers changed is left out as page furniture.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task NumberedFootersAreFurniture()
+    {
+        var creator = CompositionKit.CreateCreator(false);
+        PdfBlock[] blocks = [PdfParagraph.Of("First body."), PdfPageBreak.Instance, PdfParagraph.Of("Second body."), PdfPageBreak.Instance, PdfParagraph.Of("Third body.")];
+        var footer = PdfRunningContent.Of(new([new PdfField(PdfFieldKind.PageNumber), new PdfRun(" of 2026 report")]));
+        var section = new PdfSection(blocks) { Setup = CompositionKit.CreateSetup(PageHeight), Footer = footer };
+        var (pdf, _) = await CompositionKit.WriteAsync(creator, new(CompositionKit.CreateStyles(creator), [section]), null);
+        using var document = PdfDocumentReader.Open(pdf, null);
+        await using var writer = new StringWriter();
+
+        await PdfSemanticExport.WriteMarkdownAsync(document, writer, null, CancellationToken.None);
+        var markdown = writer.ToString();
+
+        await Assert.That(markdown).Contains("Second body.");
+        await Assert.That(markdown).DoesNotContain("2026 report");
+    }
+
     /// <summary>A cancelled token stops the export.</summary>
     /// <returns>A task.</returns>
     [Test]

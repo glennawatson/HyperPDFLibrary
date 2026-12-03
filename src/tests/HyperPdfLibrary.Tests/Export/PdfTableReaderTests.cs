@@ -83,6 +83,19 @@ public sealed class PdfTableReaderTests
         await Assert.That(table.ToGrid()[LongRows][0]).IsEqualTo($"Row {LongRows - 1}");
     }
 
+    /// <summary>A tagged table with no header rows across pages is joined, and its first row is not taken for a repeated header.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task TableWithoutHeadersAcrossPagesIsJoined()
+    {
+        var result = await ReadAsync(true, LongTable(false) with { HeaderRows = 0 });
+
+        var table = result.Tables.Single();
+        await Assert.That(table.LastPage).IsGreaterThan(table.FirstPage);
+        await Assert.That(table.HeaderRowCount).IsEqualTo(0);
+        await Assert.That(table.RowCount).IsEqualTo(LongRows + 1);
+    }
+
     /// <summary>An untagged ruled table across pages is joined from the inferred layout.</summary>
     /// <returns>A task.</returns>
     [Test]

@@ -156,11 +156,6 @@ internal static class SemanticHtmlWriter
                 break;
             }
 
-            case PdfSemanticRole.Artifact:
-            {
-                break;
-            }
-
             default:
             {
                 WriteElement("p", node, output);

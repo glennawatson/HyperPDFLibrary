@@ -58,7 +58,7 @@ public sealed partial class PdfSemanticExportTests
         await Assert.That(markdown).Contains("*Table caption*");
         await Assert.That(markdown).Contains("1. One");
         await Assert.That(markdown).Contains("Replaced");
-        await Assert.That(markdown).Contains(TaggedHeader);
+        await Assert.That(markdown).Contains($"{TaggedHeader} Page 7");
     }
 
     /// <summary>Quotes, code, captions, figures and row headers become their HTML elements, with furniture on request.</summary>
@@ -139,6 +139,7 @@ public sealed partial class PdfSemanticExportTests
             // The canvas is a ref struct, so it is drawn on here rather than handed to a helper by value.
             canvas.BeginArtifact(PdfArtifactKind.Pagination);
             canvas.DrawText(font, TaggedTextSize, TaggedLeft, TaggedSide - TaggedTextSize, TaggedHeader);
+            canvas.DrawText(font, TaggedTextSize, TaggedSecondColumn, TaggedSide - TaggedTextSize, "Page 7");
             canvas.EndArtifact();
             var y = TaggedTop;
             foreach (var (element, x, text) in lines)

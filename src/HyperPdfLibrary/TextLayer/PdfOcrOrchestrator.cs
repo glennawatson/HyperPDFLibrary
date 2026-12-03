@@ -56,20 +56,9 @@ public static class PdfOcrOrchestrator
     /// <param name="withText">Receives the regions that already hold text.</param>
     internal static void FindRegions(PdfMarkedContentPage content, PdfOcrOptions options, List<PdfViewerRect> regions, List<PdfViewerRect> withText)
     {
-        var images = new List<PdfViewerRect>();
-        foreach (var image in content.Images)
+        foreach (var drawn in content.Images)
         {
-            images.Add(image.Bounds);
-        }
-
-        // An untagged page lists no image bounds, so a page that draws images is taken whole.
-        if (images.Count == 0 && content.HasImages)
-        {
-            images.Add(new(0F, 0F, content.Width, content.Height));
-        }
-
-        foreach (var image in images)
-        {
+            var image = drawn.Bounds;
             var clipped = new PdfViewerRect(Math.Max(image.Left, 0F), Math.Max(image.Top, 0F), Math.Min(image.Right, content.Width), Math.Min(image.Bottom, content.Height));
             if (clipped.Width < options.SmallestSide || clipped.Height < options.SmallestSide)
             {

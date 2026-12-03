@@ -103,7 +103,7 @@ public static class PdfDocumentChunker
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var builder = new ChunkBuilder(options);
-        var pages = new PageWindow(document, new() { IncludeArtifacts = options.IncludeArtifacts }, PdfReadingStructure.Read);
+        var pages = new PageWindow(document, new() { IncludeArtifacts = options.IncludeArtifacts });
         ChunkUnit? held = null;
         while (await pages.MoveNextAsync(recogniser, cancellationToken).ConfigureAwait(false))
         {

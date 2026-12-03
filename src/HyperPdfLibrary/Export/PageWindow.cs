@@ -35,9 +35,15 @@ internal sealed class PageWindow
     /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
     /// <param name="read">Reads a page.</param>
     internal PageWindow(PdfDocument document, PdfSemanticExportOptions? options, Func<PdfDocument, int, CancellationToken, PdfSemanticPage> read)
+        : this(document, options) => _read = read;
+
+    /// <summary>Initializes a new instance of the <see cref="PageWindow"/> class that reads pages with <see cref="PdfReadingStructure"/>.</summary>
+    /// <param name="document">The document.</param>
+    /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
+    internal PageWindow(PdfDocument document, PdfSemanticExportOptions? options)
     {
         _document = document;
-        _read = read;
+        _read = PdfReadingStructure.Read;
         _options = options ?? PdfSemanticExportOptions.Default;
         Context = SemanticContext.Of(_options);
     }
