@@ -31,20 +31,31 @@ public static partial class Program
         await File.WriteAllBytesAsync(Path.Combine(outputDirectory, "page-1.png"), report.FirstPagePngBytes).ConfigureAwait(false);
     }
 
-    /// <summary>Resolves the output folder, refusing one outside the working directory so the example only writes where it is run.</summary>
+    /// <summary>Resolves the output folder, refusing one outside the working directory and the temporary folder, so the example only writes where it is meant to.</summary>
     /// <param name="folder">The folder given on the command line.</param>
     /// <returns>The full path of the folder.</returns>
-    /// <exception cref="ArgumentException">The folder is outside the working directory.</exception>
+    /// <exception cref="ArgumentException">The folder is outside the working directory and the temporary folder.</exception>
     private static string ResolveInsideWorkingDirectory(string folder)
     {
-        var root = Path.GetFullPath(Environment.CurrentDirectory);
-        var full = Path.GetFullPath(folder, root);
-        if (full != root && !full.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        var full = Path.GetFullPath(folder);
+        if (IsInside(full, Environment.CurrentDirectory) || IsInside(full, Path.GetTempPath()))
         {
-            throw new ArgumentException("The output folder must be inside the working directory.", nameof(folder));
+            return full;
         }
 
-        return full;
+        throw new ArgumentException("The output folder must be inside the working directory or the temporary folder.", nameof(folder));
+    }
+
+    /// <summary>Determines whether a full path is a folder or inside it.</summary>
+    /// <param name="path">The full path.</param>
+    /// <param name="root">The folder.</param>
+    /// <returns><see langword="true"/> when the path is the folder or inside it.</returns>
+    private static bool IsInside(string path, string root)
+    {
+        // Windows paths ignore case; Linux and macOS paths are compared exactly.
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        return string.Equals(path, folder, comparison) || path.StartsWith(folder + Path.DirectorySeparatorChar, comparison);
     }
 
     /// <summary>Logs that the document was created.</summary>
