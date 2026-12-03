@@ -26,11 +26,8 @@ internal sealed class LogicalTableBuilder
     /// <summary>The cells of the table being built.</summary>
     private List<PdfLogicalTableCell> _cells = [];
 
-    /// <summary>The first fragment of the table being built, whose header rows later fragments repeat.</summary>
-    private TableFragment? _first;
-
-    /// <summary>The last fragment added.</summary>
-    private TableFragment? _last;
+    /// <summary>The table being built: its first fragment, whose header rows later fragments repeat, and the last fragment added.</summary>
+    private (TableFragment First, TableFragment Last)? _open;
 
     /// <summary>The next row of the table being built.</summary>
     private int _nextRow;
@@ -43,16 +40,15 @@ internal sealed class LogicalTableBuilder
     /// <param name="fragment">The fragment.</param>
     internal void Add(TableFragment fragment)
     {
-        if (_last is { } last && Continues(last, fragment))
+        if (_open is { } open && Continues(open.Last, fragment))
         {
-            Append(fragment, CountRepeatedHeaders(fragment));
-            _last = fragment;
+            Append(fragment, CountRepeatedHeaders(open.First, fragment));
+            _open = (open.First, fragment);
             return;
         }
 
         Close();
-        _first = fragment;
-        _last = fragment;
+        _open = (fragment, fragment);
         Append(fragment, 0);
     }
 
@@ -79,6 +75,19 @@ internal sealed class LogicalTableBuilder
         }
 
         return count;
+    }
+
+    /// <summary>Counts the rows at the top of a fragment that repeat the table's header rows.</summary>
+    /// <param name="first">The table's first fragment.</param>
+    /// <param name="fragment">The fragment.</param>
+    /// <returns>The count.</returns>
+    private static int CountRepeatedHeaders(TableFragment first, TableFragment fragment)
+    {
+        var headers = first.Table.HeaderRows > 0 ? first.Table.HeaderRows : 1;
+        var count = CountMatchingRows(first, fragment, headers);
+
+        // Without marked headers, only a repeated first row reads as a header; a full match is needed either way.
+        return count == headers && (first.Table.HeaderRows > 0 || fragment.Table.HeaderRows > 0 || count == 1) ? count : 0;
     }
 
     /// <summary>Determines whether a fragment continues the one before, noting near misses.</summary>
@@ -145,23 +154,6 @@ internal sealed class LogicalTableBuilder
         return compared > 0;
     }
 
-    /// <summary>Counts the rows at the top of a fragment that repeat the table's header rows.</summary>
-    /// <param name="fragment">The fragment.</param>
-    /// <returns>The count.</returns>
-    private int CountRepeatedHeaders(TableFragment fragment)
-    {
-        if (_first is not { } first)
-        {
-            return 0;
-        }
-
-        var headers = first.Table.HeaderRows > 0 ? first.Table.HeaderRows : 1;
-        var count = CountMatchingRows(first, fragment, headers);
-
-        // Without marked headers, only a repeated first row reads as a header; a full match is needed either way.
-        return count == headers && (first.Table.HeaderRows > 0 || fragment.Table.HeaderRows > 0 || count == 1) ? count : 0;
-    }
-
     /// <summary>Adds a fragment's cells, skipping its repeated header rows.</summary>
     /// <param name="fragment">The fragment.</param>
     /// <param name="skip">How many rows at the top to skip.</param>
@@ -184,16 +176,15 @@ internal sealed class LogicalTableBuilder
     /// <summary>Finishes the table being built.</summary>
     private void Close()
     {
-        if (_first is not { } first)
+        if (_open is not { } open)
         {
             return;
         }
 
-        var columns = Math.Max(first.ColumnCount, _last?.ColumnCount ?? 0);
-        _tables.Add(new(first.Node.Origin, columns, first.Table.HeaderRows, _cells));
+        var columns = Math.Max(open.First.ColumnCount, open.Last.ColumnCount);
+        _tables.Add(new(open.First.Node.Origin, columns, open.First.Table.HeaderRows, _cells));
         _cells = [];
-        _first = null;
-        _last = null;
+        _open = null;
         _nextRow = 0;
     }
 }

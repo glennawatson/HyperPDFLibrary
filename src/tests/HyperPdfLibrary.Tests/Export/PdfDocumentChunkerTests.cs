@@ -50,6 +50,27 @@ public sealed class PdfDocumentChunkerTests
     /// <summary>The level of a second-level heading.</summary>
     private const int SecondLevel = 2;
 
+    /// <summary>A chunk size smaller than a long paragraph.</summary>
+    private const int TinyChunk = 100;
+
+    /// <summary>The chunk size of the cut test, short enough for its unbroken text to fit on one line three times over.</summary>
+    private const int CutChunk = 25;
+
+    /// <summary>The overlap of the cut test.</summary>
+    private const int CutOverlap = 5;
+
+    /// <summary>The length of a numbered word.</summary>
+    private const int WordLength = 7;
+
+    /// <summary>The text under the first heading of the heading tests.</summary>
+    private const string OpeningText = "Opening text.";
+
+    /// <summary>The second heading of the heading tests.</summary>
+    private const string SetupHeading = "Setup";
+
+    /// <summary>The text under the second heading of the heading tests.</summary>
+    private const string SetupText = "Setup text.";
+
     /// <summary>The number of paragraphs in the long document.</summary>
     private const int LargeParagraphs = 300;
 
@@ -136,15 +157,15 @@ public sealed class PdfDocumentChunkerTests
             true,
             null,
             Heading(Guide, 1),
-            PdfParagraph.Of("Opening text."),
-            Heading("Setup", SecondLevel),
-            PdfParagraph.Of("Setup text."),
+            PdfParagraph.Of(OpeningText),
+            Heading(SetupHeading, SecondLevel),
+            PdfParagraph.Of(SetupText),
             Heading("Usage", SecondLevel),
             PdfParagraph.Of("Usage text."));
 
         await Assert.That(chunks.Count).IsEqualTo(SectionCount);
         await Assert.That(chunks[0].Headings).IsEquivalentTo([Guide]);
-        await Assert.That(chunks[1].Headings).IsEquivalentTo([Guide, "Setup"]);
+        await Assert.That(chunks[1].Headings).IsEquivalentTo([Guide, SetupHeading]);
         await Assert.That(chunks[2].Headings).IsEquivalentTo([Guide, "Usage"]);
         await Assert.That(chunks[2].Text).IsEqualTo("Usage text.");
     }
@@ -253,6 +274,94 @@ public sealed class PdfDocumentChunkerTests
         using var document = PdfDocumentReader.Open(await CreateAsync(true, PdfParagraph.Of("x")), null);
 
         await Assert.That(() => PdfDocumentChunker.ChunkAsync(document, null!, null, CancellationToken.None)).Throws<ArgumentNullException>();
+    }
+
+    /// <summary>A paragraph longer than a chunk is split between words.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task LongParagraphsSplitBetweenWords()
+    {
+        var chunks = await ChunkAsync(false, new() { MaximumCharacters = TinyChunk, OverlapCharacters = 0 }, PdfParagraph.Of(Words(LongWords)));
+
+        await Assert.That(chunks.Count).IsGreaterThan(SectionCount);
+        await Assert.That(chunks.TrueForAll(static c => c.Text.Length <= TinyChunk)).IsTrue();
+        await Assert.That(chunks.SelectMany(static c => c.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries)).All(static w => w.Length == WordLength)).IsTrue();
+    }
+
+    /// <summary>Text with no spaces is cut at the size limit, and the overlap carries the end of the cut piece.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task UnbrokenTextIsCutAtTheLimit()
+    {
+        var unbroken = new string('i', CutChunk * SectionCount);
+
+        var chunks = await ChunkAsync(false, new() { MaximumCharacters = CutChunk, OverlapCharacters = CutOverlap }, PdfParagraph.Of(unbroken));
+
+        await Assert.That(chunks[0].Text).IsEqualTo(unbroken[..CutChunk]);
+        await Assert.That(chunks[1].Text).StartsWith(unbroken[..CutOverlap]);
+    }
+
+    /// <summary>Without breaks at headings, a chunk runs on under the next heading and keeps the headings it started under.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task HeadingsWithoutBreaksKeepTheChunkOpen()
+    {
+        PdfBlock[] blocks = [Heading(Guide, 1), PdfParagraph.Of(OpeningText), Heading(SetupHeading, SecondLevel), PdfParagraph.Of(SetupText)];
+
+        var chunk = (await ChunkAsync(true, new() { BreakAtHeadings = false }, blocks)).Single();
+
+        await Assert.That(chunk.Headings).IsEquivalentTo([Guide]);
+        await Assert.That(chunk.Text).Contains(OpeningText);
+        await Assert.That(chunk.Text).Contains(SetupText);
+    }
+
+    /// <summary>A table's text is its rows, with cells split by tabs.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task TablesAreChunkedAsRows()
+    {
+        var grid = new PdfGrid(
+            [PdfGridColumn.Star(1F), PdfGridColumn.Star(1F)],
+            [new([new([PdfParagraph.Of("Item")]), new([PdfParagraph.Of("Cost")])]), new([new([PdfParagraph.Of("Tea")]), new([PdfParagraph.Of("3")])])]) { HeaderRows = 1 };
+
+        var chunk = (await ChunkAsync(true, null, grid)).Single();
+
+        await Assert.That(chunk.Text).IsEqualTo("Item\tCost\nTea\t3");
+    }
+
+    /// <summary>Chunking with a recogniser over many pages gives the same chunks as without, and can be stopped early.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task ChunkAsyncMatchesChunkOnTypedPages()
+    {
+        using var document = PdfDocumentReader.Open(await CreateAsync(false, LongDocument()), null);
+        var options = new PdfChunkOptions { MaximumCharacters = SmallChunk, OverlapCharacters = SmallOverlap };
+        var chunks = new List<PdfTextChunk>();
+
+        await foreach (var chunk in PdfDocumentChunker.ChunkAsync(document, RecogniseAsync, options, CancellationToken.None))
+        {
+            chunks.Add(chunk);
+        }
+
+        await using (var early = PdfDocumentChunker.ChunkAsync(document, RecogniseAsync, options, CancellationToken.None).GetAsyncEnumerator())
+        {
+            await Assert.That(await early.MoveNextAsync()).IsTrue();
+            await Assert.That(early.Current.Index).IsEqualTo(0);
+        }
+
+        var plain = PdfDocumentChunker.Chunk(document, options, CancellationToken.None).Select(static c => c.Text).ToList();
+        await Assert.That(chunks.Select(static c => c.Text)).IsEquivalentTo(plain);
+    }
+
+    /// <summary>A chunk with no citations has no pages.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task ChunksWithoutCitationsHaveNoPages()
+    {
+        var chunk = new PdfTextChunk(0, string.Empty, [], [], []);
+
+        await Assert.That(chunk.FirstPage).IsEqualTo(-1);
+        await Assert.That(chunk.LastPage).IsEqualTo(-1);
     }
 
     /// <summary>Reads the remaining chunks.</summary>

@@ -28,6 +28,9 @@ public sealed class PdfTableReaderTests
     /// <summary>The wider weight of the second table's first column.</summary>
     private const float WideWeight = 3F;
 
+    /// <summary>The header of the tables' second column.</summary>
+    private const string ValueHeader = "Value";
+
     /// <summary>The span of a merged cell.</summary>
     private const int BothColumns = 2;
 
@@ -150,6 +153,73 @@ public sealed class PdfTableReaderTests
         await Assert.That(result.Tables.Count).IsEqualTo(0);
     }
 
+    /// <summary>A region beside, above or below a table leaves it out, and a region over it keeps it.</summary>
+    /// <param name="left">The region's left.</param>
+    /// <param name="top">The region's top.</param>
+    /// <param name="right">The region's right.</param>
+    /// <param name="bottom">The region's bottom.</param>
+    /// <param name="found">Whether the table is read.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    [Arguments(0F, 0F, 10F, 220F, false)]
+    [Arguments(290F, 0F, 300F, 220F, false)]
+    [Arguments(0F, 0F, 300F, 10F, false)]
+    [Arguments(0F, 210F, 300F, 220F, false)]
+    [Arguments(0F, 0F, 300F, 220F, true)]
+    public async Task RegionsBesideTheTableLeaveItOut(float left, float top, float right, float bottom, bool found)
+    {
+        using var document = PdfDocumentReader.Open(await CreateAsync(true, SmallTable(1F, "A")), null);
+
+        var result = PdfTableReader.Read(document, new() { Region = new(left, top, right, bottom) }, CancellationToken.None);
+
+        await Assert.That(result.Tables.Count == 1).IsEqualTo(found);
+    }
+
+    /// <summary>A quote or line end cannot separate fields.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task QuoteSeparatorsAreRefused()
+    {
+        var table = (await ReadAsync(true, SmallTable(1F, "A"))).Tables.Single();
+
+        await Assert.That(() => table.ToDelimited('"')).Throws<ArgumentException>();
+    }
+
+    /// <summary>A table with the same columns after other content on the next page is kept apart, with a note saying why.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task TableAfterOtherContentIsKeptApart()
+    {
+        var result = await ReadAsync(true, SmallTable(1F, "A"), PdfPageBreak.Instance, PdfParagraph.Of("Between"), SmallTable(1F, "B"));
+
+        await Assert.That(result.Tables.Count).IsEqualTo(BothColumns);
+        await Assert.That(result.Notes.Single().Message).Contains("other content comes between");
+    }
+
+    /// <summary>A table followed by other content on its page is not joined to a table on the next page.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task TableBeforeOtherContentIsKeptApart()
+    {
+        var result = await ReadAsync(true, SmallTable(1F, "A"), PdfParagraph.Of("After"), PdfPageBreak.Instance, SmallTable(1F, "B"));
+
+        await Assert.That(result.Tables.Count).IsEqualTo(BothColumns);
+        await Assert.That(result.Notes.Single().Message).Contains("other content comes between");
+    }
+
+    /// <summary>Tables with different numbers of columns on facing pages are kept apart without a note.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task TablesOfOtherWidthsAreKeptApart()
+    {
+        var wide = new PdfGrid([PdfGridColumn.Star(1F), PdfGridColumn.Star(1F), PdfGridColumn.Star(1F)], [Row("Key", ValueHeader, "Note"), Row("C1", "1", "x")]) { HeaderRows = 1 };
+
+        var result = await ReadAsync(true, SmallTable(1F, "A"), PdfPageBreak.Instance, wide);
+
+        await Assert.That(result.Tables.Count).IsEqualTo(BothColumns);
+        await Assert.That(result.Notes.Count).IsEqualTo(0);
+    }
+
     /// <summary>A table drawn with aligned columns and no rules is read as one table, with its numbers kept as written.</summary>
     /// <returns>A task.</returns>
     [Test]
@@ -227,7 +297,7 @@ public sealed class PdfTableReaderTests
     /// <returns>The table.</returns>
     private static PdfGrid LongTable(bool ruled)
     {
-        var rows = new List<PdfGridRow> { Row("Item", "Value") };
+        var rows = new List<PdfGridRow> { Row("Item", ValueHeader) };
         for (var i = 0; i < LongRows; i++)
         {
             rows.Add(Row($"Row {i}", $"{i}"));
@@ -242,7 +312,7 @@ public sealed class PdfTableReaderTests
     /// <param name="name">Text that names the table.</param>
     /// <returns>The table.</returns>
     private static PdfGrid SmallTable(float firstWeight, string name) =>
-        new([PdfGridColumn.Star(firstWeight), PdfGridColumn.Star(1F)], [Row("Key", "Value"), Row($"{name}1", "1"), Row($"{name}2", "2")]) { HeaderRows = 1 };
+        new([PdfGridColumn.Star(firstWeight), PdfGridColumn.Star(1F)], [Row("Key", ValueHeader), Row($"{name}1", "1"), Row($"{name}2", "2")]) { HeaderRows = 1 };
 
     /// <summary>Composes blocks and reads the tables.</summary>
     /// <param name="tagged">Whether the document has a structure tree.</param>

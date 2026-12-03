@@ -12,7 +12,7 @@ using HyperPdfLibrary.Tests.Composition;
 namespace HyperPdfLibrary.Tests.Export;
 
 /// <summary>Checks the semantic export of tagged documents to Markdown, HTML and JSON.</summary>
-public sealed class PdfSemanticExportTests
+public sealed partial class PdfSemanticExportTests
 {
     /// <summary>The height of the test pages.</summary>
     private const float PageHeight = 500F;
