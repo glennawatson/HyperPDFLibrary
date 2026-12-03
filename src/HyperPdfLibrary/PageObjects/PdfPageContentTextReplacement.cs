@@ -71,7 +71,7 @@ public static class PdfPageContentTextReplacement
     private const int FourthComponent = 3;
 
     /// <summary>How the lines of a paragraph are lined up.</summary>
-    private enum LineAlignment
+    internal enum LineAlignment
     {
         /// <summary>Every line starts at the same place.</summary>
         Left = 0,
@@ -210,6 +210,81 @@ public static class PdfPageContentTextReplacement
     /// <returns>The size.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static float GetSize(PdfTextObject text) => GetUserSize(text);
+
+    /// <summary>Tells whether the lines of a paragraph are stretched to both edges: all but the last line start and end at the same places.</summary>
+    /// <param name="starts">Where each line starts.</param>
+    /// <param name="ends">Where each line ends.</param>
+    /// <param name="userSize">The font size.</param>
+    /// <param name="rightToLeft">Whether the paragraph reads right to left, whose last line starts at the right edge and falls short of the left.</param>
+    /// <returns><see langword="true"/> for a justified paragraph.</returns>
+    internal static bool IsJustified(ReadOnlySpan<float> starts, ReadOnlySpan<float> ends, float userSize, bool rightToLeft)
+    {
+        if (starts.Length < JustifiedLines)
+        {
+            return false;
+        }
+
+        var tolerance = userSize * AlignTolerance;
+        var last = starts.Length - 1;
+
+        // Going left to right the lines end together and those under the first start together; going right to left the lines start at the right edge, and stop together at the left except the last.
+        return rightToLeft
+            ? Spread(starts, 0, last) <= userSize * JustifiedTolerance && Spread(ends, 0, ends.Length) <= tolerance
+            : Spread(ends, 0, last) <= userSize * JustifiedTolerance && Spread(starts, 1, starts.Length) <= tolerance;
+    }
+
+    /// <summary>Works out where a wrapped line is written.</summary>
+    /// <param name="shape">The layout of the paragraph.</param>
+    /// <param name="line">The line.</param>
+    /// <param name="number">The line's place in the paragraph, from zero.</param>
+    /// <param name="width">How wide the line is as written.</param>
+    /// <param name="embedded">Whether the line is in an embedded font, whose spaces cannot be stretched on their own.</param>
+    /// <returns>The place and direction of the line, and how far its letters are spaced.</returns>
+    internal static TextPlacement Place(in ParagraphShape shape, in WrappedLine line, int number, float width, bool embedded)
+    {
+        var span = number == 0 ? shape.First : shape.Next;
+        var spare = span.Width - width;
+        var direction = shape.Direction;
+        var up = new Vector2(-direction.Y, direction.X);
+        var baseline = up * (shape.Baseline - (number * shape.Leading));
+        if (shape.Alignment != LineAlignment.Justified || line.Final || spare <= 0F)
+        {
+            return new((direction * StartOf(shape, span, spare)) + baseline, direction, 0F, 0F);
+        }
+
+        var spaces = line.Text.AsSpan().Count(' ');
+        if (shape.RightToLeft)
+        {
+            return PlaceRightToLeft(span, new(baseline, direction, width, 0F), spaces > 0 && embedded ? spaces : 0);
+        }
+
+        // Spaces take the extra room where the font allows it; otherwise every letter does.
+        var origin = (direction * span.Start) + baseline;
+        return !embedded && spaces > 0
+            ? new(origin, direction, spare / spaces, 0F)
+            : new(origin, direction, 0F, spare / Math.Max(line.Text.Length - 1, 1));
+    }
+
+    /// <summary>Works out where a line of a justified right-to-left paragraph is written so it reaches both edges. Its letters join up, so they are never spaced out.</summary>
+    /// <param name="span">The span the line is set in.</param>
+    /// <param name="line">The line: where its baseline is across the page in <c>Origin</c>, the way it runs, and how wide it is as written in <c>WordSpacing</c>.</param>
+    /// <param name="spaces">How many spaces of the line can be widened; zero when it has none or its font cannot widen them.</param>
+    /// <returns>The place of the line.</returns>
+    internal static TextPlacement PlaceRightToLeft(in LineSpan span, in TextPlacement line, int spaces)
+    {
+        var direction = line.Direction;
+        var width = line.WordSpacing;
+
+        // What kashida left over goes into the spaces, which an embedded font widens with the adjustments between its glyphs.
+        if (spaces > 0)
+        {
+            return new((direction * span.Start) + line.Origin, direction, (span.Width - width) / spaces, 0F);
+        }
+
+        // A line with no space is drawn wider, which keeps its letters joined; it is not drawn out past a share of its width, and what is left sits on the left.
+        var stretch = width > 0F ? Math.Min(span.Width / width, MostStretch) : 1F;
+        return new((direction * (span.Start + span.Width - (width * stretch))) + line.Origin, direction, 0F, 0F) { Stretch = stretch };
+    }
 
     /// <summary>Wraps new text to the width of a paragraph and writes its lines.</summary>
     /// <param name="content">The page content.</param>
@@ -516,28 +591,6 @@ public static class PdfPageContentTextReplacement
         return IsJustified(starts, ends, userSize, true) ? LineAlignment.Justified : LineAlignment.Right;
     }
 
-    /// <summary>Tells whether the lines of a paragraph are stretched to both edges: all but the last line start and end at the same places.</summary>
-    /// <param name="starts">Where each line starts.</param>
-    /// <param name="ends">Where each line ends.</param>
-    /// <param name="userSize">The font size.</param>
-    /// <param name="rightToLeft">Whether the paragraph reads right to left, whose last line starts at the right edge and falls short of the left.</param>
-    /// <returns><see langword="true"/> for a justified paragraph.</returns>
-    private static bool IsJustified(ReadOnlySpan<float> starts, ReadOnlySpan<float> ends, float userSize, bool rightToLeft)
-    {
-        if (starts.Length < JustifiedLines)
-        {
-            return false;
-        }
-
-        var tolerance = userSize * AlignTolerance;
-        var last = starts.Length - 1;
-
-        // Going left to right the lines end together and those under the first start together; going right to left the lines start at the right edge, and stop together at the left except the last.
-        return rightToLeft
-            ? Spread(starts, 0, last) <= userSize * JustifiedTolerance && Spread(ends, 0, ends.Length) <= tolerance
-            : Spread(ends, 0, last) <= userSize * JustifiedTolerance && Spread(starts, 1, starts.Length) <= tolerance;
-    }
-
     /// <summary>Gets how far apart the largest and smallest of the middles of the lines are.</summary>
     /// <param name="starts">Where each line starts.</param>
     /// <param name="ends">Where each line ends.</param>
@@ -622,59 +675,6 @@ public static class PdfPageContentTextReplacement
         }
 
         return total / starts.Length;
-    }
-
-    /// <summary>Works out where a wrapped line is written.</summary>
-    /// <param name="shape">The layout of the paragraph.</param>
-    /// <param name="line">The line.</param>
-    /// <param name="number">The line's place in the paragraph, from zero.</param>
-    /// <param name="width">How wide the line is as written.</param>
-    /// <param name="embedded">Whether the line is in an embedded font, whose spaces cannot be stretched on their own.</param>
-    /// <returns>The place and direction of the line, and how far its letters are spaced.</returns>
-    private static TextPlacement Place(in ParagraphShape shape, in WrappedLine line, int number, float width, bool embedded)
-    {
-        var span = number == 0 ? shape.First : shape.Next;
-        var spare = span.Width - width;
-        var direction = shape.Direction;
-        var up = new Vector2(-direction.Y, direction.X);
-        var baseline = up * (shape.Baseline - (number * shape.Leading));
-        if (shape.Alignment != LineAlignment.Justified || line.Final || spare <= 0F)
-        {
-            return new((direction * StartOf(shape, span, spare)) + baseline, direction, 0F, 0F);
-        }
-
-        var spaces = line.Text.AsSpan().Count(' ');
-        if (shape.RightToLeft)
-        {
-            return PlaceRightToLeft(span, new(baseline, direction, width, 0F), spaces > 0 && embedded ? spaces : 0);
-        }
-
-        // Spaces take the extra room where the font allows it; otherwise every letter does.
-        var origin = (direction * span.Start) + baseline;
-        return !embedded && spaces > 0
-            ? new(origin, direction, spare / spaces, 0F)
-            : new(origin, direction, 0F, spare / Math.Max(line.Text.Length - 1, 1));
-    }
-
-    /// <summary>Works out where a line of a justified right-to-left paragraph is written so it reaches both edges. Its letters join up, so they are never spaced out.</summary>
-    /// <param name="span">The span the line is set in.</param>
-    /// <param name="line">The line: where its baseline is across the page in <c>Origin</c>, the way it runs, and how wide it is as written in <c>WordSpacing</c>.</param>
-    /// <param name="spaces">How many spaces of the line can be widened; zero when it has none or its font cannot widen them.</param>
-    /// <returns>The place of the line.</returns>
-    private static TextPlacement PlaceRightToLeft(in LineSpan span, in TextPlacement line, int spaces)
-    {
-        var direction = line.Direction;
-        var width = line.WordSpacing;
-
-        // What kashida left over goes into the spaces, which an embedded font widens with the adjustments between its glyphs.
-        if (spaces > 0)
-        {
-            return new((direction * span.Start) + line.Origin, direction, (span.Width - width) / spaces, 0F);
-        }
-
-        // A line with no space is drawn wider, which keeps its letters joined; it is not drawn out past a share of its width, and what is left sits on the left.
-        var stretch = width > 0F ? Math.Min(span.Width / width, MostStretch) : 1F;
-        return new((direction * (span.Start + span.Width - (width * stretch))) + line.Origin, direction, 0F, 0F) { Stretch = stretch };
     }
 
     /// <summary>Gets the words of a line to write: a line of a justified right-to-left paragraph that is not its last is stretched to the width of the paragraph with tatweels.</summary>
@@ -816,32 +816,17 @@ public static class PdfPageContentTextReplacement
         return true;
     }
 
-    /// <summary>How wide the lines of some wrapped text may be.</summary>
-    /// <param name="First">The widest the first line may be.</param>
-    /// <param name="Next">The widest each later line may be.</param>
-    /// <param name="Space">The width of a space.</param>
-    [DebuggerDisplay("WrapWidths: first {First}, next {Next}")]
-    private readonly record struct WrapWidths(float First, float Next, float Space);
-
-    /// <summary>How the lines of new text are written.</summary>
-    /// <param name="Font">The look.</param>
-    /// <param name="Fallback">A font that has the letters the bundled font of that look lacks, or <see langword="null"/>.</param>
-    /// <param name="Size">The font size.</param>
-    /// <param name="Fill">The colour.</param>
-    [DebuggerDisplay("LineStyle: {Font} at {Size}")]
-    private readonly record struct LineStyle(AppearanceFont Font, PdfFontSource? Fallback, float Size, PdfPaint Fill);
-
     /// <summary>Where a line may start along its direction and how wide it may be.</summary>
     /// <param name="Start">Where the span starts, along the direction of the line.</param>
     /// <param name="Width">How wide the span is.</param>
     [DebuggerDisplay("LineSpan: {Start} for {Width}")]
-    private readonly record struct LineSpan(float Start, float Width);
+    internal readonly record struct LineSpan(float Start, float Width);
 
     /// <summary>A line of wrapped text.</summary>
     /// <param name="Text">The words of the line.</param>
     /// <param name="Final">Whether the line is the last of its paragraph, which a justified paragraph leaves unstretched.</param>
     [DebuggerDisplay("WrappedLine: {Text}")]
-    private readonly record struct WrappedLine(string Text, bool Final);
+    internal readonly record struct WrappedLine(string Text, bool Final);
 
     /// <summary>Where a line is written and how its letters are spaced.</summary>
     /// <param name="Origin">Where the baseline starts, in user space.</param>
@@ -849,7 +834,7 @@ public static class PdfPageContentTextReplacement
     /// <param name="WordSpacing">The room added to each space.</param>
     /// <param name="CharacterSpacing">The room added after each letter.</param>
     [DebuggerDisplay("TextPlacement: {Origin} towards {Direction}")]
-    private readonly record struct TextPlacement(Vector2 Origin, Vector2 Direction, float WordSpacing, float CharacterSpacing)
+    internal readonly record struct TextPlacement(Vector2 Origin, Vector2 Direction, float WordSpacing, float CharacterSpacing)
     {
         /// <summary>Gets how many times wider than they are the glyphs are drawn along the line; 1 draws them as they are.</summary>
         internal float Stretch { get; init; } = 1F;
@@ -864,5 +849,20 @@ public static class PdfPageContentTextReplacement
     /// <param name="First">Where the first line is set.</param>
     /// <param name="Next">Where each later line is set.</param>
     [DebuggerDisplay("ParagraphShape: {Alignment}, leading {Leading}")]
-    private readonly record struct ParagraphShape(Vector2 Direction, LineAlignment Alignment, bool RightToLeft, float Leading, float Baseline, LineSpan First, LineSpan Next);
+    internal readonly record struct ParagraphShape(Vector2 Direction, LineAlignment Alignment, bool RightToLeft, float Leading, float Baseline, LineSpan First, LineSpan Next);
+
+    /// <summary>How wide the lines of some wrapped text may be.</summary>
+    /// <param name="First">The widest the first line may be.</param>
+    /// <param name="Next">The widest each later line may be.</param>
+    /// <param name="Space">The width of a space.</param>
+    [DebuggerDisplay("WrapWidths: first {First}, next {Next}")]
+    private readonly record struct WrapWidths(float First, float Next, float Space);
+
+    /// <summary>How the lines of new text are written.</summary>
+    /// <param name="Font">The look.</param>
+    /// <param name="Fallback">A font that has the letters the bundled font of that look lacks, or <see langword="null"/>.</param>
+    /// <param name="Size">The font size.</param>
+    /// <param name="Fill">The colour.</param>
+    [DebuggerDisplay("LineStyle: {Font} at {Size}")]
+    private readonly record struct LineStyle(AppearanceFont Font, PdfFontSource? Fallback, float Size, PdfPaint Fill);
 }

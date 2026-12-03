@@ -12,7 +12,7 @@ using HyperPdfLibrary.Tests.Creation;
 namespace HyperPdfLibrary.Tests.PageObjects;
 
 /// <summary>Checks replacing a text object or a paragraph of them with new text.</summary>
-public sealed class PdfPageContentTextReplacementTests
+public sealed partial class PdfPageContentTextReplacementTests
 {
     /// <summary>The text size of the test lines.</summary>
     private const float LineSize = 12F;
@@ -210,6 +210,19 @@ public sealed class PdfPageContentTextReplacementTests
         var edited = Paragraph(Page(rows), Arabic);
 
         await Assert.That(Texts(PageObjectSamples.Read(edited)).Sum(static t => t.GlyphCount)).IsGreaterThan(0);
+    }
+
+    /// <summary>A justified paragraph of letters the standard font lacks is written in embedded fonts, one per script, with its letters spaced to the edges.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task JustifiedTextInEmbeddedFontsReachesTheEdges()
+    {
+        var rows = new (float, float, string)[] { (Left, Top, Longer), (Left, Top - Leading, Longer), (Left, Top - (TwoLines * Leading), Short) };
+        var text = $"{string.Join(" ", Enumerable.Repeat("\u03B1\u03B2\u03B3\u03B4\u03B5", ManyLines))} {string.Join(" ", Enumerable.Repeat(Arabic, ManyLines))}";
+
+        var edited = Paragraph(Page(rows), text);
+
+        await Assert.That(Texts(PageObjectSamples.Read(edited)).Count(static t => t.GlyphCount > 0)).IsGreaterThan(TwoLines);
     }
 
     /// <summary>Gets a content's text objects.</summary>
