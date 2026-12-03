@@ -111,19 +111,24 @@ public sealed partial class GridFlowTests
         await Assert.That(seen.Count(static t => t == "top right")).IsEqualTo(1);
     }
 
-    /// <summary>A cell of a group's second row that starts below the first part is left out of it, and drawn once in a later part.</summary>
+    /// <summary>
+    /// A cell of a group's second row that starts below the first part is left out of it and drawn once in a later part, and
+    /// does not stretch the first part, or its borders, past the foot of the page.
+    /// </summary>
     /// <returns>A task.</returns>
     [Test]
     public async Task LowerCellsWaitForTheirPart()
     {
         var spanning = new PdfGridCell([PdfParagraph.Of("left")]) { RowSpan = Two };
         var rows = new PdfGridRow[] { new([spanning, PdfGridCell.Of(Lines(TallLines))]), PdfGridRow.Of(LowerRight) };
-        var grid = new PdfGrid([PdfGridColumn.Star(1F), PdfGridColumn.Star(1F)], rows);
+        var grid = new PdfGrid([PdfGridColumn.Star(1F), PdfGridColumn.Star(1F)], rows) { Lines = PdfBorderSide.Solid(1F, PdfCanvasColor.Black) };
 
         var pages = CompositionKit.Layout(Compose(grid)).Pages;
 
         await Assert.That(CompositionKit.TextOf(pages[0]).Exists(static t => t.Text == LowerRight)).IsFalse();
         await Assert.That(AllText(pages).Count(static t => t == LowerRight)).IsEqualTo(1);
+        await Assert.That(AllText(pages).Count(static t => t.StartsWith("line ", StringComparison.Ordinal))).IsEqualTo(TallLines);
+        await Assert.That(pages.TrueForAll(static p => p.Commands.TrueForAll(static c => float.IsNaN(c.Low) || c.Low >= CompositionKit.Margin - Slack))).IsTrue();
     }
 
     /// <summary>A marker with no place on the page, such as a layer's start, counts as at the top of its cell.</summary>

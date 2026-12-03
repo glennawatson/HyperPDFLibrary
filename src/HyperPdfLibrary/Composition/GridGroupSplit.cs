@@ -225,7 +225,12 @@ internal sealed class GridGroupSplit
             }
 
             done &= FirstLeft(i) < 0;
-            needed = MathF.Max(needed, GetOrigin(i) + (deepest - _consumed[i]) + GetFoot(i));
+
+            // A cell that starts below the part's room waits for a later part, so it must not stretch this one past the page.
+            if (_tops[i] - _offset < room)
+            {
+                needed = MathF.Max(needed, GetOrigin(i) + (deepest - _consumed[i]) + GetFoot(i));
+            }
         }
 
         Finished = done;
