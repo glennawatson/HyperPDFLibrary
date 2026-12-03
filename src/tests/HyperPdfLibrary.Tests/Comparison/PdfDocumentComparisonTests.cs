@@ -2,12 +2,15 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Globalization;
+using System.Text;
 using HyperPdfLibrary.Annotations;
 using HyperPdfLibrary.Comparison;
 using HyperPdfLibrary.Creation;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Rendering;
 using HyperPdfLibrary.Tests.Rendering;
+using HyperPdfLibrary.Writing;
 
 namespace HyperPdfLibrary.Tests.Comparison;
 
@@ -52,6 +55,15 @@ public sealed class PdfDocumentComparisonTests
 
     /// <summary>The third page's text.</summary>
     private const string Charlie = "Charlie page sets out the signatures";
+
+    /// <summary>The side of the test image in pixels.</summary>
+    private const int ImagePixels = 8;
+
+    /// <summary>The light grey of the image before the change.</summary>
+    private const byte LightGray = 220;
+
+    /// <summary>The dark grey of the image after the change.</summary>
+    private const byte DarkGray = 40;
 
     /// <summary>An inserted page is found and the pages after it still match.</summary>
     /// <returns>A task.</returns>
@@ -163,6 +175,54 @@ public sealed class PdfDocumentComparisonTests
         await Assert.That(result.HasPageChanges).IsFalse();
     }
 
+    /// <summary>An image whose pixels change while the text stays the same is a visual change inside the image's area.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task ChangedImagesAreVisual()
+    {
+        using var before = OpenDrawable(BuildPictured(LightGray));
+        using var after = OpenDrawable(BuildPictured(DarkGray));
+        using var beforeRenderer = new PdfPageRenderer(before);
+        using var afterRenderer = new PdfPageRenderer(after);
+
+        var page = (await PdfDocumentComparison.CompareAsync(before, after, new() { BeforeRenderer = beforeRenderer, AfterRenderer = afterRenderer }, CancellationToken.None)).Pages.Single();
+
+        await Assert.That(page.HasTextChanges).IsFalse();
+        await Assert.That(page.HasVisualChanges).IsTrue();
+        await Assert.That(page.Kind).IsEqualTo(PdfPageChangeKind.Changed);
+        await Assert.That(page.PixelRegions.Min(static r => r.Top)).IsGreaterThanOrEqualTo(Side - BoxEnd - BoxSlack);
+        await Assert.That(page.PixelRegions.Max(static r => r.Right)).IsLessThanOrEqualTo(BoxEnd + BoxSlack);
+    }
+
+    /// <summary>
+    /// A revised report with an inserted page and a changed number pairs every other page as unchanged, gives the same result
+    /// each time, and leaves both documents as they were.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task RevisedReportComparisonRepeatsAndLeavesInputsAlone()
+    {
+        using var before = OpenDrawable(Build(Alpha, "The total due is 10 dollars", Charlie));
+        using var after = OpenDrawable(Build(Alpha, Bravo, "The total due is 12 dollars", Charlie));
+        using var beforeRenderer = new PdfPageRenderer(before);
+        using var afterRenderer = new PdfPageRenderer(after);
+        var options = new PdfCompareOptions { BeforeRenderer = beforeRenderer, AfterRenderer = afterRenderer };
+        var beforeBytes = PdfCompactWriter.Save(before.Objects, PdfCompactOptions.Default);
+        var afterBytes = PdfCompactWriter.Save(after.Objects, PdfCompactOptions.Default);
+
+        var first = Describe(await PdfDocumentComparison.CompareAsync(before, after, options, CancellationToken.None));
+        var second = Describe(await PdfDocumentComparison.CompareAsync(before, after, options, CancellationToken.None));
+
+        await Assert.That(second).IsEqualTo(first);
+        await Assert.That(first).StartsWith("0>0:Unchanged");
+        await Assert.That(first).Contains("\n-1>1:Inserted");
+        await Assert.That(first).Contains("\n1>2:Changed");
+        await Assert.That(first).Contains("|Replaced:10:12:");
+        await Assert.That(first).Contains("\n2>3:Unchanged");
+        await Assert.That(PdfCompactWriter.Save(before.Objects, PdfCompactOptions.Default)).IsEquivalentTo(beforeBytes);
+        await Assert.That(PdfCompactWriter.Save(after.Objects, PdfCompactOptions.Default)).IsEquivalentTo(afterBytes);
+    }
+
     /// <summary>A cancelled token stops the comparison.</summary>
     /// <returns>A task.</returns>
     [Test]
@@ -201,6 +261,51 @@ public sealed class PdfDocumentComparisonTests
     /// <param name="blue">The box's blue share.</param>
     /// <returns>The file.</returns>
     private static byte[] BuildBoxed(float red, float blue) => Create(new(), (red, blue), [Alpha]);
+
+    /// <summary>Builds a one-page document with a grey image under its text.</summary>
+    /// <param name="gray">The image's grey level.</param>
+    /// <returns>The file.</returns>
+    private static byte[] BuildPictured(byte gray)
+    {
+        var creator = new PdfDocumentCreator(new());
+        var font = creator.AddBuiltInFont(AppearanceFont.Helvetica);
+        var pixels = new byte[ImagePixels * ImagePixels];
+        Array.Fill(pixels, gray);
+        var image = creator.AddRaster(new(PdfRasterFormat.Gray8, ImagePixels, ImagePixels, pixels), PdfImageOptions.Default, CancellationToken.None);
+        using (var canvas = creator.BeginPage(Side, Side))
+        {
+            canvas.DrawImage(image, BoxStart, BoxStart, BoxSide, BoxSide);
+            canvas.DrawText(font, TextSize, TextLeft, TextTop, Alpha);
+            _ = canvas.Finish();
+        }
+
+        return creator.ToArray();
+    }
+
+    /// <summary>Writes a comparison result as text, so two results can be compared.</summary>
+    /// <param name="result">The result.</param>
+    /// <returns>The text.</returns>
+    private static string Describe(PdfComparisonResult result)
+    {
+        var text = new StringBuilder();
+        foreach (var page in result.Pages)
+        {
+            _ = text.Append(CultureInfo.InvariantCulture, $"{page.BeforeIndex}>{page.AfterIndex}:{page.Kind}:{page.Similarity}:{page.ChangedPixels}:{page.RotationChanged}");
+            foreach (var change in page.TextChanges)
+            {
+                _ = text.Append(CultureInfo.InvariantCulture, $"|{change.Kind}:{change.BeforeText}:{change.AfterText}:{string.Join(',', change.BeforeRects)}:{string.Join(',', change.AfterRects)}");
+            }
+
+            _ = text.Append(CultureInfo.InvariantCulture, $"|{string.Join(',', page.PixelRegions)}\n");
+        }
+
+        foreach (var change in result.MetadataChanges)
+        {
+            _ = text.Append(CultureInfo.InvariantCulture, $"{change.Field}:{change.Before}:{change.After}\n");
+        }
+
+        return text.ToString();
+    }
 
     /// <summary>Builds a document from options with one line of text on each page.</summary>
     /// <param name="options">The document options.</param>
