@@ -76,14 +76,16 @@ public sealed class PdfEndnoteListTests
         await Assert.That(CompositionKit.TextOf(pages[0]).Exists(static t => t.Text.Contains("Framed", StringComparison.Ordinal))).IsTrue();
     }
 
-    /// <summary>A paragraph kept with an empty list is measured with nothing after it and stays on its page.</summary>
+    /// <summary>A paragraph kept with an empty list, or with a list of notes, is measured with the list's start and stays on its page.</summary>
     /// <returns>A task.</returns>
     [Test]
     public async Task ParagraphsKeptWithEmptyListsStay()
     {
         var kept = PdfParagraph.Of("kept") with { Format = new() { KeepWithNext = true } };
 
-        var pages = Layout(kept, new PdfEndnoteList(), PdfParagraph.Of("after"));
+        var cited = PdfParagraph.Of(new PdfRun("after"), PdfEndnote.Of("a note"));
+
+        var pages = Layout(kept, new PdfEndnoteList(), cited, kept, new PdfEndnoteList());
 
         await Assert.That(pages.Count).IsEqualTo(1);
     }
