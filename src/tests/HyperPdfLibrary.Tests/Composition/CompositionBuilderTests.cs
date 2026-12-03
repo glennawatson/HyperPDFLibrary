@@ -53,10 +53,12 @@ public sealed class CompositionBuilderTests
 
         builder.Add(Node(PdfSemanticRole.FormField, "Name"), 0, false, false);
         builder.Add(figure, 0, false, false);
+        figure.InferredAlternateText = string.Empty;
+        builder.Add(figure, 0, false, false);
         builder.Finish();
 
         await Assert.That(builder.Blocks).IsEmpty();
-        await Assert.That(builder.Notes.Count).IsEqualTo(TwoBlocks);
+        await Assert.That(builder.Notes.Count).IsEqualTo(TwoBlocks + 1);
         await Assert.That(builder.Notes[1].Message).Contains("A map");
     }
 
@@ -69,13 +71,14 @@ public sealed class CompositionBuilderTests
         var list = Node(PdfSemanticRole.List, string.Empty, Node(PdfSemanticRole.ListItem, "empty"), Node(PdfSemanticRole.ListItem, string.Empty, Node(PdfSemanticRole.Inline, "inline")));
         list.ListNumbering = PdfListNumbering.Decimal;
 
-        builder.Add(Node(PdfSemanticRole.Group, string.Empty, Table(1, Header, Body)), 0, false, false);
+        builder.Add(Node(PdfSemanticRole.Group, string.Empty, Table(1, Header, Body), Table(1, Body)), 0, false, false);
         builder.Add(list, 0, false, false);
         builder.Finish();
 
         await Assert.That(builder.Blocks[0]).IsTypeOf<PdfGrid>();
-        await Assert.That(((PdfList)builder.Blocks[1]).Kind).IsEqualTo(PdfListKind.Numbered);
-        await Assert.That(((PdfList)builder.Blocks[1]).Items.All(static i => i.Blocks.Count == 1)).IsTrue();
+        await Assert.That(builder.Blocks[1]).IsTypeOf<PdfGrid>();
+        await Assert.That(((PdfList)builder.Blocks[TwoBlocks]).Kind).IsEqualTo(PdfListKind.Numbered);
+        await Assert.That(((PdfList)builder.Blocks[TwoBlocks]).Items.All(static i => i.Blocks.Count == 1)).IsTrue();
     }
 
     /// <summary>
