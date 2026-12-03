@@ -19,19 +19,14 @@ internal abstract record DrawCommand(StructNode? Node, PdfArtifactKind Artifact)
     /// <summary>Gets a value indicating whether the command paints, so a tagged document must draw it inside marked content.</summary>
     internal virtual bool Paints => true;
 
-    /// <summary>Gets the y the command belongs to when content is split between pages, such as a line's baseline or a box's middle; <see cref="float.NaN"/> for a command with no place.</summary>
-    internal virtual float AnchorY => float.NaN;
+    /// <summary>Gets the y the command belongs to when content is split between pages, such as a line's baseline; by default the middle of its height.</summary>
+    internal virtual float AnchorY => Between(Low, High);
 
-    /// <summary>Gets the lowest y the command draws at; a command with no height gives its <see cref="AnchorY"/>.</summary>
-    internal virtual float Low => AnchorY;
+    /// <summary>Gets the lowest y the command draws at; <see cref="float.NaN"/> for a command with no place.</summary>
+    internal virtual float Low => float.NaN;
 
-    /// <summary>Gets the highest y the command draws at; a command with no height gives its <see cref="AnchorY"/>.</summary>
-    internal virtual float High => AnchorY;
-
-    /// <summary>Gets the y of the middle of a box.</summary>
-    /// <param name="box">The box.</param>
-    /// <returns>The y.</returns>
-    internal static float Middle(PdfCanvasBox box) => box.Y + (box.Height * Half);
+    /// <summary>Gets the highest y the command draws at; <see cref="float.NaN"/> for a command with no place.</summary>
+    internal virtual float High => float.NaN;
 
     /// <summary>Gets the y halfway between two heights.</summary>
     /// <param name="low">One height.</param>

@@ -17,9 +17,6 @@ internal sealed record LinkCommand(StructNode? Node, PdfArtifactKind Artifact, P
     internal override bool Paints => false;
 
     /// <inheritdoc/>
-    internal override float AnchorY => Middle(Box);
-
-    /// <inheritdoc/>
     internal override float Low => Box.Y;
 
     /// <inheritdoc/>

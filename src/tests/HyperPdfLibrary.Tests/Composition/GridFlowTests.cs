@@ -10,7 +10,7 @@ using HyperPdfLibrary.Creation;
 namespace HyperPdfLibrary.Tests.Composition;
 
 /// <summary>Checks how tables break across pages: split rows, repeated headers and footers, group headings and page totals.</summary>
-public sealed class GridFlowTests
+public sealed partial class GridFlowTests
 {
     /// <summary>The height of a small page that holds only a few table rows.</summary>
     private const float SmallPage = 200F;

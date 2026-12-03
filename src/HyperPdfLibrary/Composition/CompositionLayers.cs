@@ -20,6 +20,9 @@ internal static class CompositionLayers
     /// <summary>The events automatic states can be set for: viewing, printing and exporting.</summary>
     private const int AutomaticEvents = 3;
 
+    /// <summary>The deepest nesting of the layer order, well inside the depth the writer allows below the catalog.</summary>
+    private const int MostOrderDepth = 32;
+
     /// <summary>Makes a group for each layer.</summary>
     /// <param name="state">What the pages are written with.</param>
     /// <param name="env">The layout.</param>
@@ -85,7 +88,7 @@ internal static class CompositionLayers
 
         var configuration = new PdfDictionary(null);
         configuration.Set(names.Intern("Name"), PdfValue.FromString(PdfText.Encode("Default")));
-        configuration.Set(names.Intern("Order"), PdfValue.FromArray(CreateOrder(env, state, null, 0)));
+        configuration.Set(names.Intern("Order"), PdfValue.FromArray(CreateOrder(env, state, null, [], 0)));
         configuration.Set(names.Intern("OFF"), PdfValue.FromArray(off));
         if (locked.Count > 0)
         {
@@ -201,12 +204,15 @@ internal static class CompositionLayers
     /// <param name="env">The layout.</param>
     /// <param name="state">What the pages were written with.</param>
     /// <param name="parent">The parent's name, or <see langword="null"/> for the top level.</param>
-    /// <param name="depth">How deep the parent is, a guard against layers that are their own ancestors.</param>
+    /// <param name="placed">The layers already in the order, so a repeated name nested under itself is listed once.</param>
+    /// <param name="depth">How deep the parent is.</param>
     /// <returns>The array.</returns>
-    private static PdfArray CreateOrder(LayoutEnv env, RenderState state, string? parent, int depth)
+    private static PdfArray CreateOrder(LayoutEnv env, RenderState state, string? parent, HashSet<PdfObjectId> placed, int depth)
     {
         var order = new PdfArray(null, state.Layers.Count);
-        if (depth > PdfLimits.MaxNesting)
+
+        // Layers nested deeper than this are left out of the order, which keeps it within the depth a file can be written with.
+        if (depth > MostOrderDepth)
         {
             return order;
         }
@@ -215,13 +221,13 @@ internal static class CompositionLayers
         {
             var top = layer.Parent is null || !state.Layers.ContainsKey(layer.Parent);
             var matches = parent is null ? top : string.Equals(layer.Parent, parent, StringComparison.Ordinal);
-            if (!matches || !state.Layers.TryGetValue(layer.Name, out var id) || ContainsReference(order, id))
+            if (!matches || !state.Layers.TryGetValue(layer.Name, out var id) || !placed.Add(id))
             {
                 continue;
             }
 
             order.Add(PdfValue.FromReference(id));
-            var children = CreateOrder(env, state, layer.Name, depth + 1);
+            var children = CreateOrder(env, state, layer.Name, placed, depth + 1);
             if (children.Count > 0)
             {
                 order.Add(PdfValue.FromArray(children));
@@ -239,7 +245,7 @@ internal static class CompositionLayers
     {
         for (var i = 0; i < array.Count; i++)
         {
-            if (array.GetRaw(i).IsReference && array.GetRaw(i).AsReference() == id)
+            if (array.GetRaw(i).AsReference() == id)
             {
                 return true;
             }

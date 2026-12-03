@@ -23,9 +23,6 @@ internal abstract class Flowable
     /// <summary>Gets a value indicating whether the item starts a new page.</summary>
     internal virtual bool PageBreakBefore => false;
 
-    /// <summary>Gets a value indicating whether the item starts a new column, or a new page outside columns.</summary>
-    internal virtual bool ColumnBreakBefore => false;
-
     /// <summary>Gets or sets the block the item was made from, whose id, layer, columns and files apply to it.</summary>
     internal PdfBlock? Block { get; set; }
 

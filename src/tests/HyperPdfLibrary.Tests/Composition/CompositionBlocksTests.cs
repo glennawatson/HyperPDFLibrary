@@ -42,6 +42,9 @@ public sealed class CompositionBlocksTests
     /// <summary>The width of a frame.</summary>
     private const float FrameWidth = 100F;
 
+    /// <summary>The words and id of the frame placed on the page.</summary>
+    private const string Stamp = "stamp";
+
     /// <summary>The left edge of the absolute frame.</summary>
     private const float AbsoluteLeft = 200F;
 
@@ -150,12 +153,29 @@ public sealed class CompositionBlocksTests
     [Test]
     public async Task AbsoluteFramesIgnoreTheFlow()
     {
-        var frame = new PdfFrame([PdfParagraph.Of("stamp")]) { Position = PdfFramePosition.Page, Left = AbsoluteLeft, Top = 0F, Wrap = PdfFrameWrap.None, Width = FrameWidth };
+        var frame = new PdfFrame([PdfParagraph.Of(Stamp)]) { Position = PdfFramePosition.Page, Left = AbsoluteLeft, Top = 0F, Wrap = PdfFrameWrap.None, Width = FrameWidth };
 
         var texts = CompositionKit.TextOf(Layout(PdfParagraph.Of("body"), frame).Pages[0]);
 
-        await Assert.That(texts.First(static t => t.Text == "stamp").X).IsEqualTo(AbsoluteLeft).Within(Tolerance);
+        await Assert.That(texts.First(static t => t.Text == Stamp).X).IsEqualTo(AbsoluteLeft).Within(Tolerance);
         await Assert.That(texts.First(static t => t.Text == "body").X).IsEqualTo(CompositionKit.Margin).Within(Tolerance);
+    }
+
+    /// <summary>A named frame placed on the page is recorded where it is drawn, not where the flow was.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task NamedFramesAreRecordedWhereTheyAreDrawn()
+    {
+        var frame = new PdfFrame([PdfParagraph.Of(Stamp)]) { Id = Stamp, Position = PdfFramePosition.Page, Left = AbsoluteLeft, Top = 0F, Wrap = PdfFrameWrap.None, Width = FrameWidth };
+        var creator = CompositionKit.CreateCreator(false);
+        var composition = CompositionKit.Compose(creator, TallPage, PdfParagraph.Of("body"), frame);
+
+        var report = PdfComposer.Plan(creator, composition, new() { CaptureLayout = true }, CancellationToken.None);
+        var bounds = report.FindBlock(Stamp)!.Fragments[0].Bounds;
+
+        await Assert.That(bounds.X).IsEqualTo(AbsoluteLeft);
+        await Assert.That(bounds.Width).IsEqualTo(FrameWidth);
+        await Assert.That(bounds.Y + bounds.Height).IsEqualTo(TallPage);
     }
 
     /// <summary>Chart and barcode blocks are drawn at their requested size and described in a tagged document.</summary>

@@ -15,9 +15,6 @@ internal sealed record FormWidgetCommand(PdfFormField Field, PdfCanvasBox Box) :
     internal override bool Paints => false;
 
     /// <inheritdoc/>
-    internal override float AnchorY => Middle(Box);
-
-    /// <inheritdoc/>
     internal override float Low => Box.Y;
 
     /// <inheritdoc/>

@@ -37,7 +37,10 @@ internal sealed record DestinationCommand(string Name, float X, float Y) : DrawC
     internal string? EntryText { get; init; }
 
     /// <inheritdoc/>
-    internal override float AnchorY => Y - PlaceDrop;
+    internal override float Low => Y - PlaceDrop;
+
+    /// <inheritdoc/>
+    internal override float High => Low;
 
     /// <inheritdoc/>
     internal override void Write(ref PdfPageCanvas canvas, RenderState state) => state.AddDestination(Name, X, Y);

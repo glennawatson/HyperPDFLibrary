@@ -29,6 +29,9 @@ internal sealed class FrameFlow : Flowable
     /// <summary>The frame's box, with its size, once the width is known; the position is worked out when the frame is placed.</summary>
     private PdfCanvasBox _size;
 
+    /// <summary>The box the frame was last placed in.</summary>
+    private PdfCanvasBox? _placed;
+
     /// <summary>Initializes a new instance of the <see cref="FrameFlow"/> class.</summary>
     /// <param name="env">The document and its styles.</param>
     /// <param name="frame">The frame.</param>
@@ -39,6 +42,9 @@ internal sealed class FrameFlow : Flowable
         _frame = frame;
         _scope = scope;
     }
+
+    /// <inheritdoc/>
+    internal override PdfCanvasBox? PlacedBounds => _placed;
 
     /// <inheritdoc/>
     internal override float SpaceBefore => TakesRoomInFlow ? _frame.SpaceBefore : 0F;
@@ -67,6 +73,7 @@ internal sealed class FrameFlow : Flowable
         }
 
         var box = GetBox(cursor);
+        _placed = box;
         Draw(cursor, box);
         if (inFlow && _frame.Wrap == PdfFrameWrap.TopAndBottom)
         {

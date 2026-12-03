@@ -16,9 +16,6 @@ namespace HyperPdfLibrary.Composition;
 internal sealed record StrokeCommand(StructNode? Node, PdfArtifactKind Artifact, PdfPen Pen, PdfPoint From, PdfPoint To) : DrawCommand(Node, Artifact)
 {
     /// <inheritdoc/>
-    internal override float AnchorY => Between(From.Y, To.Y);
-
-    /// <inheritdoc/>
     internal override float Low => MathF.Min(From.Y, To.Y);
 
     /// <inheritdoc/>

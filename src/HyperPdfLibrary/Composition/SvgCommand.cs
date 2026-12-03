@@ -14,9 +14,6 @@ namespace HyperPdfLibrary.Composition;
 internal sealed record SvgCommand(StructNode? Node, PdfArtifactKind Artifact, PdfSvgImage Image, PdfCanvasBox Box) : DrawCommand(Node, Artifact)
 {
     /// <inheritdoc/>
-    internal override float AnchorY => Middle(Box);
-
-    /// <inheritdoc/>
     internal override float Low => Box.Y;
 
     /// <inheritdoc/>

@@ -22,6 +22,12 @@ public sealed class PdfComposerTests
     /// <summary>The name of the layer.</summary>
     private const string LayerName = "draft";
 
+    /// <summary>The number of layers in the nested chain, more than the order nests.</summary>
+    private const int DeepLayers = 40;
+
+    /// <summary>The name of the layer nested in the first.</summary>
+    private const string ChildLayer = "notes";
+
     /// <summary>The number of pages of the two-page tests, and the page the captured block lands on.</summary>
     private const int TwoPages = 2;
 
@@ -119,6 +125,80 @@ public sealed class PdfComposerTests
 
         await Assert.That(document.Objects.Catalog!.ContainsKey(KnownName.OCProperties)).IsTrue();
         await Assert.That(report.Diagnostics.Count).IsGreaterThan(0);
+    }
+
+    /// <summary>
+    /// Layers write their usage, hidden and locked states, nesting and automatic states; a blank or repeated name is reported,
+    /// a block on a layer that was not made is drawn plainly, and a PDF/UA document leaves the automatic states out.
+    /// </summary>
+    /// <param name="ua">Whether the document claims PDF/UA.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task LayerSettingsAreWritten(bool ua)
+    {
+        var creator = new PdfDocumentCreator(new() { Title = "Layers", Language = "en", Tagged = true, UaClaim = ua ? PdfUaConformance.Part1 : PdfUaConformance.None });
+        PdfLayerDefinition[] layers =
+        [
+            new(LayerName) { IsVisible = false, IsLocked = true, Usage = new() { ViewState = true, PrintState = false, ExportState = true, Creator = "Tester" } },
+            new(ChildLayer) { Parent = LayerName, Usage = new() { PrintState = true, Creator = "Tester", CreatorSubtype = "Technical" } },
+            new(LayerName) { Parent = LayerName, Usage = new() { ViewState = true } },
+            new(" "),
+        ];
+        PdfBlock[] blocks = [PdfParagraph.Of("child note") with { Layer = ChildLayer }, PdfParagraph.Of("blank") with { Layer = " " }];
+        var composition = CompositionKit.Compose(creator, PageHeight, blocks) with { Layers = layers };
+
+        var (pdf, report) = await CompositionKit.WriteAsync(creator, composition, null);
+        using var document = PdfDocumentReader.Open(pdf, null);
+        var names = document.Objects.Names;
+        var properties = document.Objects.Catalog!.GetDictionary(names.Intern("OCProperties"u8))!;
+        var configuration = properties.GetDictionary(names.Intern("D"u8))!;
+
+        await Assert.That(properties.GetArray(names.Intern("OCGs"u8))!.Count).IsEqualTo(TwoPages);
+        await Assert.That(configuration.GetArray(names.Intern("Locked"u8))!.Count).IsEqualTo(1);
+        await Assert.That(configuration.GetArray(names.Intern("OFF"u8))!.Count).IsEqualTo(1);
+        await Assert.That(configuration.ContainsKey(names.Intern("AS"u8))).IsNotEqualTo(ua);
+        await Assert.That(report.Diagnostics.Count(static d => d.Issue == PdfComposeIssue.DuplicateTarget)).IsEqualTo(TwoPages);
+        await Assert.That(report.Diagnostics.Any(static d => d.Issue == PdfComposeIssue.ProfileRestriction)).IsEqualTo(ua);
+    }
+
+    /// <summary>A long chain of nested layers is written, with the deepest left out of the order.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task DeeplyNestedLayersAreWritten()
+    {
+        var creator = CompositionKit.CreateCreator(false);
+        var layers = Enumerable.Range(0, DeepLayers).Select(static i => new PdfLayerDefinition($"layer {i}") { Parent = i == 0 ? null : $"layer {i - 1}" }).ToArray();
+        var composition = CompositionKit.Compose(creator, PageHeight, PdfParagraph.Of("deep")) with { Layers = layers };
+
+        var (pdf, _) = await CompositionKit.WriteAsync(creator, composition, null);
+        using var document = PdfDocumentReader.Open(pdf, null);
+        var names = document.Objects.Names;
+        var properties = document.Objects.Catalog!.GetDictionary(names.Intern("OCProperties"u8))!;
+
+        await Assert.That(properties.GetArray(names.Intern("OCGs"u8))!.Count).IsEqualTo(DeepLayers);
+    }
+
+    /// <summary>Files given to a block are associated with its structure element in a tagged document, and with the page otherwise.</summary>
+    /// <param name="tagged">Whether the document is tagged.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task BlockFilesAreAssociated(bool tagged)
+    {
+        var creator = CompositionKit.CreateCreator(tagged);
+        var data = new PdfAttachmentSpec("block.csv", "a,b\n"u8.ToArray()) { MimeType = "text/csv" };
+        var framed = new PdfFrame([PdfParagraph.Of("framed")]) { Id = BlockId, AssociatedFiles = [data] };
+        var composition = CompositionKit.Compose(creator, PageHeight, PdfCaption.Figure(framed, "Framed"));
+
+        var (pdf, report) = await CompositionKit.WriteAsync(creator, composition, new() { CaptureLayout = true });
+        using var document = PdfDocumentReader.Open(pdf, null);
+
+        await Assert.That(document.Objects.Catalog!.ContainsKey(KnownName.AF)).IsFalse();
+        await Assert.That(report.FindBlock(BlockId)!.Fragments[0].Bounds.Height).IsGreaterThan(0F);
+        await Assert.That(System.Text.Encoding.Latin1.GetString(pdf)).Contains("block.csv");
     }
 
     /// <summary>Sections with document parts write a part hierarchy.</summary>

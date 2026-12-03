@@ -1,0 +1,84 @@
+// Copyright (c) Glenn Watson and Contributors. All rights reserved.
+// Glenn Watson and Contributors licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for full license information.
+
+using HyperPdfLibrary.Barcodes;
+using HyperPdfLibrary.Charts;
+using HyperPdfLibrary.Composition;
+using HyperPdfLibrary.Creation;
+using HyperPdfLibrary.Forms;
+
+namespace HyperPdfLibrary.Tests.Composition;
+
+/// <summary>Checks splitting cells that hold pictures, codes, charts, links, fields and drawings.</summary>
+public sealed partial class GridFlowTests
+{
+    /// <summary>The side of the pictures in the split cell.</summary>
+    private const float PictureSide = 40F;
+
+    /// <summary>The grey of the shaded cell.</summary>
+    private const float PaleGray = 0.9F;
+
+    /// <summary>The side of the test image in pixels.</summary>
+    private const int ImagePixels = 4;
+
+    /// <summary>A small SVG picture.</summary>
+    private const string Picture = """<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="red"/></svg>""";
+
+    /// <summary>The categories of the test chart.</summary>
+    private static readonly string[] ChartNames = ["A", "B"];
+
+    /// <summary>The values of the test chart.</summary>
+    private static readonly double[] ChartAmounts = [1D, Two];
+
+    /// <summary>A shaded cell of every kind of content is split across pages, and every drawing is placed once.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task CellsOfEveryKindOfContentAreSplit()
+    {
+        var creator = CompositionKit.CreateCreator(false);
+        var image = creator.AddRaster(new(PdfRasterFormat.Gray8, ImagePixels, ImagePixels, new byte[ImagePixels * ImagePixels]), PdfImageOptions.Default, CancellationToken.None);
+        var chart = new PdfChart(PdfChartKind.Column, "Chart", ChartNames, new PdfChartSeries[] { new("S", ChartAmounts) });
+        PdfBlock[] blocks =
+        [
+            PdfParagraph.Of(Lines(Amount)),
+            new PdfImageBlock(image) { Width = PictureSide, Height = PictureSide },
+            new PdfBarcodeBlock(PdfBarcode.CreateQr("code", PdfQrErrorCorrection.Low), PictureSide, PictureSide),
+            new PdfChartBlock(chart, PictureSide),
+            PdfSvgImage.Parse(Picture).ToBlock(),
+            PdfParagraph.Of(new PdfBookmark("mark"), new PdfRun("See "), PdfHyperlink.To(PdfLinkTarget.ToUri("https://example.com/"), "the site"), new PdfFormField(PdfFieldType.Text, "name")),
+            PdfParagraph.Of(new PdfInlineImage(image, PictureSide, PictureSide)),
+            new PdfCustomBlock(new Drawing()),
+            PdfParagraph.Of(Lines(Amount)),
+        ];
+        var grid = new PdfGrid([PdfGridColumn.Star(1F)], [new([new PdfGridCell(blocks) { Shading = PdfCanvasColor.Gray(PaleGray) }])]);
+
+        var pages = CompositionKit.Layout(Compose(grid)).Pages;
+        var commands = pages.SelectMany(static p => p.Commands).ToList();
+
+        await Assert.That(pages.Count).IsGreaterThan(1);
+        await Assert.That(commands.OfType<ImageCommand>().Count()).IsEqualTo(Two);
+        await Assert.That(commands.OfType<BarcodeCommand>().Count()).IsEqualTo(1);
+        await Assert.That(commands.OfType<ChartCommand>().Count()).IsEqualTo(1);
+        await Assert.That(commands.OfType<SvgCommand>().Count()).IsEqualTo(1);
+        await Assert.That(commands.OfType<LinkCommand>().Count()).IsEqualTo(1);
+        await Assert.That(commands.OfType<FormWidgetCommand>().Count()).IsEqualTo(1);
+        await Assert.That(commands.OfType<PathCommand>().Count()).IsEqualTo(1);
+        await Assert.That(pages.TrueForAll(static p => p.Commands.OfType<FillCommand>().Any())).IsTrue();
+    }
+
+    /// <summary>A drawing of a line and a path.</summary>
+    private sealed class Drawing : IPdfComponent
+    {
+        /// <inheritdoc/>
+        public PdfComponentSize Measure(PdfComponentMeasureContext context) => new(PictureSide, PictureSide);
+
+        /// <inheritdoc/>
+        public void Draw(PdfComponentCanvas canvas)
+        {
+            var pen = new PdfPen(PdfCanvasColor.Black, 1F);
+            canvas.StrokeLine(pen, 0F, 0F, PictureSide, PictureSide);
+            canvas.DrawPath(new PdfComponentPath().MoveTo(0F, PictureSide).CurveTo(1F, 1F, Two, Two, PictureSide, 0F), null, pen);
+        }
+    }
+}

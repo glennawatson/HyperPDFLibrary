@@ -49,11 +49,6 @@ internal static class FlowEngine
         {
             cursor.BreakPage();
         }
-
-        if (item.ColumnBreakBefore && !cursor.AtTop)
-        {
-            cursor.NewPage();
-        }
     }
 
     /// <summary>Places an item that crosses the columns: the columns above it are balanced, and start again below it.</summary>

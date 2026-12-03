@@ -16,16 +16,6 @@ namespace HyperPdfLibrary.Composition;
 internal sealed record PathCommand(StructNode? Node, PdfArtifactKind Artifact, PdfComponentPath Path, PdfCanvasColor? Fill, PdfPen? Pen) : DrawCommand(Node, Artifact)
 {
     /// <inheritdoc/>
-    internal override float AnchorY
-    {
-        get
-        {
-            Path.GetVerticalRange(out var low, out var high);
-            return Between(low, high);
-        }
-    }
-
-    /// <inheritdoc/>
     internal override float Low
     {
         get

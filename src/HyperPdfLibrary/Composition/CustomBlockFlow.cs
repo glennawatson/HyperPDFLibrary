@@ -32,6 +32,9 @@ internal sealed class CustomBlockFlow : Flowable
     /// <summary>The component measured and drawn, once the room it has is known.</summary>
     private ComponentDrawing? _drawing;
 
+    /// <summary>The component's structure node, once it is drawn with alternative text.</summary>
+    private StructNode? _node;
+
     /// <summary>How far down from its top the component is placed so far.</summary>
     private float _consumed;
 
@@ -53,7 +56,7 @@ internal sealed class CustomBlockFlow : Flowable
     internal override float SpaceAfter => _block.SpaceAfter;
 
     /// <inheritdoc/>
-    internal override StructNode? Node => _drawing?.Node;
+    internal override StructNode? Node => _node;
 
     /// <inheritdoc/>
     internal override float MeasureStart(FlowCursor cursor) => Ensure(cursor).NextBreak(_consumed) - _consumed;
@@ -116,6 +119,7 @@ internal sealed class CustomBlockFlow : Flowable
 
         var breaks = GetBreaks(size, columnHeight);
         var node = _block.AlternativeText is { } text ? _env.CreateNode(_block.StructureType, _scope.Parent, PdfTagOptions.Default with { AlternativeText = text }) : null;
+        _node = node;
         var canvas = new PdfComponentCanvas(size.Width, size.Height, _env.Styles, node, cursor.Artifact);
         try
         {
@@ -126,7 +130,7 @@ internal sealed class CustomBlockFlow : Flowable
             return Fail("drawn", exception);
         }
 
-        return new(size.Width, size.Height, canvas.Commands, breaks, node);
+        return new(size.Width, size.Height, canvas.Commands, breaks);
     }
 
     /// <summary>Keeps the break points that are inside the component, in order, ending with its height.</summary>
@@ -227,11 +231,10 @@ internal sealed class CustomBlockFlow : Flowable
     /// <param name="Height">The height.</param>
     /// <param name="Commands">What it drew, from its bottom left corner.</param>
     /// <param name="Breaks">The distances from the top at which it may split, ending with its height.</param>
-    /// <param name="Node">Its structure node, or <see langword="null"/>.</param>
-    private sealed record ComponentDrawing(float Width, float Height, List<DrawCommand> Commands, List<float> Breaks, StructNode? Node)
+    private sealed record ComponentDrawing(float Width, float Height, List<DrawCommand> Commands, List<float> Breaks)
     {
         /// <summary>Gets a drawing of nothing.</summary>
-        internal static ComponentDrawing Empty => new(0F, 0F, [], [0F], null);
+        internal static ComponentDrawing Empty => new(0F, 0F, [], [0F]);
 
         /// <summary>Gets the first break point after a distance.</summary>
         /// <param name="from">The distance from the top.</param>
