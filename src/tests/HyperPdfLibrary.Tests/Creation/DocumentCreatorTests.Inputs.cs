@@ -104,6 +104,17 @@ public sealed partial class DocumentCreatorTests
         await Assert.That(Array.Exists(report.Notes, static n => n.Contains("description", StringComparison.Ordinal))).IsTrue();
     }
 
+    /// <summary>A document that is not tagged does not claim PDF/UA, and says why.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task UntaggedDocumentsDoNotClaimPdfUa()
+    {
+        var report = new PdfDocumentCreator(new() { Title = Title, Language = "en", UaClaim = PdfUaConformance.Part1 }).Finish();
+
+        await Assert.That(report.ClaimsPdfUa).IsFalse();
+        await Assert.That(Array.Exists(report.Notes, static n => n.Contains("not tagged", StringComparison.Ordinal))).IsTrue();
+    }
+
     /// <summary>Saving to no stream is refused.</summary>
     /// <returns>A task.</returns>
     [Test]

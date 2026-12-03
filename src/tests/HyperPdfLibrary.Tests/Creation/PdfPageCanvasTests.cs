@@ -76,10 +76,22 @@ public sealed class PdfPageCanvasTests
         using (var canvas = creator.BeginPage(Side, Side))
         {
             canvas.DrawWatermark(watermark);
+            canvas.DrawWatermark(PdfWatermark.FromImage(image));
             _ = canvas.Finish();
         }
 
         await Assert.That(creator.PageCount).IsEqualTo(1);
+    }
+
+    /// <summary>Content cannot be marked as part of a structure element on a page of a document that is not tagged.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task UntaggedPagesCannotMarkContent()
+    {
+        var tagged = new PdfDocumentCreator(new() { Tagged = true });
+        var element = tagged.Tags!.AddElement(tagged.Tags.Root, "P");
+
+        await Assert.That(BeginContentOnUntaggedPage(element)).IsTrue();
     }
 
     /// <summary>Text in an empty string or a font with no fallbacks is drawn as one run.</summary>
@@ -160,6 +172,17 @@ public sealed class PdfPageCanvasTests
         {
             canvas.Dispose();
         }
+    }
+
+    /// <summary>Starts marked content for an element on a page of a document that is not tagged.</summary>
+    /// <param name="element">The element, from another document.</param>
+    /// <returns><see langword="true"/> when it was refused.</returns>
+    private static bool BeginContentOnUntaggedPage(PdfTagElement element)
+    {
+        var creator = new PdfDocumentCreator(PdfDocumentCreatorOptions.Default);
+        using var canvas = creator.BeginPage(Side, Side);
+        var page = canvas;
+        return Throws(ref page, (ref c) => c.BeginContent(element));
     }
 
     /// <summary>Runs an action on a canvas and tells whether it was refused.</summary>
