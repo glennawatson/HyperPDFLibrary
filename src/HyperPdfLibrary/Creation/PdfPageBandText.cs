@@ -11,7 +11,7 @@ namespace HyperPdfLibrary.Creation;
 /// finished, so the totals count every page: <c>{page}</c> is the page number, <c>{pages}</c> the number of pages in the
 /// document, <c>{section-page}</c> the page within this flow and <c>{section-pages}</c> the number of pages in this flow.
 /// </summary>
-/// <param name="Text">The text, without line breaks.</param>
+/// <param name="Text">The text. A line break (<c>\n</c>, <c>\r\n</c> or <c>\r</c>) starts a new line; the lines are stacked and centred in the band as one block.</param>
 [DebuggerDisplay("PdfPageBandText: {Text}")]
 public sealed record PdfPageBandText(string Text) : PdfPageBandItem
 {

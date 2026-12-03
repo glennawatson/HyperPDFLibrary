@@ -10,7 +10,7 @@ using HyperPdfLibrary.Tests.Rendering;
 namespace HyperPdfLibrary.Tests.Creation;
 
 /// <summary>The document outline that flow headings add when <see cref="PdfFlowOptions.Outline"/> is set.</summary>
-public sealed class FlowOutlineTests
+public sealed partial class FlowOutlineTests
 {
     /// <summary>The width of the test pages.</summary>
     private const float PageWidth = 300F;

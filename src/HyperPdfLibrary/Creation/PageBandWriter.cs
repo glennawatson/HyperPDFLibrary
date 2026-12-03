@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace HyperPdfLibrary.Creation;
 
@@ -79,7 +80,28 @@ internal static class PageBandWriter
             .Replace(PdfPageBandText.PageField, page.ToString(culture), StringComparison.Ordinal);
     }
 
-    /// <summary>Draws a band: its rule, then each alignment group of items.</summary>
+    /// <summary>Splits text into its lines at every kind of line break.</summary>
+    /// <param name="text">The text.</param>
+    /// <returns>The lines; text without a line break is one line.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static string[] SplitLines(string text) => text.ReplaceLineEndings("\n").Split('\n');
+
+    /// <summary>Gets the rectangle a band's background fills: the full page width, and the band's height or more.</summary>
+    /// <param name="job">The band and its page.</param>
+    /// <param name="bottom">The bottom of the band.</param>
+    /// <returns>The bottom and top of the fill.</returns>
+    internal static (float Bottom, float Top) GetBackgroundSpan(in PageBandJob job, float bottom)
+    {
+        var top = bottom + job.Band.Height;
+        if (!job.Band.BackgroundToEdge)
+        {
+            return (bottom, top);
+        }
+
+        return job.IsHeader ? (bottom, job.Options.PageHeight) : (0F, top);
+    }
+
+    /// <summary>Draws a band: its background, its rule, then each alignment group of items.</summary>
     /// <param name="canvas">The form being drawn.</param>
     /// <param name="job">The band and its page.</param>
     /// <param name="totalPages">The number of pages in the document.</param>
@@ -87,42 +109,49 @@ internal static class PageBandWriter
     {
         var options = job.Options;
         var band = job.Band;
-        var left = options.Margin;
-        var right = options.PageWidth - options.Margin;
         var bottom = job.IsHeader ? options.PageHeight - options.Margin - band.Height : options.Margin;
+        if (band.Background is { } background)
+        {
+            var (fillBottom, fillTop) = GetBackgroundSpan(job, bottom);
+            canvas.FillRectangle(background.Red, background.Green, background.Blue, 0F, fillBottom, options.PageWidth, fillTop - fillBottom);
+        }
+
         if (band.Rule is { } rule)
         {
             var ruleY = job.IsHeader ? bottom - (band.Spacing * Half) : bottom + band.Height + (band.Spacing * Half);
-            canvas.DrawLine(rule, left, ruleY, right, ruleY);
+            canvas.DrawLine(rule, options.Margin, ruleY, options.PageWidth - options.Margin, ruleY);
         }
 
-        var texts = new string?[band.Items.Count];
-        for (var i = 0; i < texts.Length; i++)
+        var lines = new string[]?[band.Items.Count];
+        for (var i = 0; i < lines.Length; i++)
         {
             if (band.Items[i] is PdfPageBandText text)
             {
-                texts[i] = ResolveFields(text.Text, job, totalPages);
+                lines[i] = SplitLines(ResolveFields(text.Text, job, totalPages));
             }
         }
 
+        var inset = band.Inset ?? options.Margin;
+        var left = inset;
+        var right = options.PageWidth - inset;
         var middle = bottom + (band.Height * Half);
-        DrawGroup(ref canvas, job, texts, PdfTableAlignment.Left, left, right, middle);
-        DrawGroup(ref canvas, job, texts, PdfTableAlignment.Center, left, right, middle);
-        DrawGroup(ref canvas, job, texts, PdfTableAlignment.Right, left, right, middle);
+        DrawGroup(ref canvas, job, lines, PdfTableAlignment.Left, left, right, middle);
+        DrawGroup(ref canvas, job, lines, PdfTableAlignment.Center, left, right, middle);
+        DrawGroup(ref canvas, job, lines, PdfTableAlignment.Right, left, right, middle);
     }
 
     /// <summary>Draws the items that share an alignment side by side.</summary>
     /// <param name="canvas">The form being drawn.</param>
     /// <param name="job">The band and its page.</param>
-    /// <param name="texts">The resolved text of each item, or <see langword="null"/> for an image.</param>
+    /// <param name="lines">The resolved lines of each text item, or <see langword="null"/> for an image.</param>
     /// <param name="alignment">The alignment of the group.</param>
-    /// <param name="left">The left margin.</param>
-    /// <param name="right">The right margin.</param>
+    /// <param name="left">The left edge of the items.</param>
+    /// <param name="right">The right edge of the items.</param>
     /// <param name="middle">The vertical middle of the band.</param>
-    private static void DrawGroup(ref PdfPageCanvas canvas, in PageBandJob job, string?[] texts, PdfTableAlignment alignment, float left, float right, float middle)
+    private static void DrawGroup(ref PdfPageCanvas canvas, in PageBandJob job, string[]?[] lines, PdfTableAlignment alignment, float left, float right, float middle)
     {
         var items = job.Band.Items;
-        var width = MeasureGroup(job, texts, alignment);
+        var width = MeasureGroup(job, lines, alignment);
         if (width < 0F)
         {
             return;
@@ -142,29 +171,58 @@ internal static class PageBandWriter
                 continue;
             }
 
+            var itemWidth = Measure(item, lines[i], job);
             if (item is PdfPageBandText text)
             {
-                var font = GetFont(text, job.Options);
-                var size = GetSize(text, job.Options);
-                var baseline = middle - ((font.GetAscent(size) + font.GetDescent(size)) * Half);
-                canvas.DrawText(font, size, text.Color ?? job.Options.BodyColor, x, baseline, texts[i]);
+                DrawTextLines(ref canvas, text, lines[i]!, job.Options, x, itemWidth, middle);
             }
-            else if (item is PdfPageBandImage image)
+            else
             {
+                // A band item is either text or an image: the item type cannot be derived outside the library.
+                var image = (PdfPageBandImage)item;
                 var height = image.Height ?? job.Band.Height;
-                canvas.DrawImage(image.Image, x, middle - (height * Half), height / image.Image.AspectRatio, height);
+                canvas.DrawImage(image.Image, x, middle - (height * Half), itemWidth, height);
             }
 
-            x += Measure(item, texts[i], job) + ItemGap;
+            x += itemWidth + ItemGap;
+        }
+    }
+
+    /// <summary>Draws the lines of a text item as one block centred on the band's middle, each line placed by the item's alignment.</summary>
+    /// <param name="canvas">The form being drawn.</param>
+    /// <param name="text">The item.</param>
+    /// <param name="lines">The item's resolved lines.</param>
+    /// <param name="options">The flow's options.</param>
+    /// <param name="x">The left edge of the item.</param>
+    /// <param name="width">The width of the item: its widest line.</param>
+    /// <param name="middle">The vertical middle of the band.</param>
+    private static void DrawTextLines(ref PdfPageCanvas canvas, PdfPageBandText text, string[] lines, PdfFlowOptions options, float x, float width, float middle)
+    {
+        var font = GetFont(text, options);
+        var size = GetSize(text, options);
+        var color = text.Color ?? options.BodyColor;
+        var pitch = size * options.LineSpacing;
+        var baseline = middle - ((font.GetAscent(size) + font.GetDescent(size)) * Half) + ((lines.Length - 1) * pitch * Half);
+        foreach (var line in lines)
+        {
+            var spare = width - font.Measure(line, size);
+            var lineX = text.Alignment switch
+            {
+                PdfTableAlignment.Right => x + spare,
+                PdfTableAlignment.Center => x + (spare * Half),
+                _ => x,
+            };
+            canvas.DrawText(font, size, color, lineX, baseline, line);
+            baseline -= pitch;
         }
     }
 
     /// <summary>Measures the items that share an alignment, with the gaps between them.</summary>
     /// <param name="job">The band and its page.</param>
-    /// <param name="texts">The resolved text of each item, or <see langword="null"/> for an image.</param>
+    /// <param name="lines">The resolved lines of each text item, or <see langword="null"/> for an image.</param>
     /// <param name="alignment">The alignment of the group.</param>
     /// <returns>The width in points, or -1 when no item has the alignment.</returns>
-    private static float MeasureGroup(in PageBandJob job, string?[] texts, PdfTableAlignment alignment)
+    private static float MeasureGroup(in PageBandJob job, string[]?[] lines, PdfTableAlignment alignment)
     {
         var items = job.Band.Items;
         var width = -ItemGap;
@@ -176,24 +234,36 @@ internal static class PageBandWriter
                 continue;
             }
 
-            width += Measure(items[i], texts[i], job) + ItemGap;
+            width += Measure(items[i], lines[i], job) + ItemGap;
             count++;
         }
 
         return count == 0 ? -1F : width;
     }
 
-    /// <summary>Measures an item's width.</summary>
+    /// <summary>Measures an item's width: the widest line of a text item, or an image's width at its height.</summary>
     /// <param name="item">The item.</param>
-    /// <param name="text">The resolved text, for a text item.</param>
+    /// <param name="lines">The resolved lines, for a text item.</param>
     /// <param name="job">The band and its page.</param>
     /// <returns>The width in points.</returns>
-    private static float Measure(PdfPageBandItem item, string? text, in PageBandJob job) => item switch
+    private static float Measure(PdfPageBandItem item, string[]? lines, in PageBandJob job)
     {
-        PdfPageBandText textItem => GetFont(textItem, job.Options).Measure(text, GetSize(textItem, job.Options)),
-        PdfPageBandImage image => (image.Height ?? job.Band.Height) / image.Image.AspectRatio,
-        _ => 0F,
-    };
+        if (item is not PdfPageBandText text)
+        {
+            var image = (PdfPageBandImage)item;
+            return (image.Height ?? job.Band.Height) / image.Image.AspectRatio;
+        }
+
+        var font = GetFont(text, job.Options);
+        var size = GetSize(text, job.Options);
+        var widest = 0F;
+        foreach (var line in lines!)
+        {
+            widest = Math.Max(widest, font.Measure(line, size));
+        }
+
+        return widest;
+    }
 
     /// <summary>Gets a text item's font.</summary>
     /// <param name="text">The item.</param>

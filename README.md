@@ -160,6 +160,8 @@ PdfTextFlow.Add(creator, blocks, options, cancellationToken);
 How each part behaves:
 
 - **Header and footer.** A header sits at the top of the space inside the margins and a footer at the bottom. The body starts below the tallest header and ends above the tallest footer, so text never runs into them. Items with the same alignment sit side by side. `Rule` draws a line between the band and the body.
+- **Full-width bands.** Set `Background` on a band to fill it from the left edge of the page to the right edge, whatever the margins. Set `BackgroundToEdge` to carry the fill to the top edge for a header or the bottom edge for a footer. Set `Inset` to move the items closer to the page edges than the margins.
+- **Several lines.** A line break (`\n`, `\r\n` or `\r`) in `PdfPageBandText` starts a new line. The lines are stacked and centred in the band, and each line follows the item's alignment.
 - **First page and even pages.** Set `DifferentFirstPage` to give the flow's first page its own header, footer and background (a `null` one means none). Set `DifferentOddAndEven` to give even pages their own header and footer.
 - **Page fields.** `{page}` is the page number and `{pages}` the number of pages in the whole document. `{section-page}` and `{section-pages}` count within one `PdfTextFlow.Add` call. Fields are filled in when the document is saved, so the total is right even when later content adds pages. Set `FirstPageNumber` on a later flow to restart its numbering, for example for an appendix.
 - **Background.** `Color` fills the whole page, `Bands` are strips flush with a page edge, and `Rectangles` use page coordinates. They ignore the margins and reach the page edge exactly. The page's media box is the page size and no bleed, trim or crop box is written. A printer that cannot print to the edge still leaves its own border.
@@ -172,6 +174,8 @@ In a tagged document, headers, footers, backgrounds and watermarks are artifacts
 
 Set `Outline = true` on `PdfFlowOptions` and each `PdfFlowHeading` adds a bookmark, nested by its level. Each bookmark jumps to where the heading landed after the text was laid out, so a heading pushed onto a later page still opens at the right place. Set `InOutline = false` to leave a heading out, or `OutlineTitle` to show shorter text in the bookmarks.
 
+A section that starts with something other than a heading, such as a table styled as a section header, gets its bookmark from `PdfFlowBookmark`. Put it just before the block. It draws nothing, it points at where the next block starts, and it moves to the next page with that block. It is added even when `Outline` is off. Headings after it nest under it by level.
+
 ```csharp
 PdfFlowBlock[] blocks =
 [
@@ -179,6 +183,22 @@ PdfFlowBlock[] blocks =
     new PdfFlowHeading(1, "1. Executive summary of the quarter") { OutlineTitle = "Summary" },
     new PdfFlowParagraph("..."),
     new PdfFlowHeading(2, "Revenue"),
+    new PdfFlowBookmark(2, "Regional results"),
+    regionalTable,
+];
+```
+
+## Heading colours and status badges
+
+Each `PdfFlowHeading` can set its own `Color`, which wins over `HeadingColor` on the options. `Background` fills the heading's lines between the margins. `Badge` draws a short label in a filled box after the heading's last line. In a tagged document the fills are artifacts, and the badge's label is read as part of the heading.
+
+```csharp
+var green = PdfRgbColor.FromRgb24(0x2E7D32);
+var red = PdfRgbColor.FromRgb24(0xC62828);
+PdfFlowBlock[] checks =
+[
+    new PdfFlowHeading(2, "Accessibility") { Background = new(0.95f, 0.95f, 0.95f), Badge = new("PASS", green) },
+    new PdfFlowHeading(2, "Fonts") { Color = red, Badge = new("FAIL", red) },
 ];
 ```
 
