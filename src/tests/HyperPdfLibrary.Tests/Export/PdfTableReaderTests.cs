@@ -34,6 +34,34 @@ public sealed class PdfTableReaderTests
     /// <summary>The amount in the raw text test.</summary>
     private const decimal Amount = 1234.50M;
 
+    /// <summary>The amount as written.</summary>
+    private const string AmountText = "1,234.50";
+
+    /// <summary>The width of the page as shown in the drawn-grid tests.</summary>
+    private const int ShownWidth = 400;
+
+    /// <summary>The height of the page as shown in the drawn-grid tests.</summary>
+    private const int ShownHeight = 300;
+
+    /// <summary>The baseline of the drawn grid's first row, from the top of the page as shown.</summary>
+    private const int FirstBaseline = 60;
+
+    /// <summary>The distance between the drawn grid's rows.</summary>
+    private const int RowStep = 20;
+
+    /// <summary>The left edges of the drawn grid's columns on the page as shown.</summary>
+    private static readonly int[] ColumnLefts = [40, 160, 280];
+
+    /// <summary>The drawn grid's cells, header first.</summary>
+    private static readonly string[][] DrawnGrid =
+    [
+        ["Item", "Qty", "Price"],
+        ["Bolts", "12", AmountText],
+        ["Nuts", "40", "18.25"],
+        ["Washers", "100", "7.00"],
+        ["Screws", "65", "22.10"],
+    ];
+
     /// <summary>A three-page tagged table with a repeated header reads as one table whose cells keep their pages and bounds.</summary>
     /// <returns>A task.</returns>
     [Test]
@@ -96,12 +124,12 @@ public sealed class PdfTableReaderTests
             [PdfGridColumn.Star(1F), PdfGridColumn.Star(1F)],
             [
                 Row("Name", "Amount"),
-                Row("Say \"hi\"", "1,234.50"),
+                Row("Say \"hi\"", AmountText),
                 new([new([PdfParagraph.Of("Both")]) { ColumnSpan = BothColumns }]),
             ]) { HeaderRows = 1 };
 
         var table = (await ReadAsync(true, grid)).Tables.Single();
-        var amount = table.Cells.Single(static c => c.Text == "1,234.50");
+        var amount = table.Cells.Single(static c => c.Text == AmountText);
 
         await Assert.That(table.ToCsv()).IsEqualTo("Name,Amount\r\n\"Say \"\"hi\"\"\",\"1,234.50\"\r\nBoth,\r\n");
         await Assert.That(table.ToTsv()).Contains("1,234.50\r\n");
@@ -122,6 +150,32 @@ public sealed class PdfTableReaderTests
         await Assert.That(result.Tables.Count).IsEqualTo(0);
     }
 
+    /// <summary>A table drawn with aligned columns and no rules is read as one table, with its numbers kept as written.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task BorderlessTableIsRead()
+    {
+        using var document = PdfDocumentReader.Open(DrawnGridPage(false), null);
+
+        var table = PdfTableReader.Read(document, null, CancellationToken.None).Tables.Single();
+
+        await Assert.That(table.ToGrid()).IsEquivalentTo(DrawnGrid);
+        await Assert.That(table.Cells.Single(static c => c.Text == AmountText).TryGetNumber(out var number)).IsTrue();
+        await Assert.That(number).IsEqualTo(Amount);
+    }
+
+    /// <summary>The same table on a page turned a quarter, drawn to read upright when shown, gives the same grid.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task TableOnATurnedPageIsReadAsShown()
+    {
+        using var document = PdfDocumentReader.Open(DrawnGridPage(true), null);
+
+        var table = PdfTableReader.Read(document, null, CancellationToken.None).Tables.Single();
+
+        await Assert.That(table.ToGrid()).IsEquivalentTo(DrawnGrid);
+    }
+
     /// <summary>A cancelled token stops reading.</summary>
     /// <returns>A task.</returns>
     [Test]
@@ -132,6 +186,35 @@ public sealed class PdfTableReaderTests
         await source.CancelAsync();
 
         await Assert.That(() => PdfTableReader.Read(document, null, source.Token)).Throws<OperationCanceledException>();
+    }
+
+    /// <summary>Draws the grid as unruled text on an untagged page.</summary>
+    /// <param name="turned">
+    /// Whether the page is turned a quarter clockwise. The text is then drawn turned the other way, so the page as shown looks
+    /// the same as the upright one: a point's distance from the top as shown is its distance from the left before turning,
+    /// and its distance across is its distance up.
+    /// </param>
+    /// <returns>The file.</returns>
+    private static byte[] DrawnGridPage(bool turned)
+    {
+        var content = new System.Text.StringBuilder();
+        for (var r = 0; r < DrawnGrid.Length; r++)
+        {
+            var baseline = FirstBaseline + (r * RowStep);
+            for (var c = 0; c < ColumnLefts.Length; c++)
+            {
+                var place = turned ? $"0 1 -1 0 {baseline} {ColumnLefts[c]}" : $"1 0 0 1 {ColumnLefts[c]} {ShownHeight - baseline}";
+                _ = content.Append(System.Globalization.CultureInfo.InvariantCulture, $"BT /F1 10 Tf {place} Tm ({DrawnGrid[r][c]}) Tj ET\n");
+            }
+        }
+
+        var pdf = turned
+            ? new Rendering.RenderTestPdf(ShownHeight, ShownWidth) { PageEntries = "/Rotate 90" }
+            : new Rendering.RenderTestPdf(ShownWidth, ShownHeight);
+        pdf.Content = content.ToString();
+        var font = pdf.AddObject("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+        pdf.Resources = $"/Font << /F1 {font} 0 R >>";
+        return pdf.ToBytes();
     }
 
     /// <summary>Makes a row of paragraphs.</summary>
