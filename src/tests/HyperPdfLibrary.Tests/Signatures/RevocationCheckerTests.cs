@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using HyperPdf.TestAssets;
 using HyperPdfLibrary.Signatures;
+using HyperPdfLibrary.Tests.Security;
 
 namespace HyperPdfLibrary.Tests.Signatures;
 
@@ -23,7 +24,7 @@ public sealed class RevocationCheckerTests : IDisposable
     private const byte SecondSerial = 2;
 
     /// <summary>The issuer's key.</summary>
-    private readonly ECDsa _issuerKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    private readonly ECDsa _issuerKey = P256TestKeys.CreateEcdsa();
 
     /// <summary>The issuing certificate.</summary>
     private readonly X509Certificate2 _issuer;
@@ -87,7 +88,7 @@ public sealed class RevocationCheckerTests : IDisposable
     [Test]
     public async Task ResponseSignedByAnotherKeyGivesUnknown()
     {
-        using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var other = P256TestKeys.CreateEcdsa();
         var response = OcspResponses.Build(other, _issuer, _first, _at, true);
 
         await Assert.That(PdfRevocationChecker.Check(_first, _issuer, Store(response))).IsEqualTo(PdfRevocationStatus.Unknown);
@@ -108,7 +109,7 @@ public sealed class RevocationCheckerTests : IDisposable
     /// <returns>The certificate.</returns>
     private X509Certificate2 Leaf(string name, byte serial)
     {
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var key = P256TestKeys.CreateEcdsa();
         var request = new CertificateRequest($"CN={name}", key, HashAlgorithmName.SHA256);
         return request.Create(_issuer, _at, _at.AddDays(ValidDays), [SerialPrefix, serial]);
     }

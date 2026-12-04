@@ -144,7 +144,7 @@ public sealed class EcdhPublicKeyTests
     [Test]
     public async Task WrongCertificateIsNotARecipient()
     {
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var key = P256TestKeys.CreateEcdsa();
         var request = new CertificateRequest("CN=ECDH P-256 Recipient", key, HashAlgorithmName.SHA256);
         var now = TimeProvider.System.GetUtcNow();
         using var stranger = request.CreateSelfSigned(now.AddDays(-1), now.AddDays(1));
