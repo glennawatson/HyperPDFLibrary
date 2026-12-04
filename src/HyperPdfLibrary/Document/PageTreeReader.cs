@@ -18,6 +18,12 @@ internal static class PageTreeReader
     internal static PdfPageSet Read(PdfObjectStore objects)
     {
         var root = objects.Catalog.GetRaw(KnownName.Pages);
+        if (StoreReading.Resolve(objects, root).AsDictionary() is null && PageTreeRootSearch.Find(objects) is var found and > 0)
+        {
+            // A catalog that names no page tree is given the root a save names in it, so the pages shown are the pages saved.
+            PdfOpenContext.Report(objects.Context, PdfDiagnosticCode.PageTreeRebuilt, "The catalog did not name the page tree; the one found was used.", found, -1);
+            root = PdfValue.FromReference(new(found, 0));
+        }
 
         // The root's /Count is the page total in a well-formed tree; it only sizes the result array, so a wrong one costs one resize.
         var expected = StoreReading.Resolve(objects, root).AsDictionary()?.GetInt32(KnownName.Count, 0) ?? 0;

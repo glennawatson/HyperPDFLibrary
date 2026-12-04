@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Buffers.Binary;
 using HyperPdfLibrary.Creation;
 using HyperPdfLibrary.ImageFiles;
 
@@ -48,6 +49,9 @@ public sealed class ImageFileTests
 
     /// <summary>The bytes of a PNG file kept to cut it short.</summary>
     private const int TruncatedLength = 40;
+
+    /// <summary>The offset of the pixel data offset field in a bitmap file header.</summary>
+    private const int BmpDataOffsetField = 10;
 
     /// <summary>The prefix of the test pictures' resource names.</summary>
     private const string ResourcePrefix = "HyperPdfLibrary.Tests.ImageFiles.";
@@ -193,6 +197,20 @@ public sealed class ImageFileTests
     {
         await Assert.That(static () => DecodeBytes(NotAPicture)).Throws<NotSupportedException>();
         await Assert.That(static () => DecodeBytes(Load("rgb.png")[..TruncatedLength])).Throws<InvalidDataException>();
+    }
+
+    /// <summary>A run-length bitmap whose pixel data offset points past the end of the file, or reads as negative, is refused as damaged.</summary>
+    /// <param name="offset">The pixel data offset written into the header.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    [Arguments(0x7FFF_FFFFU)]
+    [Arguments(0xFFFF_FFF0U)]
+    public async Task RunLengthBitmapWithDataPastTheEndIsRefused(uint offset)
+    {
+        var file = Load("rle8.bmp");
+        BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(BmpDataOffsetField), offset);
+
+        await Assert.That(() => DecodeBytes(file)).Throws<InvalidDataException>();
     }
 
     /// <summary>Decodes some bytes as a picture.</summary>

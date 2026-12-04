@@ -144,16 +144,12 @@ internal ref struct PdfParser
     /// <returns>The name.</returns>
     internal readonly PdfName InternName(ReadOnlySpan<byte> raw)
     {
-        if (raw.Length > PdfLimits.MaxNameLength)
-        {
-            raw = raw[..PdfLimits.MaxNameLength];
-        }
-
         if (raw.IndexOf((byte)'#') < 0)
         {
-            return _names.Intern(raw);
+            return _names.Intern(raw.Length > PdfLimits.MaxNameLength ? raw[..PdfLimits.MaxNameLength] : raw);
         }
 
+        // The length limit is on the decoded name, so the escapes are decoded before it is applied: a #xx escape counts as one byte.
         Span<byte> decoded = stackalloc byte[PdfLimits.MaxNameLength];
         var length = PdfStringDecoder.DecodeName(raw, decoded);
         return _names.Intern(decoded[..length]);

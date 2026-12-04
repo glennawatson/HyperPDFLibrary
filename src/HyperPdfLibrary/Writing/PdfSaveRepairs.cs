@@ -58,7 +58,7 @@ internal record struct PdfSaveRepairs : IDisposable
             var root = store.Trailer.GetRaw(KnownName.Root);
             _catalogNumber = root.IsReference ? root.AsReference().Number : 0;
             var pages = store.Catalog.GetRaw(KnownName.Pages);
-            var pagesNumber = pages.IsReference && StoreReading.Resolve(store, pages).AsDictionary() is not null ? pages.AsReference().Number : FindPagesRoot();
+            var pagesNumber = pages.IsReference && StoreReading.Resolve(store, pages).AsDictionary() is not null ? pages.AsReference().Number : PageTreeRootSearch.Find(store);
             if (pagesNumber == 0)
             {
                 _catalogPages = allowNewObject ? MakeRoot() : 0;
@@ -186,52 +186,6 @@ internal record struct PdfSaveRepairs : IDisposable
         _ = plain.Remove(KnownName.DecodeParms);
         PdfOpenContext.Report(_store.Context, PdfDiagnosticCode.FixedOnSave, "A catalog, page tree node or page had stream data, which it cannot have, so it was written without it.", number, -1);
         return PdfValue.FromDictionary(plain);
-    }
-
-    /// <summary>Finds the root of the page tree when the catalog names none: a <c>/Type /Pages</c> node with no /Parent.</summary>
-    /// <returns>The node's object number, or 0.</returns>
-    private int FindPagesRoot()
-    {
-        for (var number = 1; number < _store.Size; number++)
-        {
-            if (StoreReading.GetObject(_store, new(number, 0)).AsDictionary() is { } node && node.IsName(KnownName.Type, KnownName.Pages) && !node.ContainsKey(KnownName.Parent))
-            {
-                return number;
-            }
-        }
-
-        // A node whose /Type was damaged is still the root when the pages lead up to it through their /Parent.
-        for (var number = 1; number < _store.Size; number++)
-        {
-            if (StoreReading.GetObject(_store, new(number, 0)).AsDictionary() is { } page && page.IsName(KnownName.Type, KnownName.Page) && TopmostAncestor(page) is var top and > 0)
-            {
-                return top;
-            }
-        }
-
-        return 0;
-    }
-
-    /// <summary>Follows a page's /Parent references to the top.</summary>
-    /// <param name="page">The page dictionary.</param>
-    /// <returns>The object number of the topmost ancestor, or 0 when the page has no parent dictionary.</returns>
-    private int TopmostAncestor(PdfDictionary page)
-    {
-        var top = 0;
-        var current = page;
-        for (var depth = 0; depth < PdfLimits.MaxPageTreeDepth; depth++)
-        {
-            var parent = current.GetRaw(KnownName.Parent);
-            if (!parent.IsReference || StoreReading.Resolve(_store, parent).AsDictionary() is not { } next)
-            {
-                break;
-            }
-
-            top = parent.AsReference().Number;
-            current = next;
-        }
-
-        return top;
     }
 
     /// <summary>Points the catalog's /Pages at the page tree root found by scanning, when it named none.</summary>

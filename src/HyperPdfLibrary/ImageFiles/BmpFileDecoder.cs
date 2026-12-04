@@ -36,6 +36,14 @@ internal static class BmpFileDecoder
         }
 
         var runLength = header.Compression is BmpHeaderReader.CompressionRle8 or BmpHeaderReader.CompressionRle4;
+
+        // The offset is read as an unsigned field, so a damaged one is negative here or past the end; uncompressed rows
+        // are checked against the file where they are read, and coded rows are checked here before the data is sliced.
+        if (runLength && (uint)header.DataOffset > (uint)file.Length)
+        {
+            throw new InvalidDataException("The bitmap's pixel data is cut short.");
+        }
+
         var indexes = runLength ? BmpRunLength.Decode(file[header.DataOffset..], header, cancellationToken) : null;
         return BmpPixels.FromPalette(file, header, ReadPalette(file, header), indexes, cancellationToken);
     }
