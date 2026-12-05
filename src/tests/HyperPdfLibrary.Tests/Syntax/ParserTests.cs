@@ -23,6 +23,15 @@ public sealed class ParserTests
     /// <summary>The allowed error when comparing parsed reals.</summary>
     private const double Tolerance = 1e-9;
 
+    /// <summary>The decoded length of the escaped name, which takes three times as many bytes in the file.</summary>
+    private const int EscapedNameLength = 100;
+
+    /// <summary>The decoded length of the name past the limit.</summary>
+    private const int LongNameLength = 200;
+
+    /// <summary>The longest name kept, in decoded bytes.</summary>
+    private const int MaxNameLength = 127;
+
     /// <summary>A dictionary with every kind of value parses into the matching values.</summary>
     /// <returns>A task.</returns>
     [Test]
@@ -79,6 +88,39 @@ public sealed class ParserTests
         await Assert.That(escaped).IsEqualTo(plain);
         await Assert.That(Parse("/Type", names).AsName().Is(KnownName.Type)).IsTrue();
         await Assert.That(names.GetString(escaped)).IsEqualTo("A B");
+    }
+
+    /// <summary>
+    /// The 127-byte name limit applies to the decoded name: a name of 100 escaped bytes is 300 bytes in the file and parses
+    /// whole, and a name of more than 127 decoded bytes is cut after 127 without splitting an escape.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task NameLimitCountsDecodedBytes()
+    {
+        var names = new PdfNameTable();
+        var escaped = Parse($"/{string.Concat(Enumerable.Repeat("#C3", EscapedNameLength))} ", names).AsName();
+        var cut = Parse($"/{string.Concat(Enumerable.Repeat("#41", LongNameLength))} ", names).AsName();
+
+        await Assert.That(names.GetSpelling(escaped).ToArray()).IsEquivalentTo(Enumerable.Repeat((byte)0xC3, EscapedNameLength));
+        await Assert.That(names.GetString(cut)).IsEqualTo(new('A', MaxNameLength));
+    }
+
+    /// <summary>An integer with 19 digits, more than a double keeps, parses exactly while it fits a long.</summary>
+    /// <param name="text">The number token.</param>
+    /// <param name="expected">The expected value.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    [Arguments("1840198852047559778", 1_840_198_852_047_559_778L)]
+    [Arguments("-9223372036854775807", -9_223_372_036_854_775_807L)]
+    [Arguments("99999999999999999999", long.MaxValue)]
+    public async Task ParsesLongIntegersExactly(string text, long expected)
+    {
+        var parsed = PdfNumber.TryParse(Encoding.ASCII.GetBytes(text), out var value);
+
+        await Assert.That(parsed).IsTrue();
+        await Assert.That(value.Kind).IsEqualTo(PdfKind.Integer);
+        await Assert.That(value.AsInteger()).IsEqualTo(expected);
     }
 
     /// <summary>Numbers parse leniently, as viewers do.</summary>

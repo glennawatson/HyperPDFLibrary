@@ -330,10 +330,11 @@ public static class PdfNumber
                 return;
             }
 
-            // Integer digits past the precision still scale the value; decimals past it are dropped.
+            // Integer digits past a double's precision are kept while the value fits a long, so integers stay exact; past
+            // that the magnitude saturates. Decimals past the precision are dropped.
             if (Decimals < 0)
             {
-                Mantissa = Mantissa > long.MaxValue / Ten ? long.MaxValue : Mantissa * Ten;
+                Mantissa = Mantissa > (long.MaxValue - digit) / Ten ? long.MaxValue : (Mantissa * Ten) + digit;
             }
         }
     }

@@ -95,6 +95,26 @@ public sealed class TextStringEncodingTests
         await Assert.That(PdfText.Decode(bytes)).IsEqualTo(Omega);
     }
 
+    /// <summary>
+    /// Text starting with the letters whose PDFDocEncoding bytes spell a byte order mark (þÿ, ÿþ, ï»¿) is written as Unicode,
+    /// because a reader takes those bytes as the mark of a UTF-16 or UTF-8 string.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    [Arguments("þÿAB")]
+    [Arguments("ÿþAB")]
+    [Arguments("ï»¿AB")]
+    public async Task TextSpellingAByteOrderMarkRoundTrips(string text)
+    {
+        var plain = PdfText.Encode(text, Version17);
+        var pdf2 = PdfText.Encode(text, Version20);
+
+        await Assert.That(plain.AsSpan().StartsWith(Utf16Mark)).IsTrue();
+        await Assert.That(PdfText.Decode(plain)).IsEqualTo(text);
+        await Assert.That(PdfText.Decode(pdf2)).IsEqualTo(text);
+    }
+
     /// <summary>All three encodings, and UTF-16LE with a mark, decode.</summary>
     /// <returns>A task.</returns>
     [Test]

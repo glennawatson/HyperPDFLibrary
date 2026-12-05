@@ -7,6 +7,7 @@ using System.Numerics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using HyperPdf.TestAssets;
+using HyperPdfLibrary.Tests.Security;
 
 namespace HyperPdfLibrary.Tests.Signatures;
 
@@ -153,7 +154,7 @@ internal static class ShakeTestSigner
     /// <returns>The certificate with its key.</returns>
     internal static X509Certificate2 CreateEcdsaCertificate(string name)
     {
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var key = P256TestKeys.CreateEcdsa();
         var request = new CertificateRequest($"CN={name}", key, HashAlgorithmName.SHA256);
         return request.CreateSelfSigned(PdfSigning.SigningTime.AddDays(-1), PdfSigning.SigningTime.AddYears(ValidYears));
     }

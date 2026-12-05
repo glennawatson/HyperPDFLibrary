@@ -296,6 +296,11 @@ public static class PdfText
     /// <returns><see langword="true"/> when every character fits.</returns>
     private static bool FitsDoc(ReadOnlySpan<char> text)
     {
+        if (StartsWithMarkLetters(text))
+        {
+            return false;
+        }
+
         foreach (var value in text)
         {
             if (!TryEncodeDocChar(value, out _))
@@ -313,6 +318,11 @@ public static class PdfText
     /// <returns><see langword="true"/> when every character fit.</returns>
     private static bool TryEncodeDoc(ReadOnlySpan<char> text, Span<byte> destination)
     {
+        if (StartsWithMarkLetters(text))
+        {
+            return false;
+        }
+
         for (var i = 0; i < text.Length; i++)
         {
             if (!TryEncodeDocChar(text[i], out destination[i]))
@@ -323,6 +333,15 @@ public static class PdfText
 
         return true;
     }
+
+    /// <summary>
+    /// Determines whether text starts with letters whose PDFDocEncoding bytes spell a byte order mark: þÿ, ÿþ or ï»¿. A reader
+    /// takes those bytes as the mark of a UTF-16 or UTF-8 string, so such text has to be written in one of those forms.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <returns><see langword="true"/> when the text starts with the letters of a byte order mark.</returns>
+    private static bool StartsWithMarkLetters(ReadOnlySpan<char> text) =>
+        text.StartsWith("þÿ") || text.StartsWith("ÿþ") || text.StartsWith("ï»¿");
 
     /// <summary>Determines whether PDFDocEncoding gives a character the same code as Latin-1.</summary>
     /// <param name="value">The character.</param>

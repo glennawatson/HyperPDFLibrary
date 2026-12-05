@@ -333,7 +333,10 @@ internal sealed class PdfObjectGraph
         internal PdfValue ReadObject(PdfObjectStore store, int number)
         {
             var value = _repairs.TryGetNewObject(number, out var made) ? made : StoreReading.GetObject(store, new(number, 0));
-            return value.IsNull ? default : _repairs.Fix(number, value);
+
+            // An object that is only a reference to a missing object is null too; kept, it would be written as a null object,
+            // which the next save drops, so one save would not give the same document as two.
+            return value.IsNull || (value.IsReference && StoreReading.Resolve(store, value).IsNull) ? default : _repairs.Fix(number, value);
         }
     }
 }

@@ -112,15 +112,15 @@ internal static class PdfStringDecoder
         return written;
     }
 
-    /// <summary>Decodes a name's #xx escapes.</summary>
+    /// <summary>Decodes a name's #xx escapes, stopping when the buffer is full.</summary>
     /// <param name="raw">The bytes after the slash.</param>
-    /// <param name="destination">The buffer, at least as long as <paramref name="raw"/>.</param>
+    /// <param name="destination">The buffer; a name longer than it is cut to its length.</param>
     /// <returns>The number of bytes written.</returns>
     internal static int DecodeName(ReadOnlySpan<byte> raw, Span<byte> destination)
     {
         var written = 0;
         var advance = 1;
-        for (var i = 0; i < raw.Length; i += advance)
+        for (var i = 0; i < raw.Length && written < destination.Length; i += advance)
         {
             var escaped = TryDecodeNameEscape(raw, i, out var value);
             destination[written] = escaped ? value : raw[i];
