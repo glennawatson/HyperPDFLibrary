@@ -47,6 +47,21 @@ public sealed class JpxImageDecoderTests
     /// <summary>A reduction larger than a file with no wavelet levels allows.</summary>
     private const int PastTheLevels = 2;
 
+    /// <summary>The channels of an RGB or luma-chroma image.</summary>
+    private const int ThreeChannels = 3;
+
+    /// <summary>The offset of the red chroma channel in a luma-chroma pixel.</summary>
+    private const int RedChromaOffset = 2;
+
+    /// <summary>The offset of red in a BGRA pixel.</summary>
+    private const int RedOffset = 2;
+
+    /// <summary>The middle 8-bit sample, which is zero chroma.</summary>
+    private const byte MidSample = 128;
+
+    /// <summary>The first pixel's bit in a packed byte.</summary>
+    private const int TopBit = 0x80;
+
     /// <summary>The image size.</summary>
     private static readonly ImageSize Size = new(Width, Height);
 
@@ -124,6 +139,79 @@ public sealed class JpxImageDecoderTests
         await Assert.That(right).IsEqualTo(byte.MaxValue);
     }
 
+    /// <summary>Verifies that a JPX image mask paints where its samples are dark, as the same mask stored as 1-bit rows does.</summary>
+    /// <param name="cancellationToken">Cancels decoding.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task ImageMaskMatchesTheSameMaskStoredAsBits(CancellationToken cancellationToken)
+    {
+        // The left half is dark, the right half light, so the mask paints the left half.
+        var samples = new byte[Width * Height];
+        const int rowBytes = (Width + SampleBits - 1) / SampleBits;
+        var bits = new byte[rowBytes * Height];
+        for (var y = 0; y < Height; y++)
+        {
+            for (var x = Width / Half; x < Width; x++)
+            {
+                samples[(y * Width) + x] = byte.MaxValue;
+                bits[(y * rowBytes) + (x / SampleBits)] |= (byte)(TopBit >> (x % SampleBits));
+            }
+        }
+
+        var fromJpx = CodecTestImages.Image(KnownName.JPXDecode, Size, 0, null, Encode(samples, 1, Levels, Jpeg2000AlphaAssociation.None, cancellationToken));
+        fromJpx.Dictionary.Add(KnownName.ImageMask, PdfValue.FromBoolean(true));
+        var fromBits = CodecTestImages.Image(null, Size, 1, null, bits);
+        fromBits.Dictionary.Add(KnownName.ImageMask, PdfValue.FromBoolean(true));
+
+        var decoded = PdfImageDecoder.Decode(fromJpx, null, cancellationToken);
+        await Assert.That(decoded is { IsStencilMask: true }).IsTrue();
+        await Assert.That(decoded!.Pixels).IsEquivalentTo(PdfImageDecoder.Decode(fromBits, null, cancellationToken)!.Pixels);
+    }
+
+    /// <summary>Verifies that a file's ICC profile, here a linear grey, colours the image when the dictionary names no colour space.</summary>
+    /// <param name="cancellationToken">Cancels decoding.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task EmbeddedProfileColoursTheImage(CancellationToken cancellationToken)
+    {
+        var samples = CodecTestImages.Gradient(Size, 1);
+        var profile = IccTestProfileBuilder.Profile(
+            IccTestProfileBuilder.Version2,
+            "GRAY",
+            "XYZ ",
+            new IccTestProfileBuilder.Tag("kTRC", IccTestProfileBuilder.GammaCurve(1)));
+        var jpx = Encode(samples, 1, Levels, new Jpeg2000FileOptions(Jpeg2000ColorSpace.Automatic, Jpeg2000AlphaAssociation.None, profile), cancellationToken);
+
+        var fromProfile = PdfImageDecoder.Decode(CodecTestImages.Image(KnownName.JPXDecode, Size, 0, null, jpx), null, cancellationToken);
+        var asDeviceGray = PdfImageDecoder.Decode(CodecTestImages.Image(KnownName.JPXDecode, Size, 0, KnownName.DeviceGray, jpx), null, cancellationToken);
+
+        // Linear grey is lighter than sRGB-encoded grey at the same sample, so the two decodes differ only if the profile is used.
+        await Assert.That(fromProfile).IsNotNull();
+        await Assert.That(fromProfile!.Pixels.AsSpan().SequenceEqual(asDeviceGray!.Pixels)).IsFalse();
+    }
+
+    /// <summary>Verifies that a file declared sYCC converts its luma and chroma channels to RGB.</summary>
+    /// <param name="cancellationToken">Cancels decoding.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task SyccFileConvertsToRgb(CancellationToken cancellationToken)
+    {
+        // Mid luma, neutral blue chroma and full red chroma make a red.
+        var samples = new byte[Width * Height * ThreeChannels];
+        for (var i = 0; i < samples.Length; i += ThreeChannels)
+        {
+            samples[i] = MidSample;
+            samples[i + 1] = MidSample;
+            samples[i + RedChromaOffset] = byte.MaxValue;
+        }
+
+        var jpx = Encode(samples, ThreeChannels, Levels, new Jpeg2000FileOptions(Jpeg2000ColorSpace.Sycc, Jpeg2000AlphaAssociation.None, ReadOnlyMemory<byte>.Empty), cancellationToken);
+        var image = PdfImageDecoder.Decode(CodecTestImages.Image(KnownName.JPXDecode, Size, 0, null, jpx), null, cancellationToken);
+
+        await Assert.That(image).IsNotNull();
+        await Assert.That(image!.Pixels[RedOffset]).IsGreaterThan(image.Pixels[0]);
+    }
+
     /// <summary>Verifies that a cut-off file gives no image rather than an exception.</summary>
     /// <param name="cancellationToken">Cancels decoding.</param>
     /// <returns>A task representing the asynchronous test.</returns>
@@ -170,11 +258,20 @@ public sealed class JpxImageDecoderTests
     /// <param name="alpha">How the last channel is opacity, if it is.</param>
     /// <param name="cancellationToken">Cancels encoding.</param>
     /// <returns>The file.</returns>
-    private static byte[] Encode(byte[] samples, int components, int levels, Jpeg2000AlphaAssociation alpha, CancellationToken cancellationToken)
+    private static byte[] Encode(byte[] samples, int components, int levels, Jpeg2000AlphaAssociation alpha, CancellationToken cancellationToken) =>
+        Encode(samples, components, levels, new Jpeg2000FileOptions(Jpeg2000ColorSpace.Automatic, alpha, ReadOnlyMemory<byte>.Empty), cancellationToken);
+
+    /// <summary>Encodes 8-bit samples losslessly as JP2 with the given colour boxes.</summary>
+    /// <param name="samples">The samples, interleaved by pixel.</param>
+    /// <param name="components">The channels of a pixel.</param>
+    /// <param name="levels">The wavelet decomposition levels.</param>
+    /// <param name="file">The declared colour space, opacity and ICC profile.</param>
+    /// <param name="cancellationToken">Cancels encoding.</param>
+    /// <returns>The file.</returns>
+    private static byte[] Encode(byte[] samples, int components, int levels, in Jpeg2000FileOptions file, CancellationToken cancellationToken)
     {
         var layout = new Jpeg2000PackedLayout(Size, components, SampleBits);
         var options = Jpeg2000EncodingOptions.Default with { DecompositionLevels = levels, TileSize = Size };
-        var file = new Jpeg2000FileOptions(Jpeg2000ColorSpace.Automatic, alpha, ReadOnlyMemory<byte>.Empty);
         var output = new ArrayBufferWriter<byte>();
         Jpeg2000Encoder.EncodePackedJp2(samples, in layout, in options, in file, output, cancellationToken);
         return output.WrittenSpan.ToArray();

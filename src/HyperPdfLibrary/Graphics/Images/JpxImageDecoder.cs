@@ -223,6 +223,12 @@ internal static class JpxImageDecoder
 
         var colours = new List<(int Association, int Channel)>(metadata.ChannelDefinitions);
         var opacity = ReadDefinitions(metadata, colours);
+        if (colours.Count == 0)
+        {
+            // Definitions that name no colour channel leave the channels in file order.
+            return (AllChannels(metadata.Channels), opacity);
+        }
+
         colours.Sort(static (left, right) => left.Association.CompareTo(right.Association));
         var ordered = new int[colours.Count];
         for (var i = 0; i < ordered.Length; i++)
@@ -230,8 +236,7 @@ internal static class JpxImageDecoder
             ordered[i] = colours[i].Channel;
         }
 
-        // Definitions that name no colour channel leave the channels in file order.
-        return (ordered.Length > 0 ? ordered : AllChannels(metadata.Channels), opacity);
+        return (ordered, opacity);
     }
 
     /// <summary>Collects the colour channels a channel definition box names and finds the whole image's opacity channel.</summary>
