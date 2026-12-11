@@ -254,21 +254,33 @@ public sealed class PdfDictionary
         Count++;
     }
 
-    /// <summary>Removes an entry.</summary>
+    /// <summary>Removes the entry for a key, including any earlier entries a damaged file repeated it in.</summary>
     /// <param name="key">The key.</param>
     /// <returns><see langword="true"/> when removed.</returns>
     public bool Remove(PdfName key)
     {
-        var index = IndexOf(key);
-        if (index < 0)
+        var first = _keys.AsSpan(0, Count).IndexOf(key.Id);
+        if (first < 0)
         {
             return false;
         }
 
-        Count--;
-        Array.Copy(_keys, index + 1, _keys, index, Count - index);
-        Array.Copy(_values, index + 1, _values, index, Count - index);
-        _values[Count] = default;
+        // Lookups read the last entry, so removing only that one would bring back an earlier duplicate.
+        var kept = first;
+        for (var i = first + 1; i < Count; i++)
+        {
+            if (_keys[i] == key.Id)
+            {
+                continue;
+            }
+
+            _keys[kept] = _keys[i];
+            _values[kept] = _values[i];
+            kept++;
+        }
+
+        _values.AsSpan(kept, Count - kept).Clear();
+        Count = kept;
         return true;
     }
 
