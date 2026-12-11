@@ -8,6 +8,7 @@ using HyperPdfLibrary.Export;
 using HyperPdfLibrary.Fonts.Embedding;
 using HyperPdfLibrary.ImageFiles;
 using HyperPdfLibrary.PageObjects;
+using HyperPdfLibrary.Tests.Rendering;
 using TUnit.Assertions.Enums;
 
 namespace HyperPdfLibrary.Tests.Export;
@@ -96,6 +97,12 @@ public sealed class AssetExtractionTests
     /// <summary>The offset of the value inside a directory entry.</summary>
     private const int TiffValueOffset = 8;
 
+    /// <summary>The difference between neighbouring samples of the grey test image.</summary>
+    private const int GrayStep = 16;
+
+    /// <summary>A mask row whose first four pixels paint (0 bits) and last four do not.</summary>
+    private const byte HalfPaintedRow = 0x0F;
+
     /// <summary>The bytes that start a little-endian TIFF file.</summary>
     private static readonly byte[] TiffStart = [0x49, 0x49, 0x2A, 0x00];
 
@@ -136,6 +143,41 @@ public sealed class AssetExtractionTests
         await Assert.That(opaque.Width).IsEqualTo(ImageSize);
         await Assert.That(RasterTestPixels.At(opaque, 0, 0)).IsEqualTo(new(OpaqueRed, OpaqueGreen, OpaqueBlue, byte.MaxValue));
         await Assert.That(RasterTestPixels.At(translucent, 0, 0).Alpha).IsEqualTo(HalfAlpha);
+    }
+
+    /// <summary>Verifies that a grey image is written as a PNG whose pixels keep their grey levels.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task GrayImage_KeepsItsLevels()
+    {
+        var samples = new byte[ImageSize * ImageSize];
+        for (var i = 0; i < samples.Length; i++)
+        {
+            samples[i] = (byte)(i * GrayStep);
+        }
+
+        var image = ExtractOnly(
+            FormattableString.Invariant($"/Type /XObject /Subtype /Image /Width {ImageSize} /Height {ImageSize} /ColorSpace /DeviceGray /BitsPerComponent {BitsPerByte}"),
+            samples);
+
+        var levels = Enumerable.Range(0, samples.Length).Select(i => RasterTestPixels.At(image, i % ImageSize, i / ImageSize)).ToArray();
+        await Assert.That(levels.Select(static pixel => pixel.Red).ToArray()).IsEquivalentTo(samples, CollectionOrdering.Matching);
+        await Assert.That(Array.TrueForAll(levels, static pixel => pixel.Red == pixel.Green && pixel.Green == pixel.Blue)).IsTrue();
+    }
+
+    /// <summary>Verifies that an image mask is written as a grey PNG, black where the mask paints and white elsewhere.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task ImageMask_IsWrittenBlackWhereItPaints()
+    {
+        // Each row is 0x0F: four painted pixels, then four that are not.
+        var rows = Enumerable.Repeat(HalfPaintedRow, BitsPerByte).ToArray();
+        var image = ExtractOnly(
+            FormattableString.Invariant($"/Type /XObject /Subtype /Image /Width {BitsPerByte} /Height {BitsPerByte} /ImageMask true"),
+            rows);
+
+        var expected = Enumerable.Range(0, BitsPerByte * BitsPerByte).Select(static i => i % BitsPerByte < BitsPerByte / StripeStep ? (byte)0 : byte.MaxValue).ToArray();
+        await Assert.That(image.Pixels.ToArray()).IsEquivalentTo(expected, CollectionOrdering.Matching);
     }
 
     /// <summary>Verifies that a Group 4 image is written as a TIFF holding the stored data untouched.</summary>
@@ -352,5 +394,27 @@ public sealed class AssetExtractionTests
 
     /// <summary>Encodes a small JPEG.</summary>
     /// <returns>The file.</returns>
-    private static byte[] EncodeJpeg() => RasterTestPixels.SolidJpeg(ImageSize, OpaqueRed, OpaqueGreen, OpaqueBlue, JpegQuality, CancellationToken.None);
+    private static byte[] EncodeJpeg() =>
+        RasterTestPixels.SolidJpeg(ImageSize, OpaqueRed, OpaqueGreen, OpaqueBlue, JpegQuality, CancellationToken.None);
+
+    /// <summary>Draws one unfiltered image on a page, takes the page's only image file, and checks it is a PNG.</summary>
+    /// <param name="entries">The image dictionary's entries.</param>
+    /// <param name="data">The image's samples.</param>
+    /// <returns>The PNG's pixels.</returns>
+    /// <exception cref="InvalidOperationException">The page gave other than one PNG file.</exception>
+    private static PdfRasterImage ExtractOnly(string entries, byte[] data)
+    {
+        var pdf = new RenderTestPdf(PageSize, PageSize);
+        var number = pdf.AddStream(entries, data);
+        pdf.Resources = FormattableString.Invariant($"/XObject << /Im1 {number} 0 R >>");
+        pdf.Content = "q 40 0 0 40 10 10 cm /Im1 Do Q";
+        using var document = PdfDocumentReader.Open(pdf.ToBytes(), null);
+        var images = PdfImageExtraction.GetImages(document, 0);
+        if (images is not [{ } only] || !only.Name.EndsWith(".png", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("The page did not give exactly one PNG file.");
+        }
+
+        return PdfImageFiles.Decode(only.Data, CancellationToken.None);
+    }
 }
