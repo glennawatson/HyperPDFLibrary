@@ -68,7 +68,7 @@ public sealed class ImageBoxReductionTests
     [Test]
     public async Task GrayCheckerboardAveragesAsLight()
     {
-        var reduced = ImageBoxReduction.Reduce(Checkerboard(), One);
+        var reduced = ImageBoxReduction.Reduce(Checkerboard(), One, CancellationToken.None);
 
         await Assert.That(reduced.Width).IsEqualTo(Side / Two);
         await Assert.That(reduced.Height).IsEqualTo(Side / Two);
@@ -84,7 +84,7 @@ public sealed class ImageBoxReductionTests
     [Test]
     public async Task TwoLevelsAverageSixteenPixels()
     {
-        var reduced = ImageBoxReduction.Reduce(Checkerboard(), Two);
+        var reduced = ImageBoxReduction.Reduce(Checkerboard(), Two, CancellationToken.None);
 
         await Assert.That(reduced.Width).IsEqualTo(Side / FourPixels);
         await Assert.That(Math.Abs(reduced.Pixels[0] - LightMix)).IsLessThanOrEqualTo(Tolerance);
@@ -101,7 +101,7 @@ public sealed class ImageBoxReductionTests
     [Arguments(255)]
     public async Task FlatGrayIsUnchanged(int value)
     {
-        var reduced = ImageBoxReduction.Reduce(Gray(Side, Side, (_, _) => (byte)value), Two);
+        var reduced = ImageBoxReduction.Reduce(Gray(Side, Side, (_, _) => (byte)value), Two, CancellationToken.None);
 
         foreach (var pixel in reduced.Pixels)
         {
@@ -120,7 +120,7 @@ public sealed class ImageBoxReductionTests
             pixels[i] = (i % Side) % Two == 0 ? byte.MaxValue : (byte)0;
         }
 
-        var reduced = ImageBoxReduction.Reduce(new(Side, Side, pixels, true, false, PdfImageCodec.None), One);
+        var reduced = ImageBoxReduction.Reduce(new(Side, Side, pixels, true, false, PdfImageCodec.None), One, CancellationToken.None);
 
         await Assert.That(reduced.IsStencilMask).IsTrue();
         foreach (var value in reduced.Pixels)
@@ -134,7 +134,7 @@ public sealed class ImageBoxReductionTests
     [Test]
     public async Task OddSizesAverageTheEdgeBlocks()
     {
-        var reduced = ImageBoxReduction.Reduce(Gray(OddWidth, OddHeight, static (x, _) => x == OddWidth - 1 ? Dark : Light), One);
+        var reduced = ImageBoxReduction.Reduce(Gray(OddWidth, OddHeight, static (x, _) => x == OddWidth - 1 ? Dark : Light), One, CancellationToken.None);
 
         await Assert.That(reduced.Width).IsEqualTo(Three);
         await Assert.That(reduced.Height).IsEqualTo(Two);
@@ -156,7 +156,7 @@ public sealed class ImageBoxReductionTests
             pixels[(i * BytesPerPixel) + Three] = byte.MaxValue;
         }
 
-        var reduced = ImageBoxReduction.Reduce(new(Side, Side, pixels, false, false, PdfImageCodec.None), One);
+        var reduced = ImageBoxReduction.Reduce(new(Side, Side, pixels, false, false, PdfImageCodec.None), One, CancellationToken.None);
 
         await Assert.That(Math.Abs(reduced.Pixels[0] - LightMix)).IsLessThanOrEqualTo(Tolerance);
         await Assert.That(reduced.Pixels[One]).IsEqualTo(byte.MaxValue);
@@ -177,7 +177,7 @@ public sealed class ImageBoxReductionTests
         pixels[Two] = byte.MaxValue;
         pixels[Three] = byte.MaxValue;
 
-        var reduced = ImageBoxReduction.Reduce(new(Two, Two, pixels, false, false, PdfImageCodec.None), One);
+        var reduced = ImageBoxReduction.Reduce(new(Two, Two, pixels, false, false, PdfImageCodec.None), One, CancellationToken.None);
 
         // Alpha is a quarter; the colour is still white, so the premultiplied channels equal alpha.
         await Assert.That(Math.Abs(reduced.Pixels[Three] - QuarterAlpha)).IsLessThanOrEqualTo(Tolerance);
@@ -192,8 +192,8 @@ public sealed class ImageBoxReductionTests
         var gray = Gray(Side, Side, static (_, _) => 1);
         var unsupported = new PdfImageData(Side, Side, [], false, false, PdfImageCodec.Jpeg2000);
 
-        await Assert.That(ReferenceEquals(ImageBoxReduction.Reduce(gray, 0), gray)).IsTrue();
-        await Assert.That(ReferenceEquals(ImageBoxReduction.Reduce(unsupported, One), unsupported)).IsTrue();
+        await Assert.That(ReferenceEquals(ImageBoxReduction.Reduce(gray, 0, CancellationToken.None), gray)).IsTrue();
+        await Assert.That(ReferenceEquals(ImageBoxReduction.Reduce(unsupported, One, CancellationToken.None), unsupported)).IsTrue();
     }
 
     /// <summary>Codecs that decode a lower resolution reduce natively; other codecs are averaged after decoding, but only when asked to.</summary>

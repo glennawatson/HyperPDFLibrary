@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using HyperCodecs.Images;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Graphics.Colors;
 
@@ -61,7 +62,14 @@ internal static class ReducedColorDecoder
                     ApplyAlpha(converted, rowAlpha, header, first + r);
                 }
 
-                ImageBoxReduction.ReduceColorBlock(block.AsSpan(0, count * rowBytes), width, count, step, pixels.AsSpan(y * outputRowBytes, outputRowBytes));
+                // The row decoders take no token, so this block reduction cannot be cancelled either.
+                ImageEdits.ReduceArea(
+                    block.AsSpan(0, count * rowBytes),
+                    new(width, count),
+                    levels,
+                    ImageAreaLayout.PremultipliedBlueGreenRedAlpha8,
+                    pixels.AsSpan(y * outputRowBytes, outputRowBytes),
+                    CancellationToken.None);
             }
 
             return new(outputWidth, outputHeight, pixels, false, header.Interpolate, PdfImageCodec.None) { IsPinned = pinned, IsBoxReduced = true };

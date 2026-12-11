@@ -5,8 +5,8 @@
 namespace HyperPdfLibrary.Graphics.Colors;
 
 /// <summary>
-/// An ICCBased colour space. Matrix/TRC RGB and gray profiles and look-up-table profiles (CMYK, Lab, N-colour) are applied
-/// in managed code; sRGB profiles use device RGB. Profiles that cannot be read convert through the /Alternate space, or the
+/// An ICCBased colour space. Matrix/TRC RGB and gray profiles and look-up-table profiles (CMYK, Lab, N-colour) convert
+/// through the HyperCodecs ICC transforms; sRGB profiles use device RGB. Profiles that cannot be read convert through the /Alternate space, or the
 /// device space with /N components. Device alternates keep their vectorised row conversion.
 /// </summary>
 internal sealed class IccBasedColorSpace : PdfColorSpace
@@ -26,6 +26,9 @@ internal sealed class IccBasedColorSpace : PdfColorSpace
     /// <summary>Whether the range is [0 1] for every component, so samples pass straight to the alternate.</summary>
     private readonly bool _isUnitRange;
 
+    /// <summary>The profile input each sample's 0 and 255 stand for, or <see langword="null"/> when the range reaches past the profile's input.</summary>
+    private readonly float[]? _profileDecode;
+
     /// <summary>The spaces made for each rendering that converts differently, or <see langword="null"/> before the first.</summary>
     private PdfColorSpace?[]? _renderings;
 
@@ -41,6 +44,7 @@ internal sealed class IccBasedColorSpace : PdfColorSpace
         _range = range;
         _transform = transform;
         _isUnitRange = IsUnitRange(range);
+        _profileDecode = transform?.NormalizeRange(range);
     }
 
     /// <summary>Initializes a new instance of the <see cref="IccBasedColorSpace"/> class that converts through the alternate.</summary>
@@ -110,6 +114,12 @@ internal sealed class IccBasedColorSpace : PdfColorSpace
         if (_transform is not null && _isUnitRange)
         {
             _transform.ConvertRow(samples, bgra, pixelCount);
+            return;
+        }
+
+        if (_transform is not null && _profileDecode is not null)
+        {
+            _transform.ConvertRow(samples, bgra, pixelCount, _profileDecode);
             return;
         }
 

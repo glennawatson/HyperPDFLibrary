@@ -2,9 +2,12 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Buffers;
+using HyperCodecs.Images.Jpeg;
 using HyperPdfLibrary.Creation;
+using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Graphics.Images;
-using HyperPdfLibrary.Graphics.Images.Jpeg;
+using HyperPdfLibrary.Optimizing;
 
 namespace HyperPdfLibrary.Tests;
 
@@ -16,6 +19,9 @@ internal static class RasterTestPixels
 
     /// <summary>The bytes in a BGRA pixel.</summary>
     private const int BgraBytes = 4;
+
+    /// <summary>The bytes of an RGBX pixel.</summary>
+    private const int RgbxBytes = 4;
 
     /// <summary>The offset of blue in an RGB pixel and red in a BGRA pixel.</summary>
     private const int ThirdChannel = 2;
@@ -45,18 +51,38 @@ internal static class RasterTestPixels
     /// <exception cref="InvalidDataException">The JPEG is invalid or is not grey or RGB.</exception>
     internal static PdfRasterImage DecodeJpeg(ReadOnlySpan<byte> file, CancellationToken cancellationToken)
     {
-        if (!JpegMarkers.TryReadInfo(file, out var info) || info.Components is not (1 or RgbBytes))
+        if (!JpegImageDecoder.TryReadInformation(file, out var information) || information.Components is not (1 or RgbBytes))
         {
             throw new InvalidDataException("The test JPEG does not have grey or RGB samples.");
         }
 
-        var pixels = new byte[info.Width * info.Height * info.Components];
-        if (!JpegDecoder.TryDecode(file, info.UsesColorTransform(JpegInfo.NoColorTransform), pixels, cancellationToken))
+        var pixels = default(PooledBuffer);
+        try
         {
-            throw new InvalidDataException("The test JPEG could not be decoded.");
-        }
+            if (!ImagePixels.TryDecodeJpeg(file, information.Components, ref pixels, out var size, cancellationToken))
+            {
+                throw new InvalidDataException("The test JPEG could not be decoded.");
+            }
 
-        return new(info.Components == 1 ? PdfRasterFormat.Gray8 : PdfRasterFormat.Rgb24, info.Width, info.Height, pixels);
+            if (information.Components == 1)
+            {
+                return new(PdfRasterFormat.Gray8, size.Width, size.Height, pixels.ToArray());
+            }
+
+            // The optimiser's decode gives RGBX, a padding byte after each pixel; drop it for an RGB image.
+            var rgbx = pixels.WrittenSpan;
+            var rgb = new byte[size.Width * size.Height * RgbBytes];
+            for (int source = 0, target = 0; target < rgb.Length; source += RgbxBytes, target += RgbBytes)
+            {
+                rgbx.Slice(source, RgbBytes).CopyTo(rgb.AsSpan(target));
+            }
+
+            return new(PdfRasterFormat.Rgb24, size.Width, size.Height, rgb);
+        }
+        finally
+        {
+            pixels.Dispose();
+        }
     }
 
     /// <summary>Encodes one solid RGB colour as a JPEG fixture.</summary>
@@ -77,7 +103,9 @@ internal static class RasterTestPixels
             pixels[i + ThirdChannel] = blue;
         }
 
-        return PdfJpegEncoder.Encode(new(PdfRasterFormat.Rgb24, side, side, pixels), new() { Quality = quality }, cancellationToken);
+        var output = new ArrayBufferWriter<byte>();
+        JpegEncoder.EncodeRedGreenBlue24(pixels, new(side, side), new JpegEncodingOptions(quality, 0), JpegChromaSubsampling.Yuv420, output, cancellationToken);
+        return output.WrittenSpan.ToArray();
     }
 
     /// <summary>Reads an opaque packed RGB pixel.</summary>

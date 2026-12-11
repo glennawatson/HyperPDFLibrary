@@ -182,7 +182,7 @@ internal sealed class PostScriptWriter(TextWriter output)
         try
         {
             ZLibCodec.Compress(data, PdfCompressionLevel.Balanced, ref compressed);
-            Ascii85Filter.Encode(compressed.WrittenSpan, ref armoured);
+            SpanFilterCoding.EncodeAscii85(compressed.WrittenSpan, ref armoured, CancellationToken.None);
             WriteLines(armoured.WrittenSpan);
         }
         finally

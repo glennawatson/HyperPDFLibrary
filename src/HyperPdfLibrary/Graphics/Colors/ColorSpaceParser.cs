@@ -232,7 +232,7 @@ internal static class ColorSpaceParser
             return stream is null ? null : ParseWideIcc(stream, dictionary.GetInt32(KnownName.N));
         }
 
-        var transform = stream is null ? null : IccProfile.Get(stream, alternate.Components);
+        var transform = stream is null ? null : IccProfileCache.Resolve(stream, alternate.Components);
 
         // An sRGB profile converts like device RGB, which keeps the vectorised row path.
         return transform?.IsSrgb == true
@@ -251,7 +251,7 @@ internal static class ColorSpaceParser
             return null;
         }
 
-        var transform = IccProfile.Get(stream, components);
+        var transform = IccProfileCache.Resolve(stream, components);
         if (transform is null)
         {
             return null;

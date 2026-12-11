@@ -12,6 +12,10 @@
     <SkiaVersion>4.159.0</SkiaVersion>
   </PropertyGroup>
 
+  <ItemGroup Label="Codecs">
+    <PackageVersion Include="HyperCodecs" Version="3.6.0" />
+  </ItemGroup>
+
   <ItemGroup Label="Platform / HTTP">
     <PackageVersion Include="SkiaSharp" Version="$(SkiaVersion)" />
     <PackageVersion Include="SkiaSharp.NativeAssets.Linux" Version="$(SkiaVersion)" />

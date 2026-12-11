@@ -10,7 +10,7 @@ using HyperPdfLibrary.Writing;
 
 namespace HyperPdfLibrary.Benchmarks;
 
-/// <summary>Encodes page-content text, noise and runs with the LZW, run-length, ASCII base-85 and ASCII hexadecimal encoders, and with Flate for comparison.</summary>
+/// <summary>Encodes page-content text, noise and runs with the Flate encoder the writers use.</summary>
 public class HyperPdfFilterEncodeBenchmarks
 {
     /// <summary>The size of each sample in bytes.</summary>
@@ -50,77 +50,9 @@ public class HyperPdfFilterEncodeBenchmarks
         _ => Content(),
     };
 
-    /// <summary>Encodes the sample as LZW with /EarlyChange 1.</summary>
-    /// <returns>The encoded length.</returns>
-    [Benchmark]
-    public int Lzw()
-    {
-        var output = default(PooledBuffer);
-        try
-        {
-            LzwEncoder.Encode(_data, 1, ref output);
-            return output.Length;
-        }
-        finally
-        {
-            output.Dispose();
-        }
-    }
-
-    /// <summary>Encodes the sample as run-length data.</summary>
-    /// <returns>The encoded length.</returns>
-    [Benchmark]
-    public int RunLength()
-    {
-        var output = default(PooledBuffer);
-        try
-        {
-            RunLengthFilter.Encode(_data, ref output);
-            return output.Length;
-        }
-        finally
-        {
-            output.Dispose();
-        }
-    }
-
-    /// <summary>Encodes the sample as ASCII base-85 text.</summary>
-    /// <returns>The encoded length.</returns>
-    [Benchmark]
-    public int Ascii85()
-    {
-        var output = default(PooledBuffer);
-        try
-        {
-            Ascii85Filter.Encode(_data, ref output);
-            return output.Length;
-        }
-        finally
-        {
-            output.Dispose();
-        }
-    }
-
-    /// <summary>Encodes the sample as ASCII hexadecimal text.</summary>
-    /// <returns>The encoded length.</returns>
-    [Benchmark]
-    public int AsciiHex()
-    {
-        var output = default(PooledBuffer);
-        try
-        {
-            AsciiHexFilter.Encode(_data, ref output);
-            return output.Length;
-        }
-        finally
-        {
-            output.Dispose();
-        }
-    }
-
     /// <summary>Encodes the sample as Flate at the balanced level, the encoder the writers use.</summary>
     /// <returns>The encoded length.</returns>
-    [Benchmark(Baseline = true)]
+    [Benchmark]
     public int Flate()
     {
         var output = default(PooledBuffer);

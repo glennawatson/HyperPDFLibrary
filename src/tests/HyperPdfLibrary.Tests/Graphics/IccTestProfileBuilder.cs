@@ -22,6 +22,9 @@ internal static class IccTestProfileBuilder
     /// <summary>The offset of the version in the header.</summary>
     internal const int VersionOffset = 8;
 
+    /// <summary>The offset of the profile/device class.</summary>
+    internal const int DeviceClassOffset = 12;
+
     /// <summary>The offset of the colour space signature in the header.</summary>
     internal const int ColorSpaceOffset = 16;
 
@@ -131,6 +134,9 @@ internal static class IccTestProfileBuilder
         var profile = new byte[total];
         BinaryPrimitives.WriteUInt32BigEndian(profile, (uint)total);
         BinaryPrimitives.WriteUInt32BigEndian(profile.AsSpan(VersionOffset), version);
+
+        // Matrix and grey transforms need a device class; a CMYK profile is an output profile, the rest display profiles.
+        (colorSpace == "CMYK" ? "prtr"u8 : "mntr"u8).CopyTo(profile.AsSpan(DeviceClassOffset));
         Encoding.ASCII.GetBytes(colorSpace).CopyTo(profile, ColorSpaceOffset);
         Encoding.ASCII.GetBytes(connectionSpace).CopyTo(profile, ConnectionSpaceOffset);
         "acsp"u8.CopyTo(profile.AsSpan(FileSignatureOffset));

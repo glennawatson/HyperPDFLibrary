@@ -2,9 +2,10 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
-using System.Runtime.Intrinsics;
+using HyperCodecs.Images;
 using HyperPdfLibrary.Graphics.Colors;
 
 namespace HyperPdfLibrary.Graphics.Images;
@@ -23,9 +24,6 @@ internal static class ImageAlpha
 
     /// <summary>The bias that makes the divide by 255 round to nearest.</summary>
     private const int RoundingBias = 128;
-
-    /// <summary>Half a pixel, the offset from a pixel's corner to its centre; also the rounding bias of a float to byte.</summary>
-    private const float CenterOffset = 0.5F;
 
     /// <summary>Two, which doubles an index to work in half pixels.</summary>
     private const int PairFactor = 2;
@@ -89,8 +87,8 @@ internal static class ImageAlpha
     }
 
     /// <summary>
-    /// Resamples a plane to another size. An axis that grows reads the source pixel under each target pixel's centre; an
-    /// axis that shrinks averages the source pixels the target pixel covers.
+    /// Resamples a grey plane to another size with HyperCodecs: an axis that shrinks averages whole boxes and then
+    /// interpolates, and an axis that grows interpolates bilinearly, as the image it masks does.
     /// </summary>
     /// <param name="source">The source plane.</param>
     /// <param name="sourceWidth">The source width.</param>
@@ -98,44 +96,43 @@ internal static class ImageAlpha
     /// <param name="target">Receives the resampled plane.</param>
     /// <param name="width">The target width.</param>
     /// <param name="height">The target height.</param>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static void ResamplePlane(ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, Span<byte> target, int width, int height) =>
-        PlaneResampler.Resample(source, sourceWidth, sourceHeight, target, width, height);
-
-    /// <summary>Enlarges a BGRA image with bilinear interpolation between pixel centres.</summary>
-    /// <param name="source">The source pixels.</param>
-    /// <param name="sourceWidth">The source width.</param>
-    /// <param name="sourceHeight">The source height.</param>
-    /// <param name="target">Receives the enlarged pixels.</param>
-    /// <param name="width">The target width.</param>
-    /// <param name="height">The target height.</param>
-    internal static void UpscaleBgra(ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, Span<byte> target, int width, int height)
+    /// <param name="cancellationToken">Cancels resampling.</param>
+    internal static void ResamplePlane(ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, Span<byte> target, int width, int height, CancellationToken cancellationToken)
     {
-        if (Vector128.IsHardwareAccelerated)
+        var from = new ImageSize(sourceWidth, sourceHeight);
+        var to = new ImageSize(width, height);
+        var pixels = source[..(sourceWidth * sourceHeight)];
+        var destination = target[..(width * height)];
+        if (from == to)
         {
-            BgraUpscaler.Upscale(source, sourceWidth, sourceHeight, target, width, height);
+            pixels.CopyTo(destination);
             return;
         }
 
-        for (var y = 0; y < height; y++)
+        // Shrinking first keeps every source pixel in the average; growing then fills in the other axis.
+        var shrunk = new ImageSize(Math.Min(width, sourceWidth), Math.Min(height, sourceHeight));
+        if (shrunk == to)
         {
-            var sourceY = Math.Max(((y + CenterOffset) * sourceHeight / height) - CenterOffset, 0);
-            var y0 = Math.Min((int)sourceY, sourceHeight - 1);
-            var y1 = Math.Min(y0 + 1, sourceHeight - 1);
-            var fractionY = sourceY - y0;
-            for (var x = 0; x < width; x++)
-            {
-                var sourceX = Math.Max(((x + CenterOffset) * sourceWidth / width) - CenterOffset, 0);
-                var x0 = Math.Min((int)sourceX, sourceWidth - 1);
-                var x1 = Math.Min(x0 + 1, sourceWidth - 1);
-                var fractionX = sourceX - x0;
-                for (var c = 0; c < PixelConverter.BytesPerPixel; c++)
-                {
-                    var top = Lerp(source[(((y0 * sourceWidth) + x0) * PixelConverter.BytesPerPixel) + c], source[(((y0 * sourceWidth) + x1) * PixelConverter.BytesPerPixel) + c], fractionX);
-                    var bottom = Lerp(source[(((y1 * sourceWidth) + x0) * PixelConverter.BytesPerPixel) + c], source[(((y1 * sourceWidth) + x1) * PixelConverter.BytesPerPixel) + c], fractionX);
-                    target[(((y * width) + x) * PixelConverter.BytesPerPixel) + c] = (byte)(Lerp(top, bottom, fractionY) + CenterOffset);
-                }
-            }
+            ImageEdits.Downsample(pixels, from, to, ImageResampleLayout.Gray8, destination, cancellationToken);
+            return;
+        }
+
+        if (shrunk == from)
+        {
+            ImageEdits.ResizeBilinear(pixels, from, to, ImageResampleLayout.Gray8, destination, cancellationToken);
+            return;
+        }
+
+        var middle = ArrayPool<byte>.Shared.Rent(shrunk.Width * shrunk.Height);
+        try
+        {
+            var reduced = middle.AsSpan(0, shrunk.Width * shrunk.Height);
+            ImageEdits.Downsample(pixels, from, shrunk, ImageResampleLayout.Gray8, reduced, cancellationToken);
+            ImageEdits.ResizeBilinear(reduced, shrunk, to, ImageResampleLayout.Gray8, destination, cancellationToken);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(middle);
         }
     }
 
@@ -206,13 +203,6 @@ internal static class ImageAlpha
             }
         }
     }
-
-    /// <summary>Interpolates between two values.</summary>
-    /// <param name="from">The value at fraction 0.</param>
-    /// <param name="to">The value at fraction 1.</param>
-    /// <param name="fraction">The fraction.</param>
-    /// <returns>The interpolated value.</returns>
-    private static float Lerp(float from, float to, float fraction) => from + ((to - from) * fraction);
 
     /// <summary>Recovers a colour channel blended with a matte: m + (c - m) * 255 / alpha, clamped to a byte.</summary>
     /// <param name="blended">The blended channel.</param>

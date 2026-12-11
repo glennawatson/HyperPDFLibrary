@@ -7,7 +7,7 @@ using HyperPdf.TestAssets;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Optimizing;
-using HyperPdfLibrary.Tests.Graphics.Jpx;
+using HyperPdfLibrary.Tests.Graphics;
 
 namespace HyperPdfLibrary.Tests.Optimizing;
 
@@ -113,7 +113,7 @@ public sealed class ImageOptimizationTests
             return;
         }
 
-        var planes = JpxDecoderTests.DecodePlanes(image.CopyRawData());
+        var planes = Jpeg2000Planes.Decode(image.CopyRawData(), CancellationToken.None);
         var original = OptimizerSamples.PhotoPixels(PhotoPixels, PhotoPixels);
         await Assert.That(planes).IsNotNull();
         for (var c = 0; c < Rgb; c++)

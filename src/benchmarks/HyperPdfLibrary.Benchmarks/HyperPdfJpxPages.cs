@@ -5,7 +5,7 @@
 namespace HyperPdfLibrary.Benchmarks;
 
 /// <summary>Two full-page JPXDecode images from scanned court reports in the test corpus: a 5/3 lossless 1816x2983 page with 20 layers, and a 9/7 1930x3055 page in resolution-layer order.</summary>
-internal static class HyperPdfJpxPages
+internal static partial class HyperPdfJpxPages
 {
     /// <summary>The JP2 file ia-us-reports-228-p2-0.jpx from the corpus, base64.</summary>
     internal const string Reversible =

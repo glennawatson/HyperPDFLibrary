@@ -3,9 +3,10 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Buffers;
+using HyperCodecs.Images;
+using HyperCodecs.Images.Jpeg;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Graphics.Images;
-using HyperPdfLibrary.Graphics.Images.Jpx.Encoding;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Writing;
 
@@ -28,6 +29,15 @@ internal static class RasterImageEncoder
 
     /// <summary>The bytes of a BGRA pixel.</summary>
     private const int BgraBytes = 4;
+
+    /// <summary>The pixels per byte of the JPEG capacity estimate.</summary>
+    private const int JpegEstimateDivisor = 8;
+
+    /// <summary>The smallest starting JPEG capacity.</summary>
+    private const int MinJpegCapacity = 4096;
+
+    /// <summary>The largest starting JPEG capacity.</summary>
+    private const int MaxJpegCapacity = 1 << 24;
 
     /// <summary>The offset of red in a BGRA pixel.</summary>
     private const int RedOffset = 2;
@@ -77,21 +87,48 @@ internal static class RasterImageEncoder
     /// <summary>Adds an image as a JPEG and, when it has transparency, its soft mask.</summary>
     /// <param name="sink">The document.</param>
     /// <param name="image">The pixels: gray, RGB or BGRA.</param>
-    /// <param name="jpeg">How to code the JPEG.</param>
+    /// <param name="jpeg">The JPEG quality and coding.</param>
+    /// <param name="subsampling">How much colour detail a colour image keeps.</param>
     /// <param name="options">The options.</param>
     /// <param name="cancellationToken">Cancels between steps.</param>
     /// <returns>The image's object.</returns>
     /// <exception cref="ArgumentException">The image is bilevel.</exception>
-    internal static PdfObjectId AddJpeg(IPdfObjectSink sink, PdfRasterImage image, PdfJpegOptions jpeg, PdfImageOptions options, CancellationToken cancellationToken)
+    internal static PdfObjectId AddJpeg(
+        IPdfObjectSink sink,
+        PdfRasterImage image,
+        in JpegEncodingOptions jpeg,
+        JpegChromaSubsampling subsampling,
+        PdfImageOptions options,
+        CancellationToken cancellationToken)
     {
         if (image.Format == PdfRasterFormat.Bgra32)
         {
-            return AddBgraAsJpeg(sink, image, jpeg, options, cancellationToken);
+            return AddBgraAsJpeg(sink, image, jpeg, subsampling, options, cancellationToken);
         }
 
-        var bytes = PdfJpegEncoder.Encode(image, jpeg, ScratchFor(sink), cancellationToken);
-        return sink.Add(PdfValue.FromStream(PdfImageWriter.CreateJpegStream(sink, bytes, options, out _)));
+        var size = new ImageSize(image.Width, image.Height);
+        var output = new ArrayBufferWriter<byte>(EstimateJpegBytes(size));
+        if (image.Format == PdfRasterFormat.Gray8)
+        {
+            JpegEncoder.EncodeGray(image.Pixels.Span[..(size.Width * size.Height)], size, jpeg, output, cancellationToken);
+        }
+        else if (image.Format == PdfRasterFormat.Rgb24)
+        {
+            JpegEncoder.EncodeRedGreenBlue24(image.Pixels.Span[..(size.Width * size.Height * RgbComponents)], size, jpeg, subsampling, output, cancellationToken);
+        }
+        else
+        {
+            throw new ArgumentException("Only gray, RGB and BGRA images can be encoded as JPEG.", nameof(image));
+        }
+
+        return sink.Add(PdfValue.FromStream(PdfImageWriter.CreateJpegStream(sink, output.WrittenSpan, options, out _)));
     }
+
+    /// <summary>Estimates the size of a JPEG, so its buffer rarely grows.</summary>
+    /// <param name="size">The image size.</param>
+    /// <returns>A starting capacity: an eighth of a byte a pixel, clamped to a sensible range.</returns>
+    internal static int EstimateJpegBytes(ImageSize size) =>
+        (int)Math.Clamp((long)size.Width * size.Height / JpegEstimateDivisor, MinJpegCapacity, MaxJpegCapacity);
 
     /// <summary>Creates an image dictionary without a filter.</summary>
     /// <param name="sink">The document.</param>
@@ -181,22 +218,14 @@ internal static class RasterImageEncoder
         var colorSpace = ColorSpaceFor(components, options);
         if (options.Jpeg2000 is not { } jpx)
         {
-            return CreatePredictedImage(sink, image.Width, image.Height, samples, components, colorSpace);
+            return CreatePredictedImage(sink, image.Width, image.Height, samples, components, colorSpace, cancellationToken);
         }
 
         var dictionary = CreateImageDictionary(sink, image.Width, image.Height, EightBits, colorSpace);
         dictionary.Set(KnownName.Filter, PdfValue.FromName(KnownName.JPXDecode));
-        var shape = new PdfJpxImage(image.Width, image.Height, components, EightBits, ReadOnlyMemory<byte>.Empty);
-        var file = default(PooledBuffer);
-        try
-        {
-            JpxEncoder.Encode(shape, samples, jpx, ref file, ScratchFor(sink), cancellationToken);
-            return new(dictionary, file.ToArray());
-        }
-        finally
-        {
-            file.Dispose();
-        }
+        var file = new ArrayBufferWriter<byte>(EstimateJpegBytes(new(image.Width, image.Height)));
+        Jpeg2000Settings.EncodeJp2(samples[..(image.Width * image.Height * components)], new(image.Width, image.Height), components, jpx, file, cancellationToken);
+        return new(dictionary, file.WrittenSpan.ToArray());
     }
 
     /// <summary>Adds a gray or RGB image.</summary>
@@ -233,7 +262,7 @@ internal static class RasterImageEncoder
             ApplyInterpolation(color.Dictionary, options);
             if (!opaque)
             {
-                var mask = CreatePredictedImage(sink, image.Width, image.Height, alpha.AsSpan(0, count), GrayComponents, PdfValue.FromName(KnownName.DeviceGray));
+                var mask = CreatePredictedImage(sink, image.Width, image.Height, alpha.AsSpan(0, count), GrayComponents, PdfValue.FromName(KnownName.DeviceGray), cancellationToken);
                 color.Dictionary.Set(KnownName.SMask, PdfValue.FromReference(sink.Add(PdfValue.FromStream(mask))));
             }
 
@@ -246,27 +275,21 @@ internal static class RasterImageEncoder
         }
     }
 
-    /// <summary>Gets scratch storage owned by the document that receives this image.</summary>
-    /// <param name="sink">The destination for the image stream.</param>
-    /// <returns>The owner's scratch storage, or private storage for an external sink.</returns>
-    private static ScratchPools ScratchFor(IPdfObjectSink sink)
-    {
-        if (sink.Owner is { } owner)
-        {
-            return owner.ScratchPools;
-        }
-
-        return sink is PdfDocumentBuilder builder ? builder.ImageScratchPools : new();
-    }
-
     /// <summary>Adds a BGRA image as an RGB JPEG with a gray soft mask when any pixel is not opaque.</summary>
     /// <param name="sink">The document.</param>
     /// <param name="image">The image.</param>
-    /// <param name="jpeg">How to code the JPEG.</param>
+    /// <param name="jpeg">The JPEG quality and coding.</param>
+    /// <param name="subsampling">How much colour detail the image keeps.</param>
     /// <param name="options">The options.</param>
     /// <param name="cancellationToken">Cancels between steps.</param>
     /// <returns>The image's object.</returns>
-    private static PdfObjectId AddBgraAsJpeg(IPdfObjectSink sink, PdfRasterImage image, PdfJpegOptions jpeg, PdfImageOptions options, CancellationToken cancellationToken)
+    private static PdfObjectId AddBgraAsJpeg(
+        IPdfObjectSink sink,
+        PdfRasterImage image,
+        in JpegEncodingOptions jpeg,
+        JpegChromaSubsampling subsampling,
+        PdfImageOptions options,
+        CancellationToken cancellationToken)
     {
         var count = checked(image.Width * image.Height);
         var rgb = ArrayPool<byte>.Shared.Rent(count * RgbComponents);
@@ -274,11 +297,13 @@ internal static class RasterImageEncoder
         try
         {
             var opaque = Split(image.Pixels.Span[..(count * BgraBytes)], rgb, alpha);
-            var bytes = PdfJpegEncoder.Encode(rgb.AsSpan(0, count * RgbComponents), PdfJpegPixelFormat.Rgb24, image.Width, image.Height, jpeg, ScratchFor(sink), cancellationToken);
-            var color = PdfImageWriter.CreateJpegStream(sink, bytes, options, out _);
+            var size = new ImageSize(image.Width, image.Height);
+            var output = new ArrayBufferWriter<byte>(EstimateJpegBytes(size));
+            JpegEncoder.EncodeRedGreenBlue24(rgb.AsSpan(0, count * RgbComponents), size, jpeg, subsampling, output, cancellationToken);
+            var color = PdfImageWriter.CreateJpegStream(sink, output.WrittenSpan, options, out _);
             if (!opaque)
             {
-                var mask = CreatePredictedImage(sink, image.Width, image.Height, alpha.AsSpan(0, count), GrayComponents, PdfValue.FromName(KnownName.DeviceGray));
+                var mask = CreatePredictedImage(sink, image.Width, image.Height, alpha.AsSpan(0, count), GrayComponents, PdfValue.FromName(KnownName.DeviceGray), cancellationToken);
                 color.Dictionary.Set(KnownName.SMask, PdfValue.FromReference(sink.Add(PdfValue.FromStream(mask))));
             }
 
@@ -322,7 +347,8 @@ internal static class RasterImageEncoder
         try
         {
             // Without /BlackIs1 a clear bit is black, which matches the set-bit-is-white layout of DeviceGray.
-            CcittEncoder.Encode(image.Pixels.Span, image.Width, image.Height, CcittParameters.FromDictionary(parameters), ref encoded, ScratchFor(sink), cancellationToken);
+            var fax = CcittDecodeParameters.Read(parameters);
+            CcittFax.EncodePdf(image.Pixels.Span[..fax.PackedByteCount], fax, ref encoded, cancellationToken);
             return sink.Add(PdfValue.FromStream(new(dictionary, encoded.ToArray())));
         }
         finally
@@ -338,16 +364,26 @@ internal static class RasterImageEncoder
     /// <param name="samples">The 8-bit samples.</param>
     /// <param name="components">The components a pixel has.</param>
     /// <param name="colorSpace">The colour space value.</param>
+    /// <param name="cancellationToken">Cancels between rows.</param>
     /// <returns>The stream.</returns>
-    private static PdfStream CreatePredictedImage(IPdfObjectSink sink, int width, int height, ReadOnlySpan<byte> samples, int components, PdfValue colorSpace)
+    private static PdfStream CreatePredictedImage(
+        IPdfObjectSink sink,
+        int width,
+        int height,
+        ReadOnlySpan<byte> samples,
+        int components,
+        PdfValue colorSpace,
+        CancellationToken cancellationToken)
     {
         var dictionary = CreateImageDictionary(sink, width, height, EightBits, colorSpace);
         var rowBytes = width * components;
-        var predicted = default(PooledBuffer);
+        var predictor = new PdfPredictorOptions(PdfImagePredictor.PngOptimum, width, components, EightBits);
+        var predicted = new PooledBuffer(PdfPredictorRows.GetEncodedLength(rowBytes * height, predictor));
         var compressed = default(PooledBuffer);
         try
         {
-            PngPredictorEncoder.Encode(samples[..(rowBytes * height)], rowBytes, PngPredictorEncoder.GetPixelBytes(components, EightBits), ref predicted);
+            var target = predicted.GetSpan(PdfPredictorRows.GetEncodedLength(rowBytes * height, predictor));
+            predicted.Advance(PdfPredictorRows.Encode(samples[..(rowBytes * height)], target, predictor, cancellationToken));
             FlateFilter.Encode(predicted.WrittenSpan, ref compressed);
             dictionary.Set(KnownName.Filter, PdfValue.FromName(KnownName.FlateDecode));
             var parameters = new PdfDictionary(sink.Owner, ParameterEntries);

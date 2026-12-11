@@ -24,7 +24,7 @@ public sealed partial class DocumentCreatorTests
         var jpeg = RasterTestPixels.SolidJpeg(ImageSize, Bright, Dark, Dark, JpegQuality, CancellationToken.None);
         var pixels = new byte[ImageSize * ImageSize * BgraBytes];
         Array.Fill(pixels, (byte)Bright);
-        var png = PdfPngWriter.Encode(pixels, ImageSize, ImageSize, ImageSize * BgraBytes, CancellationToken.None);
+        var png = PdfRasterFiles.EncodePremultipliedBgra(pixels, ImageSize, ImageSize, ImageSize * BgraBytes, CancellationToken.None);
 
         var fromJpeg = creator.AddImageFile(jpeg, CancellationToken.None);
         var fromPng = creator.AddImageFile(png, CancellationToken.None);

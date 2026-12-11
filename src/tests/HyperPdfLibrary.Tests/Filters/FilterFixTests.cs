@@ -8,7 +8,7 @@ using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Tests.Filters;
 
-/// <summary>Tests for the ASCII85, predictor and Flate header fixes.</summary>
+/// <summary>Tests for the ASCII85 output sizing, predictor and Flate header fixes.</summary>
 public sealed class FilterFixTests
 {
     /// <summary>The 'z' groups in the large ASCII85 sample.</summary>
@@ -47,15 +47,6 @@ public sealed class FilterFixTests
     /// <summary>The second byte of a zlib header with a bad check value.</summary>
     private const byte BadHeaderCheck = 0x00;
 
-    /// <summary>The ASCII85 form of <see cref="HelloText"/>.</summary>
-    private const string HelloEncoded = "87cURD]i,\"Ebo80";
-
-    /// <summary>The text <see cref="HelloEncoded"/> decodes to.</summary>
-    private const string HelloText = "Hello World!";
-
-    /// <summary>The bytes ASCII85 decoding stops at.</summary>
-    private static readonly byte[] IllegalByte = [0x01];
-
     /// <summary>A PNG sample: a full Sub row, then a Up row cut short.</summary>
     private static readonly byte[] PngTruncated = [0x01, 0x01, 0x01, 0x01, 0x02, 0x01, 0x01];
 
@@ -68,32 +59,14 @@ public sealed class FilterFixTests
     /// <summary>The 4-bit components after the TIFF predictor.</summary>
     private static readonly byte[] NibbleDecoded = [0x12, 0x34];
 
-    /// <summary>ASCII85 skips a leading prefix.</summary>
+    /// <summary>A long run of 'z' groups, which expand fourfold, fits the stream decoder's output.</summary>
     /// <returns>A task.</returns>
     [Test]
-    public async Task Ascii85SkipsPrefix() =>
-        await Assert.That(Ascii85($"<~{HelloEncoded}~>")).IsEqualTo(HelloText);
-
-    /// <summary>A long run of 'z' groups does not overflow the output.</summary>
-    /// <returns>A task.</returns>
-    [Test]
-    public async Task Ascii85DecodesManyZeroGroups() =>
-        await Assert.That(Ascii85($"{new string('z', ZeroGroups)}~>").Length).IsEqualTo(ZeroGroups * ZeroGroupBytes);
-
-    /// <summary>A 'z' inside a group drops the partial group before it.</summary>
-    /// <returns>A task.</returns>
-    [Test]
-    public async Task Ascii85ZeroResetsGroup() =>
-        await Assert.That(Ascii85("9jqoz~>")).IsEqualTo("\0\0\0\0");
-
-    /// <summary>Decoding stops at the first illegal character.</summary>
-    /// <returns>A task.</returns>
-    [Test]
-    public async Task Ascii85StopsAtIllegalCharacter()
+    public async Task Ascii85DecodesManyZeroGroups()
     {
-        var encoded = Encoding.Latin1.GetBytes(HelloEncoded).Concat(IllegalByte).Concat(Encoding.Latin1.GetBytes(HelloEncoded)).ToArray();
+        var decoded = FilterRoundTrip.Decode(KnownName.ASCII85Decode, Encoding.Latin1.GetBytes($"{new string('z', ZeroGroups)}~>"));
 
-        await Assert.That(DecodeBytes(encoded)).IsEqualTo(HelloText);
+        await Assert.That(decoded.Length).IsEqualTo(ZeroGroups * ZeroGroupBytes);
     }
 
     /// <summary>Predictor values from 3 to 9 leave the data as it is.</summary>
@@ -164,7 +137,7 @@ public sealed class FilterFixTests
         try
         {
             buffer.Write(data);
-            PredictorFilter.Apply(parms, ref buffer);
+            PredictorFilter.Apply(parms, ref buffer, CancellationToken.None);
             return buffer.ToArray();
         }
         finally
@@ -200,28 +173,6 @@ public sealed class FilterFixTests
         {
             FlateFilter.Encode(data, ref output);
             return output.ToArray();
-        }
-        finally
-        {
-            output.Dispose();
-        }
-    }
-
-    /// <summary>Decodes ASCII85 text.</summary>
-    /// <param name="text">The encoded text.</param>
-    /// <returns>The decoded text.</returns>
-    private static string Ascii85(string text) => DecodeBytes(Encoding.Latin1.GetBytes(text));
-
-    /// <summary>Decodes ASCII85 bytes.</summary>
-    /// <param name="encoded">The encoded bytes.</param>
-    /// <returns>The decoded text.</returns>
-    private static string DecodeBytes(byte[] encoded)
-    {
-        var output = default(PooledBuffer);
-        try
-        {
-            Ascii85Filter.Decode(encoded, ref output);
-            return Encoding.Latin1.GetString(output.WrittenSpan);
         }
         finally
         {

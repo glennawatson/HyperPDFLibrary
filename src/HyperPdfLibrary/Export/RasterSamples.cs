@@ -5,8 +5,8 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using HyperCodecs.Images;
 using HyperPdfLibrary.Creation;
-using HyperPdfLibrary.ImageFiles;
 
 namespace HyperPdfLibrary.Export;
 
@@ -33,11 +33,8 @@ internal sealed record RasterSamples(int Width, int Height, int Channels, byte[]
     /// <summary>The divisor that halves a number, to round a division to the nearest.</summary>
     private const int Halve = 2;
 
-    /// <summary>The pixels of a bilevel byte.</summary>
-    private const int ByteBits = 8;
-
-    /// <summary>The bits of a bilevel byte, counted from the most significant.</summary>
-    private const int TopBit = 7;
+    /// <summary>The entries in the table that maps a 1-bit sample to a grey level; only the first two are read.</summary>
+    private const int BitLevels = 256;
 
     /// <summary>The offset of the blue sample in a BGRA pixel.</summary>
     private const int BlueOffset = 0;
@@ -152,6 +149,28 @@ internal sealed record RasterSamples(int Width, int Height, int Channels, byte[]
         return new(Width, Height, RgbChannels, flat);
     }
 
+    /// <summary>Gets the samples as straight-alpha red-green-blue-alpha pixels, the input the HyperCodecs file writers take.</summary>
+    /// <returns>The image's own samples when it already has alpha; otherwise an opaque copy.</returns>
+    internal byte[] ToRedGreenBlueAlpha()
+    {
+        if (HasAlpha)
+        {
+            return Data;
+        }
+
+        var pixels = new byte[Width * Height * RgbaChannels];
+        for (int source = 0, target = 0; source < Data.Length; source += Channels, target += RgbaChannels)
+        {
+            var red = Data[source];
+            pixels[target] = red;
+            pixels[target + RgbGreen] = IsGrey ? red : Data[source + RgbGreen];
+            pixels[target + RgbBlue] = IsGrey ? red : Data[source + RgbBlue];
+            pixels[target + AlphaOffset] = Full;
+        }
+
+        return pixels;
+    }
+
     /// <summary>
     /// Gets the pixels of a grey or red-green-blue image for the writers, which only read them: the image's own array when it
     /// holds exactly the pixels, so a large page is not copied; otherwise a copy.
@@ -180,9 +199,11 @@ internal sealed record RasterSamples(int Width, int Height, int Channels, byte[]
     private static byte[] FromBgra(PdfRasterImage image)
     {
         var data = Copy(image, RgbaChannels);
+        for (var i = 0; i + RedOffset < data.Length; i += RgbaChannels)
+        {
+            (data[i + BlueOffset], data[i + RedOffset]) = (data[i + RedOffset], data[i + BlueOffset]);
+        }
 
-        // Swapping red and blue is the same in both directions, and the image reader already does it a vector at a time.
-        PngEightBit.SwapRedAndBlue(data);
         return data;
     }
 
@@ -191,16 +212,15 @@ internal sealed record RasterSamples(int Width, int Height, int Channels, byte[]
     /// <returns>The samples.</returns>
     private static byte[] FromBilevel(PdfRasterImage image)
     {
+        Span<byte> levels = stackalloc byte[BitLevels];
+        levels.Clear();
+        levels[1] = Full;
         var data = new byte[image.Width * image.Height];
         var rowBytes = image.RowBytes;
         var pixels = image.Pixels.Span;
         for (var y = 0; y < image.Height; y++)
         {
-            for (var x = 0; x < image.Width; x++)
-            {
-                var set = (pixels[(y * rowBytes) + (x / ByteBits)] >> (TopBit - (x % ByteBits))) & 1;
-                data[(y * image.Width) + x] = set == 0 ? (byte)0 : Full;
-            }
+            PackedSamples.Unpack(pixels.Slice(y * rowBytes, rowBytes), 1, levels, data.AsSpan(y * image.Width, image.Width));
         }
 
         return data;

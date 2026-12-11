@@ -415,7 +415,7 @@ internal sealed class PdfRenderCache
         ImageColors colors = new(state.Colors, key.Rendering);
         var data = PdfImageDecoder.DecodeCompact(key.Stream, levels, colors, state.CancellationToken);
         return data is { IsBoxReduced: false, UnsupportedCodec: PdfImageCodec.None } && key.ReductionLevels > 0
-            ? ImageBoxReduction.Reduce(data, ImageReduction.RemainingLevels(key.Stream.Dictionary.GetInt32(KnownName.Width), data.Width, key.ReductionLevels))
+            ? ImageBoxReduction.Reduce(data, ImageReduction.RemainingLevels(key.Stream.Dictionary.GetInt32(KnownName.Width), data.Width, key.ReductionLevels), state.CancellationToken)
             : data;
     }
 

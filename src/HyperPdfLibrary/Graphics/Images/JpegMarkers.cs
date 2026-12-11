@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Buffers.Binary;
-using HyperPdfLibrary.Graphics.Images.Jpeg;
 
 namespace HyperPdfLibrary.Graphics.Images;
 
@@ -300,11 +299,6 @@ internal static class JpegMarkers
     /// <returns><see langword="true"/> for a start-of-frame marker.</returns>
     internal static bool IsFrame(byte marker) =>
         marker is >= FirstFrame and <= LastFrame and not HuffmanTables and not Extension and not ArithmeticConditioning;
-
-    /// <summary>Finds the number of components in the first frame header.</summary>
-    /// <param name="data">The JPEG data.</param>
-    /// <returns>The component count, or zero when no frame header is found.</returns>
-    internal static int ReadComponentCount(ReadOnlySpan<byte> data) => TryReadInfo(data, out var info) ? info.Components : 0;
 
     /// <summary>Reads a frame header segment.</summary>
     /// <param name="marker">The frame marker.</param>

@@ -5,7 +5,6 @@
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Graphics.Colors;
 using HyperPdfLibrary.Graphics.Images;
-using HyperPdfLibrary.Graphics.Images.Jpeg;
 
 namespace HyperPdfLibrary.Tests.Graphics.Jpeg;
 
@@ -196,7 +195,7 @@ public sealed class JpegImageDecoderTests
     [Test]
     public async Task UnreadableJpegIsReportedUnsupported()
     {
-        var image = JpegImageDecoder.Decode(Header(JpegTestEncoder.BlockSide, PdfColorSpace.DeviceRgb, null), "not a jpeg"u8);
+        var image = JpegImageDecoder.Decode(Header(JpegTestEncoder.BlockSide, PdfColorSpace.DeviceRgb, null), "not a jpeg"u8, JpegInfo.NoColorTransform, null, 0, null, CancellationToken.None);
 
         await Assert.That(image).IsNotNull();
         await Assert.That(image!.UnsupportedCodec).IsEqualTo(PdfImageCodec.Jpeg);
@@ -217,7 +216,7 @@ public sealed class JpegImageDecoderTests
     /// <param name="colorTransform">The /ColorTransform value, or -1.</param>
     /// <returns>The image.</returns>
     private static PdfImageData Decode(byte[] data, in ImageHeader header, int colorTransform) =>
-        JpegImageDecoder.Decode(header, data, colorTransform)!;
+        JpegImageDecoder.Decode(header, data, colorTransform, null, 0, null, CancellationToken.None)!;
 
     /// <summary>Reads the BGRA bytes of the first pixel of a row in the middle of an image.</summary>
     /// <param name="image">The image.</param>

@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Globalization;
+using HyperCodecs.Images;
 using HyperPdfLibrary.Drawing;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Graphics.Images;
@@ -54,7 +55,7 @@ internal static class BilevelRecoder
         try
         {
             return TryReadRows(image, parameters, size, ref decoded, ref rows, cancellationToken)
-                ? Code(image, rows.WrittenSpan, size, "1-bit image", codings, scratchPools, cancellationToken)
+                ? Code(image, rows.WrittenMemory, size, "1-bit image", codings, scratchPools, cancellationToken)
                 : ImageOutcome.Unchanged;
         }
         finally
@@ -106,7 +107,7 @@ internal static class BilevelRecoder
 
             BilevelEncoder.Pack(resized.WrittenSpan, target.Width, target.Height, ref packed);
             var what = string.Create(CultureInfo.InvariantCulture, $"1-bit image downsampled from {size.Width}x{size.Height} to");
-            var outcome = Code(image, packed.WrittenSpan, target, what, codings, scratchPools, cancellationToken);
+            var outcome = Code(image, packed.WrittenMemory, target, what, codings, scratchPools, cancellationToken);
             if (outcome.Stream is { } result)
             {
                 result.Dictionary.Set(KnownName.Width, PdfValue.FromInteger(target.Width));
@@ -139,7 +140,7 @@ internal static class BilevelRecoder
         try
         {
             BilevelEncoder.Pack(samples, size.Width, size.Height, ref packed);
-            return Code(image, packed.WrittenSpan, size, "Black-and-white greyscale image", codings, scratchPools, cancellationToken);
+            return Code(image, packed.WrittenMemory, size, "Black-and-white greyscale image", codings, scratchPools, cancellationToken);
         }
         finally
         {
@@ -154,14 +155,24 @@ internal static class BilevelRecoder
     /// <param name="decoded">Receives the image after its filters.</param>
     /// <param name="rows">Receives the packed rows.</param>
     /// <param name="cancellationToken">Cancels this operation.</param>
-    /// <returns><see langword="false"/> when the image has too little data.</returns>
+    /// <returns><see langword="false"/> when the image has too little data or its fax data is damaged.</returns>
     internal static bool TryReadRows(PdfStream image, PdfDictionary? parameters, PixelSize size, ref PooledBuffer decoded, ref PooledBuffer rows, CancellationToken cancellationToken)
     {
         var length = ((size.Width + BitMask) >> ByteShift) * size.Height;
         if (image.Decode(ref decoded, cancellationToken) == PdfImageCodec.Ccitt)
         {
             var target = rows.GetSpan(length)[..length];
-            CcittFaxDecoder.Decode(decoded.WrittenSpan, CcittParameters.FromDictionary(parameters), size.Width, size.Height, target, image.Dictionary.Owner?.ScratchPools ?? new ScratchPools());
+            var raster = new ImageSize(size.Width, size.Height);
+            try
+            {
+                _ = CcittFax.DecodePdfRaster(decoded.WrittenSpan, target, CcittDecodeParameters.ForImage(parameters, raster), raster, cancellationToken);
+            }
+            catch (InvalidDataException)
+            {
+                // Recoding a damaged fax image would make its losses permanent, so it is left as it is.
+                return false;
+            }
+
             rows.Advance(length);
             return true;
         }
@@ -184,7 +195,7 @@ internal static class BilevelRecoder
     /// <param name="scratchPools">The document or registered service's compression owner.</param>
     /// <param name="cancellationToken">Cancels this operation.</param>
     /// <returns>The outcome.</returns>
-    private static ImageOutcome Code(PdfStream image, ReadOnlySpan<byte> rows, PixelSize size, string what, in BilevelCodings codings, ScratchPools scratchPools, CancellationToken cancellationToken)
+    private static ImageOutcome Code(PdfStream image, ReadOnlyMemory<byte> rows, PixelSize size, string what, in BilevelCodings codings, ScratchPools scratchPools, CancellationToken cancellationToken)
     {
         if (BilevelEncoder.Encode(image.Dictionary, rows, size, image.RawLength, codings, scratchPools, cancellationToken) is not { } result)
         {

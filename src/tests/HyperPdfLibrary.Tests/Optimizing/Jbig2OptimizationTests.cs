@@ -3,15 +3,14 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Text;
+using HyperCodecs.Images;
 using HyperPdf.TestAssets;
 using HyperPdfLibrary.Conformance;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Export;
-using HyperPdfLibrary.Graphics.Images.Jbig2.Encoding;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Optimizing;
 using HyperPdfLibrary.PageObjects;
-using HyperPdfLibrary.Tests.Graphics.Jbig2.Encoding;
 using TUnit.Assertions.Enums;
 
 namespace HyperPdfLibrary.Tests.Optimizing;
@@ -42,16 +41,16 @@ public sealed class Jbig2OptimizationTests
     private static readonly byte[] Jbig2Id = [0x97, 0x4A, 0x42, 0x32, 0x0D, 0x0A, 0x1A, 0x0A];
 
     /// <summary>The text page the tests code.</summary>
-    private static readonly Jbig2Size Page = new(640, 480);
+    private static readonly ImageSize Page = new(640, 480);
 
     /// <summary>Text drawn from repeated glyphs with no stray pixels.</summary>
-    private static readonly Jbig2TestTextStyle Clean = new(3, 17, 0);
+    private static readonly BilevelTextStyle Clean = new(3, 17, 0);
 
     /// <summary>Text with the same glyphs laid out differently.</summary>
-    private static readonly Jbig2TestTextStyle Other = new(3, 29, 0);
+    private static readonly BilevelTextStyle Other = new(3, 29, 0);
 
     /// <summary>The spacing of the pixels flipped to make repeated glyphs differ.</summary>
-    private static readonly Jbig2Size Spacing = new(29, 11);
+    private static readonly ImageSize Spacing = new(29, 11);
 
     /// <summary>Lossless JBIG2 wins on a page of text, keeps every pixel and is smaller than the fax coding.</summary>
     /// <returns>A task.</returns>
@@ -180,8 +179,8 @@ public sealed class Jbig2OptimizationTests
     [Test]
     public async Task ExistingJbig2IsLeftAlone()
     {
-        var rows = Jbig2TestPages.Text(Page, Clean);
-        var coded = Jbig2Encoder.Encode(rows, Page.Width, Page.Height);
+        var rows = BilevelTestPages.Text(Page, Clean);
+        var coded = BilevelJbig2.Choose(rows, Page.Width, Page.Height, PdfJbig2Mode.Lossless, long.MaxValue, CancellationToken.None)!;
         var image = MiniPdf.Stream(
             OptimizerSamples.Format($"/Type /XObject /Subtype /Image /Width {Page.Width} /Height {Page.Height} {OneBitGray} /Filter /JBIG2Decode"),
             OptimizerTestKit.Latin1(coded.Data));
@@ -204,14 +203,14 @@ public sealed class Jbig2OptimizationTests
     /// <returns>The file.</returns>
     private static byte[] TextPdf(string entries, bool pdfA1, bool perturb)
     {
-        var rows = Jbig2TestPages.Text(Page, Clean);
+        var rows = BilevelTestPages.Text(Page, Clean);
         if (perturb)
         {
             for (var y = 0; y < Page.Height; y += Spacing.Height)
             {
                 for (var x = 1; x < Page.Width; x += Spacing.Width)
                 {
-                    Jbig2TestPages.Flip(rows, Page.Width, x, y);
+                    BilevelTestPages.Flip(rows, Page.Width, x, y);
                 }
             }
         }
@@ -229,8 +228,8 @@ public sealed class Jbig2OptimizationTests
     /// <returns>The file.</returns>
     private static byte[] TwoImagePdf()
     {
-        var first = OptimizerSamples.ImageObject(Jbig2TestPages.Text(Page, Clean), Page.Width, Page.Height, OneBitGray);
-        var second = OptimizerSamples.ImageObject(Jbig2TestPages.Text(Page, Other), Page.Width, Page.Height, OneBitGray);
+        var first = OptimizerSamples.ImageObject(BilevelTestPages.Text(Page, Clean), Page.Width, Page.Height, OneBitGray);
+        var second = OptimizerSamples.ImageObject(BilevelTestPages.Text(Page, Other), Page.Width, Page.Height, OneBitGray);
         var content = OptimizerSamples.Format($"q {DrawPoints} 0 0 {DrawPoints} 20 20 cm /Im1 Do Q q {DrawPoints} 0 0 {DrawPoints} 20 400 cm /Im2 Do Q\n");
         return MiniPdf.Build(
         [

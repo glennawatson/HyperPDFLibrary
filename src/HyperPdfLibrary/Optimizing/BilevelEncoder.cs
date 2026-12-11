@@ -5,8 +5,8 @@
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.Intrinsics;
+using HyperCodecs.Images;
 using HyperPdfLibrary.Filters;
-using HyperPdfLibrary.Graphics.Images;
 using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Optimizing;
@@ -102,7 +102,7 @@ internal static class BilevelEncoder
     /// <returns>The new image and the coding used, or <see langword="null"/> when nothing is smaller.</returns>
     internal static BilevelResult? Encode(
         PdfDictionary dictionary,
-        ReadOnlySpan<byte> rows,
+        ReadOnlyMemory<byte> rows,
         PixelSize size,
         long storedLength,
         in BilevelCodings codings,
@@ -114,14 +114,14 @@ internal static class BilevelEncoder
         var flate = default(PooledBuffer);
         try
         {
-            StreamRecompressor.Deflate(rows, ref flate, scratchPools);
+            StreamRecompressor.Deflate(rows.Span, ref flate, scratchPools);
 
             // The more common bit value is coded as white, as fax codes favour long white runs.
-            var blackIs1 = CountOnes(rows) << 1 < (long)rows.Length * ByteBits;
-            var faxWins = codings.UseFax && TryFax(rows, size, blackIs1, flate.Length, ref fax, scratchPools, cancellationToken);
+            var blackIs1 = CountOnes(rows.Span) << 1 < (long)rows.Length * ByteBits;
+            var faxWins = codings.UseFax && TryFax(rows.Span, size, blackIs1, flate.Length, ref fax, cancellationToken);
             var best = faxWins ? fax.Length : flate.Length;
             var limit = Math.Min(best, storedLength);
-            var jbig2 = codings.Jbig2 == PdfJbig2Mode.Off ? null : BilevelJbig2.Choose(rows, width, height, codings.Jbig2, limit, scratchPools, cancellationToken);
+            var jbig2 = codings.Jbig2 == PdfJbig2Mode.Off ? null : BilevelJbig2.Choose(rows, width, height, codings.Jbig2, limit, cancellationToken);
             if (jbig2 is not null)
             {
                 var coding = jbig2.IsLossless ? "JBIG2" : "JBIG2 with lossy symbol merging";
@@ -169,12 +169,13 @@ internal static class BilevelEncoder
     /// <param name="blackIs1">Whether 1 bits are black.</param>
     /// <param name="flateLength">The Flate size.</param>
     /// <param name="fax">Receives the Group 4 data.</param>
-    /// <param name="scratchPools">The original caller's line-buffer owner.</param>
     /// <param name="cancellationToken">Cancels the encode.</param>
     /// <returns><see langword="true"/> when Group 4 is no larger than Flate.</returns>
-    private static bool TryFax(ReadOnlySpan<byte> rows, PixelSize size, bool blackIs1, int flateLength, ref PooledBuffer fax, ScratchPools scratchPools, CancellationToken cancellationToken)
+    private static bool TryFax(ReadOnlySpan<byte> rows, PixelSize size, bool blackIs1, int flateLength, ref PooledBuffer fax, CancellationToken cancellationToken)
     {
-        CcittEncoder.EncodeGroup4(rows, size.Width, size.Height, blackIs1, ref fax, scratchPools, cancellationToken);
+        // The default parameters a Group 4 image is written with: no line markers or byte alignment, and an end-of-block code.
+        var options = new CcittPdfFaxOptions(new(size.Width, size.Height), -1, false, false, true, blackIs1);
+        CcittFax.EncodePdf(rows[..options.PackedByteCount], options, ref fax, cancellationToken);
         return fax.Length <= flateLength;
     }
 

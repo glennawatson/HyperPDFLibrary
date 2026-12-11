@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
+using HyperCodecs.Compression;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Security;
@@ -185,6 +186,11 @@ internal static class PdfStreamDecoder
     /// <returns><see langword="true"/> for a filter this library knows.</returns>
     internal static bool IsKnownFilter(PdfName name) => ByteFilters.Contains(name.ToKnownName()) || ImageCodec(name) != PdfImageCodec.None;
 
+    /// <summary>Reads an LZW filter's <c>/EarlyChange</c>: table 8 allows only 0 and 1, and any other value counts as the default 1.</summary>
+    /// <param name="parms">The filter's parameters.</param>
+    /// <returns>0 or 1.</returns>
+    internal static int EarlyChange(PdfDictionary? parms) => parms?.GetInt32(KnownName.EarlyChange, 1) == 0 ? 0 : 1;
+
     /// <summary>Makes the buffer the first filter decodes into, with room for the expected output when that is known.</summary>
     /// <param name="expectedLength">The bytes expected, or 0 when unknown.</param>
     /// <param name="maximumLength">The configured output bound, or 0 for the general limit.</param>
@@ -315,7 +321,7 @@ internal static class PdfStreamDecoder
 
             case KnownName.RunLengthDecode or KnownName.RL:
                 {
-                    RunLengthFilter.Decode(input, ref output, source.CancellationToken);
+                    SpanFilterCoding.DecodeRunLength(input, ref output, source.CancellationToken);
                     break;
                 }
 
@@ -345,8 +351,8 @@ internal static class PdfStreamDecoder
     private static FilterResult ApplyText(KnownName known, ReadOnlySpan<byte> input, ref PooledBuffer output, CancellationToken cancellationToken)
     {
         var clean = known is KnownName.ASCIIHexDecode or KnownName.AHx
-            ? AsciiHexFilter.TryDecode(input, ref output, cancellationToken)
-            : Ascii85Filter.TryDecode(input, ref output, cancellationToken);
+            ? SpanFilterCoding.DecodeAsciiHex(input, ref output, cancellationToken)
+            : SpanFilterCoding.DecodeAscii85(input, ref output, cancellationToken);
         return clean ? FilterResult.Applied : FilterResult.Damaged;
     }
 
@@ -361,7 +367,7 @@ internal static class PdfStreamDecoder
     {
         var clean = known is KnownName.FlateDecode or KnownName.Fl
             ? FlateFilter.TryDecode(input, ref output, input.IsEmpty ? null : source.Context?.ScratchPools, source.CancellationToken)
-            : LzwFilter.TryDecode(input, parms?.GetInt32(KnownName.EarlyChange, 1) ?? 1, ref output, source.CancellationToken);
+            : PdfLzw.DecodeAvailable(input, ref output, EarlyChange(parms), source.CancellationToken);
         PredictorFilter.Apply(parms, ref output, source.CancellationToken);
         return clean ? FilterResult.Applied : FilterResult.Damaged;
     }

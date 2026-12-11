@@ -150,7 +150,7 @@ public sealed class FilterTests
         try
         {
             buffer.Write(data);
-            PredictorFilter.Apply(parms, ref buffer);
+            PredictorFilter.Apply(parms, ref buffer, CancellationToken.None);
             return buffer.ToArray();
         }
         finally
