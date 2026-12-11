@@ -195,9 +195,9 @@ public sealed class IccProfileTests
         using var duplicateDocument = PdfDocumentReader.OpenWith(bytes, new PdfOpenOptions { DrawingServices = shared });
         using var separateDocument = PdfDocumentReader.OpenWith(bytes, new PdfOpenOptions { DrawingServices = new(new()) });
 
-        var first = IccProfile.Get(firstDocument.Catalog.GetStream(KnownName.Metadata)!, RgbComponents);
-        var duplicate = IccProfile.Get(duplicateDocument.Catalog.GetStream(KnownName.Metadata)!, RgbComponents);
-        var isolated = IccProfile.Get(separateDocument.Catalog.GetStream(KnownName.Metadata)!, RgbComponents);
+        var first = IccProfileCache.Resolve(firstDocument.Catalog.GetStream(KnownName.Metadata)!, RgbComponents);
+        var duplicate = IccProfileCache.Resolve(duplicateDocument.Catalog.GetStream(KnownName.Metadata)!, RgbComponents);
+        var isolated = IccProfileCache.Resolve(separateDocument.Catalog.GetStream(KnownName.Metadata)!, RgbComponents);
 
         await Assert.That(first).IsNotNull();
         await Assert.That(ReferenceEquals(first, duplicate)).IsTrue();
@@ -214,9 +214,9 @@ public sealed class IccProfileTests
         var firstStream = new PdfStream(new(null), data);
         var secondStream = new PdfStream(new(null), data);
 
-        var first = IccProfile.Get(firstStream, RgbComponents);
-        var repeated = IccProfile.Get(firstStream, RgbComponents);
-        var separate = IccProfile.Get(secondStream, RgbComponents);
+        var first = IccProfileCache.Resolve(firstStream, RgbComponents);
+        var repeated = IccProfileCache.Resolve(firstStream, RgbComponents);
+        var separate = IccProfileCache.Resolve(secondStream, RgbComponents);
 
         await Assert.That(first).IsNotNull();
         await Assert.That(ReferenceEquals(first, repeated)).IsTrue();
@@ -270,6 +270,8 @@ public sealed class IccProfileTests
 
         var profile = new byte[total];
         BinaryPrimitives.WriteUInt32BigEndian(profile, (uint)total);
+        BinaryPrimitives.WriteUInt32BigEndian(profile.AsSpan(IccTestProfileBuilder.VersionOffset), IccTestProfileBuilder.Version2);
+        "mntr"u8.CopyTo(profile.AsSpan(IccTestProfileBuilder.DeviceClassOffset));
         Encoding.ASCII.GetBytes(colorSpace).CopyTo(profile, ColorSpaceOffset);
         "XYZ "u8.CopyTo(profile.AsSpan(ConnectionSpaceOffset));
         "acsp"u8.CopyTo(profile.AsSpan(FileSignatureOffset));

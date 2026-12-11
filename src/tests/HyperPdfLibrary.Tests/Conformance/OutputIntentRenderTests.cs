@@ -224,7 +224,7 @@ public sealed class OutputIntentRenderTests
     /// <returns>The colour.</returns>
     private static Rgb ProfileColor()
     {
-        var transform = IccProfile.Create(ConformancePdf.CmykProfile())!;
+        var transform = IccTransform.Create(ConformancePdf.CmykProfile())!;
         Span<float> rgb = stackalloc float[PdfColorSpace.RgbComponents];
         transform.ToRgb([1, 0, 0, float.Parse(Black, System.Globalization.CultureInfo.InvariantCulture)], rgb);
         return ToBytes(rgb);

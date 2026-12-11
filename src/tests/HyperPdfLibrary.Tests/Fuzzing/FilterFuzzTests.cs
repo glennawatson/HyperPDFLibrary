@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using CsCheck;
+using HyperCodecs.Compression;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Tests.Filters;
@@ -79,16 +80,21 @@ public sealed class FilterFuzzTests
 
     /// <summary>ASCIIHexDecode returns the bytes its encoder wrote.</summary>
     [Test]
-    public void AsciiHexRoundTrips() => FuzzInputs.Bytes.Sample(static bytes => RoundTrip(AsciiHexFilter.Encode, KnownName.ASCIIHexDecode, bytes));
+    public void AsciiHexRoundTrips() =>
+        FuzzInputs.Bytes.Sample(static bytes =>
+            RoundTrip(static (input, ref output) => SpanFilterCoding.EncodeAsciiHex(input, ref output, CancellationToken.None), KnownName.ASCIIHexDecode, bytes));
 
     /// <summary>ASCII85Decode returns the bytes its encoder wrote.</summary>
     [Test]
-    public void Ascii85RoundTrips() => FuzzInputs.Bytes.Sample(static bytes => RoundTrip(Ascii85Filter.Encode, KnownName.ASCII85Decode, bytes));
+    public void Ascii85RoundTrips() =>
+        FuzzInputs.Bytes.Sample(static bytes =>
+            RoundTrip(static (input, ref output) => SpanFilterCoding.EncodeAscii85(input, ref output, CancellationToken.None), KnownName.ASCII85Decode, bytes));
 
     /// <summary>RunLengthDecode returns the bytes its encoder wrote, for runs as well as noise.</summary>
     [Test]
     public void RunLengthRoundTrips() =>
-        Gen.Frequency((1, FuzzInputs.Bytes), (1, Runs)).Sample(static bytes => RoundTrip(RunLengthFilter.Encode, KnownName.RunLengthDecode, bytes));
+        Gen.Frequency((1, FuzzInputs.Bytes), (1, Runs)).Sample(static bytes =>
+            RoundTrip(static (input, ref output) => SpanFilterCoding.EncodeRunLength(input, ref output, CancellationToken.None), KnownName.RunLengthDecode, bytes));
 
     /// <summary>FlateDecode returns the bytes its encoder wrote.</summary>
     [Test]
@@ -103,7 +109,7 @@ public sealed class FilterFuzzTests
             var encoded = default(PooledBuffer);
             try
             {
-                LzwEncoder.Encode(bytes, earlyChange, ref encoded);
+                PdfLzw.EncodeTo(bytes, ref encoded, earlyChange, CancellationToken.None);
                 var parameters = new PdfDictionary(null);
                 parameters.Add(KnownName.EarlyChange, PdfValue.FromInteger(earlyChange));
                 return FilterRoundTrip.Decode(KnownName.LZWDecode, parameters, encoded.ToArray()).AsSpan().SequenceEqual(bytes);
@@ -122,7 +128,7 @@ public sealed class FilterFuzzTests
             var encoded = default(PooledBuffer);
             try
             {
-                PngPredictorEncoder.Encode(image.Samples, RowBytes(image.Columns, image.Colors, image.Bits), PngPredictorEncoder.GetPixelBytes(image.Colors, image.Bits), predictor, ref encoded);
+                PredictorTestEncoding.Encode(image.Samples, predictor, image.Columns, image.Colors, image.Bits, ref encoded);
                 return Unpredict(image, predictor, encoded.ToArray()).AsSpan().SequenceEqual(image.Samples);
             }
             finally
@@ -139,7 +145,7 @@ public sealed class FilterFuzzTests
             var encoded = default(PooledBuffer);
             try
             {
-                TiffPredictorEncoder.Encode(image.Samples, RowBytes(image.Columns, image.Colors, image.Bits), image.Colors, image.Bits, ref encoded);
+                PredictorTestEncoding.Encode(image.Samples, TiffPredictor, image.Columns, image.Colors, image.Bits, ref encoded);
                 return Unpredict(image, TiffPredictor, encoded.ToArray()).AsSpan().SequenceEqual(image.Samples);
             }
             finally

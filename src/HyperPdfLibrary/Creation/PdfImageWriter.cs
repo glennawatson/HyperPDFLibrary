@@ -4,8 +4,8 @@
 
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
+using HyperCodecs.Images.Jpeg;
 using HyperPdfLibrary.Graphics.Images;
-using HyperPdfLibrary.Graphics.Images.Jpeg;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Writing;
 
@@ -103,26 +103,35 @@ public static class PdfImageWriter
         return new(id, info.Width, info.Height);
     }
 
-    /// <summary>Adds a raster image as a JPEG, encoded with the managed encoder. A BGRA image becomes an RGB JPEG with a gray soft mask for its alpha.</summary>
+    /// <summary>
+    /// Adds a raster image as a JPEG, encoded with the HyperCodecs JPEG writer. A BGRA image becomes an RGB JPEG with a gray
+    /// soft mask for its alpha.
+    /// </summary>
     /// <param name="sink">The document.</param>
     /// <param name="image">The pixels: gray, RGB or BGRA.</param>
-    /// <param name="jpeg">How to code the JPEG.</param>
+    /// <param name="jpeg">The JPEG quality, restart interval, Huffman table and scan choices.</param>
+    /// <param name="subsampling">How much colour detail a colour image keeps; gray images ignore it.</param>
     /// <param name="options">The colour space and interpolation.</param>
     /// <param name="cancellationToken">Cancels the encoding between steps.</param>
     /// <returns>The image.</returns>
     /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The size is not positive.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The size is not positive, or a JPEG option is out of range.</exception>
     /// <exception cref="ArgumentException">The pixels do not fill the image, the image is bilevel, or the colour space has a different component count.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
-    public static PdfCreatedImage AddRasterAsJpeg(IPdfObjectSink sink, PdfRasterImage image, PdfJpegOptions jpeg, PdfImageOptions options, CancellationToken cancellationToken)
+    public static PdfCreatedImage AddRasterAsJpeg(
+        IPdfObjectSink sink,
+        PdfRasterImage image,
+        JpegEncodingOptions jpeg,
+        JpegChromaSubsampling subsampling,
+        PdfImageOptions options,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(sink);
         ArgumentNullException.ThrowIfNull(image);
-        ArgumentNullException.ThrowIfNull(jpeg);
         ArgumentNullException.ThrowIfNull(options);
         image.Validate();
         cancellationToken.ThrowIfCancellationRequested();
-        var id = RasterImageEncoder.AddJpeg(sink, image, jpeg, options, cancellationToken);
+        var id = RasterImageEncoder.AddJpeg(sink, image, jpeg, subsampling, options, cancellationToken);
         return new(id, image.Width, image.Height);
     }
 

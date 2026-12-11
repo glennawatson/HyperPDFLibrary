@@ -16,9 +16,6 @@
 
   <!-- The test file builders the benchmarks share with the library tests. -->
   <ItemGroup>
-    <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Graphics\Jpx\JpxTest*.cs" Link="Jpx\%(Filename)%(Extension)" />
-    <Compile Include="..\..\tools\JpxHtTableBuilder.cs" Link="Jpx\JpxHtTableBuilder.cs" />
-    <EmbeddedResource Include="..\..\HyperPdfLibrary\Graphics\Images\Jpx\Data\T814CxtVlc.txt" LogicalName="T814CxtVlc.txt" />
     <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Editing\CarryTestDocuments.cs" Link="Editing\CarryTestDocuments.cs" />
     <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Editing\EditingTestDocuments.cs" Link="Editing\EditingTestDocuments.cs" />
     <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Rendering\RenderTestPdf.cs" Link="Rendering\RenderTestPdf.cs" />

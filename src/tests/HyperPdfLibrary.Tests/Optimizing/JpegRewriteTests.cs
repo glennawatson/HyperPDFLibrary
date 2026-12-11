@@ -2,6 +2,8 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Buffers;
+using HyperCodecs.Images.Jpeg;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Objects;
@@ -34,33 +36,6 @@ public sealed class JpegRewriteTests
     /// <summary>The entries of a JPEG-coded RGB image.</summary>
     private const string JpegEntries = "/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode";
 
-    /// <summary>Four bytes that do not start a JPEG.</summary>
-    private static readonly byte[] NotJpeg = [0x01, 0x02, 0x03, 0x04];
-
-    /// <summary>The quality estimate follows the quality the encoder was given.</summary>
-    /// <param name="quality">The encoder's quality.</param>
-    /// <returns>A task.</returns>
-    [Test]
-    [Arguments(30)]
-    [Arguments(50)]
-    [Arguments(80)]
-    [Arguments(95)]
-    public async Task EstimateFollowsEncoderQuality(int quality)
-    {
-        var jpeg = Encode(quality);
-
-        await Assert.That(Math.Abs(JpegQualityEstimate.Estimate(jpeg) - quality)).IsLessThanOrEqualTo(EstimateTolerance);
-    }
-
-    /// <summary>Data that is not a JPEG has no estimate.</summary>
-    /// <returns>A task.</returns>
-    [Test]
-    public async Task NonJpegHasNoEstimate()
-    {
-        await Assert.That(JpegQualityEstimate.Estimate(NotJpeg)).IsEqualTo(-1);
-        await Assert.That(JpegQualityEstimate.Estimate([])).IsEqualTo(-1);
-    }
-
     /// <summary>A high quality JPEG that is not downsampled is written again at the lower quality, smaller.</summary>
     /// <returns>A task.</returns>
     [Test]
@@ -73,7 +48,7 @@ public sealed class JpegRewriteTests
 
         await Assert.That(result.Bytes.Length).IsLessThan(source.Length);
         await Assert.That(image.Dictionary.GetInt32(KnownName.Width)).IsEqualTo(Side);
-        await Assert.That(JpegQualityEstimate.Estimate(image.CopyRawData())).IsLessThanOrEqualTo(PdfOptimizeOptions.Balanced.JpegQuality + EstimateTolerance);
+        await Assert.That(Estimate(image.CopyRawData())).IsLessThanOrEqualTo(PdfOptimizeOptions.Balanced.JpegQuality + EstimateTolerance);
     }
 
     /// <summary>A JPEG already at or below the quality asked for is left as it was.</summary>
@@ -85,7 +60,7 @@ public sealed class JpegRewriteTests
 
         var result = OptimizerTestKit.Optimize(source, PdfOptimizeOptions.Balanced);
 
-        await Assert.That(JpegQualityEstimate.Estimate(FirstImage(result.Bytes).CopyRawData())).IsEqualTo(JpegQualityEstimate.Estimate(FirstImage(source).CopyRawData()));
+        await Assert.That(Estimate(FirstImage(result.Bytes).CopyRawData())).IsEqualTo(Estimate(FirstImage(source).CopyRawData()));
         await Assert.That(OptimizerTestKit.MaxDifference(OptimizerTestKit.Render(source), OptimizerTestKit.Render(result.Bytes))).IsEqualTo(0);
     }
 
@@ -98,7 +73,7 @@ public sealed class JpegRewriteTests
 
         var result = OptimizerTestKit.Optimize(source, PdfOptimizeOptions.KeepQuality);
 
-        await Assert.That(JpegQualityEstimate.Estimate(FirstImage(result.Bytes).CopyRawData())).IsEqualTo(JpegQualityEstimate.Estimate(FirstImage(source).CopyRawData()));
+        await Assert.That(Estimate(FirstImage(result.Bytes).CopyRawData())).IsEqualTo(Estimate(FirstImage(source).CopyRawData()));
         await Assert.That(OptimizerTestKit.MaxDifference(OptimizerTestKit.Render(source), OptimizerTestKit.Render(result.Bytes))).IsEqualTo(0);
     }
 
@@ -109,19 +84,23 @@ public sealed class JpegRewriteTests
     {
         var samples = OptimizerSamples.PhotoPixels(Side, Side);
         var pixels = default(PooledBuffer);
-        var jpeg = default(PooledBuffer);
         try
         {
             ImagePixels.FromSamples(samples, Rgb, Side * Side, ref pixels);
-            ImagePixels.EncodeJpeg(pixels.WrittenSpan, new(Side, Side, Rgb), new() { Quality = quality }, ref jpeg, new(), CancellationToken.None);
-            return jpeg.ToArray();
+            var jpeg = new ArrayBufferWriter<byte>();
+            ImagePixels.EncodeJpeg(pixels.WrittenSpan, new(Side, Side, Rgb), new(quality, 0), JpegChromaSubsampling.Yuv420, jpeg, CancellationToken.None);
+            return jpeg.WrittenSpan.ToArray();
         }
         finally
         {
             pixels.Dispose();
-            jpeg.Dispose();
         }
     }
+
+    /// <summary>Estimates the quality a JPEG was saved at.</summary>
+    /// <param name="jpeg">The JPEG file.</param>
+    /// <returns>The estimated quality, or -1 when it has no estimate.</returns>
+    private static int Estimate(byte[] jpeg) => JpegQuality.TryEstimate(jpeg, out var quality, CancellationToken.None) ? quality : -1;
 
     /// <summary>Builds a page that draws a JPEG.</summary>
     /// <param name="jpeg">The JPEG file.</param>

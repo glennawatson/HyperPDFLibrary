@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
+using HyperCodecs.Images;
 using HyperPdfLibrary.Graphics.Colors;
 
 namespace HyperPdfLibrary.Graphics.Images;
@@ -17,18 +18,6 @@ internal readonly record struct SampleUnpacker
 {
     /// <summary>The bits in a byte.</summary>
     private const int ByteBits = 8;
-
-    /// <summary>The bits of a 16-bit sample.</summary>
-    private const int WideBits = 16;
-
-    /// <summary>The bytes of a 16-bit sample.</summary>
-    private const int WideBytes = 2;
-
-    /// <summary>The largest 16-bit sample.</summary>
-    private const int MaxWide = ushort.MaxValue;
-
-    /// <summary>Half of <see cref="MaxWide"/>, for rounding.</summary>
-    private const int HalfWide = MaxWide / 2;
 
     /// <summary>The bits per sample.</summary>
     private readonly int _bits;
@@ -88,105 +77,14 @@ internal readonly record struct SampleUnpacker
     /// <param name="width">The pixels in the row.</param>
     internal void Unpack(ReadOnlySpan<byte> row, Span<byte> samples, Span<byte> alpha, int width)
     {
+        var tables = _lookup.AsSpan(0, _components * PixelConverter.LookupSize);
+        var count = width * _components;
         if (_colorKey is not null)
         {
-            UnpackKeyed(row, samples, alpha, width);
+            PackedSamples.Unpack(row, _bits, tables, _colorKey, samples[..count], alpha[..width]);
             return;
         }
 
-        if (_bits == ByteBits)
-        {
-            UnpackBytes(row, samples, width);
-            return;
-        }
-
-        UnpackGeneric(row, samples, width);
-    }
-
-    /// <summary>Reads one raw sample.</summary>
-    /// <param name="row">The packed row.</param>
-    /// <param name="index">The sample index in the row.</param>
-    /// <returns>The raw value.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ReadRaw(ReadOnlySpan<byte> row, int index)
-    {
-        switch (_bits)
-        {
-            case ByteBits:
-            {
-                return row[index];
-            }
-
-            case WideBits:
-            {
-                var pair = row.Slice(index * WideBytes, WideBytes);
-                return (pair[0] << ByteBits) | pair[1];
-            }
-
-            default:
-            {
-                var bit = index * _bits;
-                return (row[bit / ByteBits] >> (ByteBits - _bits - (bit % ByteBits))) & ((1 << _bits) - 1);
-            }
-        }
-    }
-
-    /// <summary>Reduces a raw sample to the table's index range.</summary>
-    /// <param name="raw">The raw sample.</param>
-    /// <returns>The index.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int Reduce(int raw) => _bits == WideBits ? ((raw * PixelConverter.MaxByte) + HalfWide) / MaxWide : raw;
-
-    /// <summary>Unpacks 8-bit samples through the table.</summary>
-    /// <param name="row">The packed row.</param>
-    /// <param name="samples">Receives the samples.</param>
-    /// <param name="width">The pixels in the row.</param>
-    private void UnpackBytes(ReadOnlySpan<byte> row, Span<byte> samples, int width)
-    {
-        var count = width * _components;
-        for (var c = 0; c < _components; c++)
-        {
-            var table = _lookup.AsSpan(c * PixelConverter.LookupSize, PixelConverter.LookupSize);
-            for (var i = c; i < count; i += _components)
-            {
-                samples[i] = table[row[i]];
-            }
-        }
-    }
-
-    /// <summary>Unpacks samples of any depth through the table.</summary>
-    /// <param name="row">The packed row.</param>
-    /// <param name="samples">Receives the samples.</param>
-    /// <param name="width">The pixels in the row.</param>
-    private void UnpackGeneric(ReadOnlySpan<byte> row, Span<byte> samples, int width)
-    {
-        var count = width * _components;
-        for (var i = 0; i < count; i++)
-        {
-            samples[i] = _lookup[((i % _components) * PixelConverter.LookupSize) + Reduce(ReadRaw(row, i))];
-        }
-    }
-
-    /// <summary>Unpacks samples and tests each pixel against the colour key.</summary>
-    /// <param name="row">The packed row.</param>
-    /// <param name="samples">Receives the samples.</param>
-    /// <param name="alpha">Receives the per-pixel alpha.</param>
-    /// <param name="width">The pixels in the row.</param>
-    private void UnpackKeyed(ReadOnlySpan<byte> row, Span<byte> samples, Span<byte> alpha, int width)
-    {
-        var key = _colorKey!;
-        for (var p = 0; p < width; p++)
-        {
-            var keyed = true;
-            for (var c = 0; c < _components; c++)
-            {
-                var index = (p * _components) + c;
-                var raw = ReadRaw(row, index);
-                keyed &= raw >= key[PdfColorSpace.PairSize * c] && raw <= key[(PdfColorSpace.PairSize * c) + 1];
-                samples[index] = _lookup[(c * PixelConverter.LookupSize) + Reduce(raw)];
-            }
-
-            alpha[p] = keyed ? (byte)0 : (byte)PixelConverter.MaxByte;
-        }
+        PackedSamples.Unpack(row, _bits, tables, samples[..count]);
     }
 }

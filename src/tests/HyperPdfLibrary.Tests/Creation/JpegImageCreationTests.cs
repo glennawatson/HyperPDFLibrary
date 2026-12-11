@@ -2,10 +2,10 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Buffers;
+using HyperCodecs.Images.Jpeg;
 using HyperPdfLibrary.Creation;
-using HyperPdfLibrary.Graphics.Colors;
 using HyperPdfLibrary.Graphics.Images;
-using HyperPdfLibrary.Graphics.Images.Jpeg;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Tests.Graphics.Jpeg;
 
@@ -19,9 +19,6 @@ public sealed class JpegImageCreationTests
 
     /// <summary>The height of the test pictures.</summary>
     private const int Height = 32;
-
-    /// <summary>The bits per sample of the image header.</summary>
-    private const int SampleBits = 8;
 
     /// <summary>The bytes of a BGRA pixel.</summary>
     private const int BgraBytes = 4;
@@ -53,6 +50,9 @@ public sealed class JpegImageCreationTests
     /// <summary>The components of the CMYK picture.</summary>
     private const int InkComponents = 4;
 
+    /// <summary>The JPEG coding of the created images.</summary>
+    private static readonly JpegEncodingOptions Jpeg = new(HighQuality, 0);
+
     /// <summary>Gray and RGB rasters are stored as DCTDecode images of the same size.</summary>
     /// <param name="format">The raster format.</param>
     /// <param name="space">The expected colour space.</param>
@@ -62,10 +62,10 @@ public sealed class JpegImageCreationTests
     [Arguments(PdfRasterFormat.Rgb24, KnownName.DeviceRGB)]
     public async Task RastersAreStoredAsJpeg(PdfRasterFormat format, KnownName space)
     {
-        var pixels = JpegEncodeSamples.Pixels(format == PdfRasterFormat.Gray8 ? PdfJpegPixelFormat.Gray8 : PdfJpegPixelFormat.Rgb24, Width, Height);
+        var pixels = JpegEncodeSamples.Pixels(format == PdfRasterFormat.Gray8 ? JpegSampleLayout.Gray8 : JpegSampleLayout.Rgb24, Width, Height);
         var sink = new ListSink();
 
-        var created = PdfImageWriter.AddRasterAsJpeg(sink, new(format, Width, Height, pixels), PdfJpegOptions.Default, PdfImageOptions.Default, CancellationToken.None);
+        var created = PdfImageWriter.AddRasterAsJpeg(sink, new(format, Width, Height, pixels), Jpeg, JpegChromaSubsampling.Yuv420, PdfImageOptions.Default, CancellationToken.None);
 
         var stream = sink.GetStream(created.Id);
         await Assert.That(stream.Dictionary.IsName(KnownName.Filter, KnownName.DCTDecode)).IsTrue();
@@ -84,7 +84,7 @@ public sealed class JpegImageCreationTests
     [Arguments(false)]
     public async Task BgraRastersGetASoftMaskOnlyWhenTransparent(bool transparent)
     {
-        var pixels = JpegEncodeSamples.Pixels(PdfJpegPixelFormat.Bgra32, Width, Height);
+        var pixels = JpegEncodeSamples.Pixels(JpegSampleLayout.Bgra32, Width, Height);
         if (transparent)
         {
             pixels[BgraBytes - 1] = HalfAlpha;
@@ -92,7 +92,7 @@ public sealed class JpegImageCreationTests
 
         var sink = new ListSink();
 
-        var created = PdfImageWriter.AddRasterAsJpeg(sink, new(PdfRasterFormat.Bgra32, Width, Height, pixels), PdfJpegOptions.Default, PdfImageOptions.Default, CancellationToken.None);
+        var created = PdfImageWriter.AddRasterAsJpeg(sink, new(PdfRasterFormat.Bgra32, Width, Height, pixels), Jpeg, JpegChromaSubsampling.Yuv420, PdfImageOptions.Default, CancellationToken.None);
 
         var stream = sink.GetStream(created.Id);
         await Assert.That(stream.Dictionary.IsName(KnownName.Filter, KnownName.DCTDecode)).IsTrue();
@@ -106,7 +106,7 @@ public sealed class JpegImageCreationTests
     {
         var image = new PdfRasterImage(PdfRasterFormat.Bilevel1, Width, Height, new byte[(Width / ByteBits) * Height]);
 
-        await Assert.That(() => PdfImageWriter.AddRasterAsJpeg(new ListSink(), image, PdfJpegOptions.Default, PdfImageOptions.Default, CancellationToken.None)).Throws<ArgumentException>();
+        await Assert.That(() => PdfImageWriter.AddRasterAsJpeg(new ListSink(), image, Jpeg, JpegChromaSubsampling.Yuv420, PdfImageOptions.Default, CancellationToken.None)).Throws<ArgumentException>();
     }
 
     /// <summary>A CMYK picture written with the encoder and added with the writer comes back as the colours it was made from.</summary>
@@ -114,23 +114,15 @@ public sealed class JpegImageCreationTests
     [Test]
     public async Task CmykJpegRoundTripsThroughThePdfColourPipeline()
     {
-        var ink = JpegEncodeSamples.Patches(PdfJpegPixelFormat.Cmyk32, Width, Height);
-        var jpeg = PdfJpegEncoder.Encode(ink, PdfJpegPixelFormat.Cmyk32, Width, Height, new() { Quality = HighQuality }, CancellationToken.None);
+        var ink = JpegEncodeSamples.Patches(JpegSampleLayout.Cmyk32, Width, Height);
+        var output = new ArrayBufferWriter<byte>();
+        JpegEncoder.EncodeCyanMagentaYellowBlack32(ink, new(Width, Height), HighQuality, output, CancellationToken.None);
+        var jpeg = output.WrittenSpan.ToArray();
         var sink = new ListSink();
 
         var created = PdfImageWriter.AddJpeg(sink, jpeg);
 
-        var stream = sink.GetStream(created.Id);
-        var decode = stream.Dictionary.GetArray(KnownName.Decode)!;
-        var inverted = new float[decode.Count];
-        for (var i = 0; i < inverted.Length; i++)
-        {
-            inverted[i] = decode.GetInt32(i);
-        }
-
-        var header = new ImageHeader(Width, Height, SampleBits, false, false, PdfColorSpace.DeviceCmyk, inverted, null);
-
-        var image = JpegImageDecoder.Decode(header, jpeg, JpegInfo.NoColorTransform);
+        var image = PdfImageDecoder.Decode(sink.GetStream(created.Id));
 
         await Assert.That(image).IsNotNull();
         const int offset = ((Height / Quarter) * Width * BgraBytes) + ((Width / Quarter) * BgraBytes);
@@ -138,6 +130,6 @@ public sealed class JpegImageCreationTests
         var overBlue = image.Pixels[offset + Red] - image.Pixels[offset + Blue];
         await Assert.That(overGreen).IsGreaterThan(RedLead);
         await Assert.That(overBlue).IsGreaterThan(RedLead);
-        await Assert.That(JpegMarkers.ReadComponentCount(jpeg)).IsEqualTo(InkComponents);
+        await Assert.That(JpegMarkers.TryReadInfo(jpeg, out var written) ? written.Components : 0).IsEqualTo(InkComponents);
     }
 }

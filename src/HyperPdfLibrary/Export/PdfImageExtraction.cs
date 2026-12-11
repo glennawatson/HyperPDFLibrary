@@ -2,8 +2,10 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Buffers;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using HyperCodecs.Images.Png;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Graphics.Images;
 using HyperPdfLibrary.Objects;
@@ -22,6 +24,9 @@ public static class PdfImageExtraction
 {
     /// <summary>The deepest nesting of forms that is followed, so a form that draws itself cannot loop.</summary>
     private const int MaxFormDepth = 8;
+
+    /// <summary>The bytes in a BGRA pixel.</summary>
+    private const int BgraBytes = 4;
 
     /// <summary>Gets the images a page draws.</summary>
     /// <param name="document">The document.</param>
@@ -152,7 +157,38 @@ public static class PdfImageExtraction
         var pixels = image.Stream is { } stream
             ? PdfImageDecoder.Decode(stream, resources, cancellationToken)
             : PdfImageDecoder.DecodeInline(image.Dictionary, image.InlineData, resources, cancellationToken);
-        return pixels is null || pixels.Pixels.Length == 0 || pixels.UnsupportedCodec != Filters.PdfImageCodec.None ? null : new("png", PdfPngWriter.Encode(pixels, cancellationToken));
+        return pixels is null || pixels.Pixels.Length == 0 || pixels.UnsupportedCodec != Filters.PdfImageCodec.None ? null : new("png", EncodePng(pixels, cancellationToken));
+    }
+
+    /// <summary>Encodes a decoded image as a PNG file: grey or coverage as grey, and colour from its premultiplied BGRA.</summary>
+    /// <param name="image">The decoded image.</param>
+    /// <param name="cancellationToken">Cancels the encoding.</param>
+    /// <returns>The file's bytes.</returns>
+    private static byte[] EncodePng(PdfImageData image, CancellationToken cancellationToken)
+    {
+        if (!image.IsGray && !image.IsStencilMask)
+        {
+            return PdfRasterFiles.EncodePremultipliedBgra(image.Pixels, image.Width, image.Height, image.Width * BgraBytes, cancellationToken);
+        }
+
+        var count = image.Width * image.Height;
+        var gray = image.Pixels.AsSpan(0, count);
+        byte[]? inverted = null;
+        if (image.IsStencilMask)
+        {
+            // A stencil's coverage is where paint goes, so full coverage shows as black.
+            inverted = new byte[count];
+            for (var i = 0; i < count; i++)
+            {
+                inverted[i] = (byte)(byte.MaxValue - gray[i]);
+            }
+
+            gray = inverted;
+        }
+
+        var output = new ArrayBufferWriter<byte>();
+        PngEncoder.EncodeGrayscale(gray, new(image.Width, image.Height), image.Width, PngGrayscaleDepth.Eight, false, output, cancellationToken);
+        return output.WrittenSpan.ToArray();
     }
 
     /// <summary>Pairs wrapped data with its extension.</summary>

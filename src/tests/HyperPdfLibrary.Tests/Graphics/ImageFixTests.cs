@@ -141,9 +141,9 @@ public sealed class ImageFixTests
     public async Task PlaneResamplingAveragesAndEnlarges()
     {
         var shrunk = new byte[1];
-        ImageAlpha.ResamplePlane([0x00, 0x64, 0x64, 0xC8], MaskSide, MaskSide, shrunk, 1, 1);
+        ImageAlpha.ResamplePlane([0x00, 0x64, 0x64, 0xC8], MaskSide, MaskSide, shrunk, 1, 1, CancellationToken.None);
         var grown = new byte[MaskSide * MaskSide];
-        ImageAlpha.ResamplePlane([Constant], 1, 1, grown, MaskSide, MaskSide);
+        ImageAlpha.ResamplePlane([Constant], 1, 1, grown, MaskSide, MaskSide, CancellationToken.None);
         var expected = new byte[grown.Length];
         expected.AsSpan().Fill(Constant);
 

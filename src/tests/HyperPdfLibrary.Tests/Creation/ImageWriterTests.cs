@@ -2,10 +2,12 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using HyperCodecs.Images;
+using HyperCodecs.Images.Jpeg2000;
 using HyperPdfLibrary.Creation;
 using HyperPdfLibrary.Graphics.Images;
 using HyperPdfLibrary.Objects;
-using HyperPdfLibrary.Tests.Graphics.Jpx;
+using HyperPdfLibrary.Tests.Graphics;
 
 namespace HyperPdfLibrary.Tests.Creation;
 
@@ -211,10 +213,10 @@ public sealed class ImageWriterTests
         var pixels = CreatePixels(Width * Height * bytesPerPixel);
         var sink = new ListSink();
 
-        var image = PdfImageWriter.AddRaster(sink, new(format, Width, Height, pixels), new PdfImageOptions { Jpeg2000 = PdfJpxOptions.Lossless }, CancellationToken.None);
+        var image = PdfImageWriter.AddRaster(sink, new(format, Width, Height, pixels), new PdfImageOptions { Jpeg2000 = Jpeg2000EncodingOptions.Default }, CancellationToken.None);
 
         var stream = sink.GetStream(image.Id);
-        var planes = JpxDecoderTests.DecodePlanes(stream.CopyRawData());
+        var planes = Jpeg2000Planes.Decode(stream.CopyRawData(), CancellationToken.None);
         await Assert.That(stream.Dictionary.IsName(KnownName.Filter, KnownName.JPXDecode)).IsTrue();
         await Assert.That(planes).IsNotNull();
         for (var c = 0; c < bytesPerPixel; c++)
@@ -265,7 +267,7 @@ public sealed class ImageWriterTests
         await Assert.That(parameters.GetInt32(KnownName.Columns)).IsEqualTo(Width);
         await Assert.That(stream.Dictionary.GetInt32(KnownName.BitsPerComponent)).IsEqualTo(1);
         var decoded = new byte[rows.Length];
-        CcittFaxDecoder.Decode(stream.CopyRawData(), new(-1, Width, Height, false, false, false, true), Width, Height, decoded);
+        _ = CcittFax.DecodePdfRaster(stream.CopyRawData(), decoded, CcittDecodeParameters.ForImage(parameters, new(Width, Height)), new(Width, Height), CancellationToken.None);
         await Assert.That(MaskPadding(decoded)).IsEquivalentTo(MaskPadding(rows));
     }
 
@@ -288,7 +290,7 @@ public sealed class ImageWriterTests
         var parameters = stream.Dictionary.GetDictionary(KnownName.DecodeParms)!;
         await Assert.That(parameters.GetInt32(KnownName.K)).IsEqualTo(expectedK);
         var decoded = new byte[rows.Length];
-        CcittFaxDecoder.Decode(stream.CopyRawData(), CcittParameters.FromDictionary(parameters), Width, Height, decoded);
+        _ = CcittFax.DecodePdfRaster(stream.CopyRawData(), decoded, CcittDecodeParameters.ForImage(parameters, new(Width, Height)), new(Width, Height), CancellationToken.None);
         await Assert.That(MaskPadding(decoded)).IsEquivalentTo(MaskPadding(rows));
     }
 

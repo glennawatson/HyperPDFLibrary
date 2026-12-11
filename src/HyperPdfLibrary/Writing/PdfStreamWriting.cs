@@ -150,7 +150,7 @@ internal static class PdfStreamWriting
                 data = decoded.WrittenSpan;
             }
 
-            StreamEncoder.Encode(policy.Encoding, data, policy.Level, ref compressed);
+            StreamEncoder.Encode(policy.Encoding, data, policy.Level, ref compressed, probe.CancellationToken);
             var armoured = StreamEncoder.IsTextArmoured(policy.Encoding);
             if (!armoured && compressed.Length >= original.Length && !probe.HasRepairs)
             {

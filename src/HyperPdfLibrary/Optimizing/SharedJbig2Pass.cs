@@ -2,9 +2,10 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Buffers;
 using System.Globalization;
+using HyperCodecs.Images;
 using HyperPdfLibrary.Filters;
-using HyperPdfLibrary.Graphics.Images.Jbig2.Encoding;
 using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Optimizing;
@@ -18,12 +19,6 @@ internal static class SharedJbig2Pass
 {
     /// <summary>The fewest images worth sharing a dictionary.</summary>
     private const int MinimumImages = 2;
-
-    /// <summary>The fixed settings for lossless shared symbol selection.</summary>
-    private static readonly Jbig2EncodeOptions SharedOptions = new() { Mode = Jbig2EncodeMode.Smallest };
-
-    /// <summary>The fixed settings for explicitly requested lossy sharing.</summary>
-    private static readonly Jbig2EncodeOptions LossyOptions = new() { Mode = Jbig2EncodeMode.LossySymbolMerging };
 
     /// <summary>Codes the document's 1-bit images with a shared dictionary when that is smaller.</summary>
     /// <param name="store">The working copy's objects.</param>
@@ -39,15 +34,14 @@ internal static class SharedJbig2Pass
             return;
         }
 
-        var (inputs, separate) = CreateInputs(candidates, store.ScratchPools, cancellationToken);
-        var best = Jbig2Encoder.EncodeShared(inputs, SharedOptions, cancellationToken);
-        if (mode == PdfJbig2Mode.Lossy)
+        var separate = SeparateBytes(candidates, cancellationToken);
+        var best = EncodeShared(candidates, false, cancellationToken);
+        if (mode == PdfJbig2Mode.Lossy && EncodeShared(candidates, true, cancellationToken) is { } lossy && (best is null || lossy.Total < best.Total))
         {
-            var lossy = Jbig2Encoder.EncodeShared(inputs, LossyOptions, cancellationToken);
-            best = Total(lossy) < Total(best) ? lossy : best;
+            best = lossy;
         }
 
-        if (best.Globals.Length == 0 || Total(best) >= separate)
+        if (best is null || best.Total >= separate)
         {
             return;
         }
@@ -55,49 +49,64 @@ internal static class SharedJbig2Pass
         Apply(store, candidates, best, report);
     }
 
-    /// <summary>Builds shared inputs and measures separate codings without keeping unused output copies.</summary>
+    /// <summary>Codes the images with one shared symbol dictionary.</summary>
     /// <param name="candidates">The source images and their decoded rows.</param>
-    /// <param name="pools">The document's original encoding owner.</param>
-    /// <param name="cancellationToken">Cancels between images and encoding segments.</param>
-    /// <returns>The shared inputs and their separate byte cost.</returns>
-    private static SharedInputs CreateInputs(List<SharedCandidate> candidates, ScratchPools pools, CancellationToken cancellationToken)
+    /// <param name="lossy">Whether glyphs that differ by a few pixels may share a symbol.</param>
+    /// <param name="cancellationToken">Cancels the encode.</param>
+    /// <returns>The coding, or <see langword="null"/> when a shared dictionary would not make the images smaller.</returns>
+    private static SharedCoding? EncodeShared(List<SharedCandidate> candidates, bool lossy, CancellationToken cancellationToken)
     {
-        var inputs = new Jbig2PageInput[candidates.Count];
-        var data = default(PooledBuffer);
-        var globals = default(PooledBuffer);
-        long separate = 0;
-        try
+        var outputs = new ArrayBufferWriter<byte>[candidates.Count];
+        var pages = new Jbig2BilevelPage[candidates.Count];
+        for (var i = 0; i < pages.Length; i++)
         {
-            for (var i = 0; i < inputs.Length; i++)
+            var (_, _, rows, width, height) = candidates[i];
+            outputs[i] = new();
+            pages[i] = new(rows, new(width, height), outputs[i]);
+        }
+
+        var globals = new ArrayBufferWriter<byte>();
+        var isLossless = true;
+        if (lossy)
+        {
+            var coding = Jbig2Images.EncodeApproximateEmbeddedBilevel(pages, globals, BilevelJbig2.LossyPixelsPerSymbol, cancellationToken);
+            if (coding == Jbig2BilevelEncoding.Independent)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var (_, stream, rows, width, height) = candidates[i];
-                inputs[i] = new(rows, width, height);
-                _ = Jbig2Encoder.EncodeInto(rows, new(new(width, height), Jbig2EncodeOptions.Default), ref data, ref globals, pools, cancellationToken);
-                separate += Math.Min(stream.RawLength, data.Length);
+                return null;
             }
 
-            return new(inputs, separate);
+            isLossless = coding == Jbig2BilevelEncoding.SharedLossless;
         }
-        finally
+        else if (!Jbig2Images.EncodeSmallestEmbeddedBilevel(pages, globals, cancellationToken))
         {
-            data.Dispose();
-            globals.Dispose();
+            return null;
         }
+
+        var data = new byte[outputs.Length][];
+        long total = globals.WrittenCount;
+        for (var i = 0; i < data.Length; i++)
+        {
+            data[i] = outputs[i].WrittenSpan.ToArray();
+            total += data[i].Length;
+        }
+
+        return new(globals.WrittenSpan.ToArray(), data, isLossless, total);
     }
 
-    /// <summary>Gets the bytes of a shared coding.</summary>
-    /// <param name="encoding">The coding.</param>
-    /// <returns>The globals and all images.</returns>
-    private static long Total(Jbig2SharedEncoding encoding)
+    /// <summary>Measures the bytes the images take when each is stored as it is or coded on its own, whichever is smaller.</summary>
+    /// <param name="candidates">The source images and their decoded rows.</param>
+    /// <param name="cancellationToken">Cancels between images.</param>
+    /// <returns>The separate byte cost.</returns>
+    private static long SeparateBytes(List<SharedCandidate> candidates, CancellationToken cancellationToken)
     {
-        long total = encoding.Globals.Length;
-        foreach (var page in encoding.Pages)
+        long separate = 0;
+        foreach (var (_, stream, rows, width, height) in candidates)
         {
-            total += page.Length;
+            var coding = BilevelJbig2.Choose(rows, width, height, PdfJbig2Mode.Lossless, stream.RawLength, cancellationToken);
+            separate += coding?.Data.Length ?? stream.RawLength;
         }
 
-        return total;
+        return separate;
     }
 
     /// <summary>Finds the drawn 1-bit images that are not masks and reads their rows.</summary>
@@ -193,7 +202,7 @@ internal static class SharedJbig2Pass
     /// <param name="candidates">The images.</param>
     /// <param name="encoding">The shared coding.</param>
     /// <param name="report">The report.</param>
-    private static void Apply(PdfObjectStore store, List<SharedCandidate> candidates, Jbig2SharedEncoding encoding, OptimizeReportBuilder report)
+    private static void Apply(PdfObjectStore store, List<SharedCandidate> candidates, SharedCoding encoding, OptimizeReportBuilder report)
     {
         var globals = StoreEditing.Add(store, PdfValue.FromStream(new(new PdfDictionary(store), encoding.Globals)));
         var coding = encoding.IsLossless ? "losslessly" : "with lossy symbol merging";
@@ -214,8 +223,10 @@ internal static class SharedJbig2Pass
         }
     }
 
-    /// <summary>The page inputs and cost of coding them independently.</summary>
-    /// <param name="Pages">The shared page inputs.</param>
-    /// <param name="SeparateBytes">The total separate byte cost.</param>
-    private readonly record struct SharedInputs(Jbig2PageInput[] Pages, long SeparateBytes);
+    /// <summary>The images coded with one shared symbol dictionary.</summary>
+    /// <param name="Globals">The /JBIG2Globals stream bytes.</param>
+    /// <param name="Pages">Each image's stream bytes, in candidate order.</param>
+    /// <param name="IsLossless">Whether every pixel is kept.</param>
+    /// <param name="Total">The bytes of the globals and every image.</param>
+    private sealed record SharedCoding(byte[] Globals, byte[][] Pages, bool IsLossless, long Total);
 }

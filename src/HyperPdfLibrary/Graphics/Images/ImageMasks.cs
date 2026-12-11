@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using HyperCodecs.Images;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Graphics.Colors;
 using HyperPdfLibrary.Objects;
@@ -39,7 +40,15 @@ internal static class ImageMasks
         if (width != image.Width || height != image.Height)
         {
             pixels = PixelMemory.Allocate((long)width * height * PixelConverter.BytesPerPixel, out pinned);
-            ImageAlpha.UpscaleBgra(image.Pixels, image.Width, image.Height, pixels, width, height);
+
+            // The image is opaque here, so the premultiplied layout interpolates its colours as they are.
+            ImageEdits.ResizeBilinear(
+                image.Pixels,
+                new(image.Width, image.Height),
+                new(width, height),
+                ImageResampleLayout.PremultipliedBlueGreenRedAlpha8,
+                pixels.AsSpan(0, width * height * PixelConverter.BytesPerPixel),
+                CancellationToken.None);
         }
 
         var count = mask.Width * mask.Height;
@@ -50,7 +59,7 @@ internal static class ImageMasks
         {
             ExtractPlane(mask, plane.AsSpan(0, count));
             var alphaSpan = alpha.AsSpan(0, width * height);
-            ImageAlpha.ResamplePlane(plane, mask.Width, mask.Height, alphaSpan, width, height);
+            ImageAlpha.ResamplePlane(plane, mask.Width, mask.Height, alphaSpan, width, height, CancellationToken.None);
             if (matte is { } color)
             {
                 ImageAlpha.RemoveMatte(pixels, alphaSpan, color);

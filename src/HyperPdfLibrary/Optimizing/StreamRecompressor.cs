@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
+using HyperCodecs.Compression;
 using HyperPdfLibrary.Compat;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Objects;
@@ -152,7 +153,7 @@ internal static class StreamRecompressor
             return;
         }
 
-        LzwFilter.Decode(data, parameters?.GetInt32(KnownName.EarlyChange, 1) ?? 1, ref output, cancellationToken);
+        _ = PdfLzw.DecodeAvailable(data, ref output, PdfStreamDecoder.EarlyChange(parameters), cancellationToken);
     }
 
     /// <summary>Copies a stream dictionary as a Flate stream with the same predictor.</summary>

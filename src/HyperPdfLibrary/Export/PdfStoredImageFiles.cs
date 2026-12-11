@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Buffers.Binary;
+using HyperCodecs.Images;
 using HyperPdfLibrary.Graphics.Images;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Optimizing;
@@ -174,14 +175,15 @@ internal static class PdfStoredImageFiles
             return null;
         }
 
-        var parameters = CcittParameters.FromDictionary(ImageFilters.CodecParameters(image.Dictionary));
+        var parameters = CcittDecodeParameters.Read(ImageFilters.CodecParameters(image.Dictionary));
         if (!TryGetCompression(parameters, out var compression, out var options))
         {
             return null;
         }
 
-        var rows = parameters.Rows > 0 ? parameters.Rows : image.Height;
-        if (parameters.Columns <= 0 || rows <= 0)
+        var columns = parameters.Size.Width;
+        var rows = parameters.Size.Height > 0 ? parameters.Size.Height : image.Height;
+        if (columns <= 0 || rows <= 0)
         {
             return null;
         }
@@ -189,9 +191,9 @@ internal static class PdfStoredImageFiles
         // A white run is 1 when a 1 bit is white, and /Decode [1 0] swaps the two; TIFF says which value shows as white.
         var decode = image.Dictionary.GetArray(KnownName.Decode);
         var inverted = decode is { Count: >= DecodePair } && decode.GetNumber(0) > decode.GetNumber(1);
-        var whiteShowsWhite = !parameters.BlackIs1 ^ inverted;
+        var whiteShowsWhite = !parameters.BlackIsOne ^ inverted;
         var data = stream.DecodeToArray();
-        return WriteTiff(data, parameters.Columns, rows, compression, options, whiteShowsWhite);
+        return WriteTiff(data, columns, rows, compression, options, whiteShowsWhite);
     }
 
     /// <summary>Works out the TIFF compression for CCITT parameters.</summary>
@@ -199,11 +201,11 @@ internal static class PdfStoredImageFiles
     /// <param name="compression">The TIFF compression.</param>
     /// <param name="options">The Group 3 options, or zero.</param>
     /// <returns><see langword="true"/> when TIFF can hold the coding as it is.</returns>
-    private static bool TryGetCompression(in CcittParameters parameters, out ushort compression, out uint options)
+    private static bool TryGetCompression(in CcittPdfFaxOptions parameters, out ushort compression, out uint options)
     {
         options = 0;
         compression = CompressionGroup4;
-        if (parameters.K < 0)
+        if (parameters.EncodingScheme < 0)
         {
             return true;
         }
@@ -212,11 +214,11 @@ internal static class PdfStoredImageFiles
         if (!parameters.EndOfLine)
         {
             compression = CompressionHuffman;
-            return parameters.K == 0 && parameters.EncodedByteAlign;
+            return parameters.EncodingScheme == 0 && parameters.EncodedByteAlign;
         }
 
         compression = CompressionGroup3;
-        options = (parameters.K > 0 ? TwoDimensional : 0) | (parameters.EncodedByteAlign ? FillBits : 0);
+        options = (parameters.EncodingScheme > 0 ? TwoDimensional : 0) | (parameters.EncodedByteAlign ? FillBits : 0);
         return true;
     }
 

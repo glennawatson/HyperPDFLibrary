@@ -2,126 +2,92 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Buffers;
 using BenchmarkDotNet.Attributes;
+using HyperCodecs.Images;
+using HyperCodecs.Images.Jpeg2000;
 using HyperPdfLibrary.Creation;
-using HyperPdfLibrary.Filters;
-using HyperPdfLibrary.Graphics.Colors;
-using HyperPdfLibrary.Graphics.Images;
-using HyperPdfLibrary.Graphics.Images.Jpx;
-using HyperPdfLibrary.Graphics.Images.Jpx.Encoding;
 
 namespace HyperPdfLibrary.Benchmarks;
 
 /// <summary>
-/// Encodes the top left square of a scanned page with the managed JPEG 2000 encoder: lossless (5/3 wavelet and reversible
-/// colour transform), lossy (9/7 wavelet and irreversible colour transform) at quality 80, and lossless with tiles and layers.
-/// The page is decoded from the 5/3 fixture the decoder benchmarks use.
+/// Encodes the top left square of a scanned page as JP2 with the settings the PDF writer and optimiser choose: lossless,
+/// lossy at quality 80, and lossless in tiles and quality layers. The page is decoded from the 5/3 fixture the decoder
+/// benchmarks use.
 /// </summary>
 public class HyperPdfJpxEncodeBenchmarks
 {
     /// <summary>The side of the square encoded.</summary>
     private const int Side = 1024;
 
-    /// <summary>The bits per sample.</summary>
-    private const int SampleBits = 8;
-
-    /// <summary>The components of the image.</summary>
-    private const int Rgb = 3;
-
-    /// <summary>The bytes of a BGRA pixel.</summary>
-    private const int BgraBytes = 4;
-
-    /// <summary>The offset of red in a BGRA pixel, and of blue in an RGB pixel.</summary>
-    private const int RedOffset = 2;
-
-    /// <summary>The offset of blue in an RGB pixel.</summary>
-    private const int BlueOffset = 2;
-
     /// <summary>The tile side of the tiled options.</summary>
     private const int TileSide = 512;
 
-    /// <summary>The layers of the layered options.</summary>
-    private const int Layers = 3;
+    /// <summary>The quality layers of the layered options.</summary>
+    private const ushort Layers = 3;
 
     /// <summary>The quality of the lossy options.</summary>
     private const int Quality = 80;
 
-    /// <summary>The caller-owned encoder scratch.</summary>
-    private readonly ScratchPools _scratchPools = new();
+    /// <summary>The size of the square.</summary>
+    private static readonly ImageSize Size = new(Side, Side);
 
-    /// <summary>The square to encode.</summary>
-    private PdfJpxImage _image = null!;
+    /// <summary>The output, reused between runs as the optimiser reuses its buffer.</summary>
+    private readonly ArrayBufferWriter<byte> _output = new();
+
+    /// <summary>The square to encode, RGB.</summary>
+    private byte[] _samples = [];
 
     /// <summary>Options for a lossless file.</summary>
-    private PdfJpxOptions _lossless = null!;
+    private Jpeg2000EncodingOptions _lossless;
 
     /// <summary>Options for a lossy file.</summary>
-    private PdfJpxOptions _lossy = null!;
+    private Jpeg2000EncodingOptions _lossy;
 
     /// <summary>Options for a lossless file in tiles and layers.</summary>
-    private PdfJpxOptions _tiled = null!;
+    private Jpeg2000EncodingOptions _tiled;
 
     /// <summary>Decodes the page and cuts out the square.</summary>
     [GlobalSetup]
     public void Setup()
     {
         var data = Convert.FromBase64String(HyperPdfJpxPages.Reversible);
-        var file = JpxFileFormat.Read(data)!;
-        var geometry = JpxCodestream.Read(data.AsSpan(file.Codestream.Offset, file.Codestream.Length))!.Geometry;
-        var header = new ImageHeader(geometry.Image.Width, geometry.Image.Height, SampleBits, false, false, PdfColorSpace.DeviceRgb, null, null);
-        var page = JpxImageDecoder.Decode(header, data, 0)!;
-        var samples = new byte[Side * Side * Rgb];
+        var header = HyperPdfJpxPages.HeaderOf(data);
+        var page = HyperPdfJpxPages.RgbSamples(data, new(header.Width, header.Height));
+        const int rowBytes = Side * HyperPdfJpxPages.Rgb;
+        _samples = new byte[rowBytes * Side];
         for (var y = 0; y < Side; y++)
         {
-            for (var x = 0; x < Side; x++)
-            {
-                var source = ((y * page.Width) + x) * BgraBytes;
-                var target = ((y * Side) + x) * Rgb;
-                samples[target] = page.Pixels[source + RedOffset];
-                samples[target + 1] = page.Pixels[source + 1];
-                samples[target + BlueOffset] = page.Pixels[source];
-            }
+            page.AsSpan(y * header.Width * HyperPdfJpxPages.Rgb, rowBytes).CopyTo(_samples.AsSpan(y * rowBytes));
         }
 
-        _image = new(Side, Side, Rgb, SampleBits, samples);
-        _lossless = PdfJpxOptions.Lossless;
-        _lossy = new() { Mode = PdfJpxMode.Lossy, Quality = Quality };
-        _tiled = new() { TileWidth = TileSide, TileHeight = TileSide, Layers = Layers };
+        _lossless = Jpeg2000Settings.For(Size, false, Quality);
+        _lossy = Jpeg2000Settings.For(Size, true, Quality);
+        _tiled = _lossless with { TileSize = new(TileSide, TileSide), QualityLayers = Layers };
     }
 
     /// <summary>Encodes losslessly.</summary>
-    /// <returns>The file.</returns>
+    /// <returns>The file length.</returns>
     [Benchmark(Baseline = true)]
-    public byte[] Lossless() => PdfJpxEncoder.Encode(_image, _lossless, default);
+    public int Lossless() => Encode(in _lossless);
 
     /// <summary>Encodes lossily at quality 80.</summary>
-    /// <returns>The file.</returns>
+    /// <returns>The file length.</returns>
     [Benchmark]
-    public byte[] Lossy() => PdfJpxEncoder.Encode(_image, _lossy, default);
+    public int Lossy() => Encode(in _lossy);
 
     /// <summary>Encodes losslessly in four tiles and three layers.</summary>
-    /// <returns>The file.</returns>
+    /// <returns>The file length.</returns>
     [Benchmark]
-    public byte[] LosslessTiledLayered() => PdfJpxEncoder.Encode(_image, _tiled, default);
+    public int LosslessTiledLayered() => Encode(in _tiled);
 
-    /// <summary>Encodes into a pooled output buffer with caller-owned scratch.</summary>
-    /// <returns>The encoded length.</returns>
-    [Benchmark]
-    public int CallerOwnedLossless()
+    /// <summary>Encodes the square into the reused output.</summary>
+    /// <param name="options">The coding options.</param>
+    /// <returns>The file length.</returns>
+    private int Encode(in Jpeg2000EncodingOptions options)
     {
-        var output = default(PooledBuffer);
-        try
-        {
-            JpxEncoder.Encode(_image, _image.Samples.Span, _lossless, ref output, _scratchPools, CancellationToken.None);
-            return output.Length;
-        }
-        finally
-        {
-            output.Dispose();
-        }
+        _output.ResetWrittenCount();
+        Jpeg2000Settings.EncodeJp2(_samples, Size, HyperPdfJpxPages.Rgb, options, _output, CancellationToken.None);
+        return _output.WrittenCount;
     }
-
-    /// <summary>Releases the caller's encoding storage.</summary>
-    [GlobalCleanup]
-    public void Cleanup() => _scratchPools.Close();
 }

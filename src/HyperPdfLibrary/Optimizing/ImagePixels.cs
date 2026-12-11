@@ -2,18 +2,18 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using System.Runtime.CompilerServices;
+using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
-using HyperPdfLibrary.Creation;
+using HyperCodecs.Images;
+using HyperCodecs.Images.Jpeg;
 using HyperPdfLibrary.Drawing;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Graphics.Images;
-using HyperPdfLibrary.Graphics.Images.Jpeg;
 
 namespace HyperPdfLibrary.Optimizing;
 
-/// <summary>Unpacks grey or RGBX samples, reduces image blocks, and decodes and encodes JPEG.</summary>
+/// <summary>Unpacks grey or RGBX samples, shrinks them with HyperCodecs or the host, and decodes and encodes JPEG.</summary>
 internal static class ImagePixels
 {
     /// <summary>The bytes of an RGBX pixel.</summary>
@@ -163,17 +163,43 @@ internal static class ImagePixels
     /// <returns><see langword="true"/> when the resample ran.</returns>
     internal static bool Downsample(IPdfImageCodec? codec, ReadOnlySpan<byte> source, PixelSize size, int targetWidth, int targetHeight, ref PooledBuffer output, CancellationToken cancellationToken)
     {
+        var bytes = PixelBytes(size.Components);
+        var sourceSize = new ImageSize(size.Width, size.Height);
+        var targetSize = new ImageSize(targetWidth, targetHeight);
+        var layout = size.Components == 1 ? ImageResampleLayout.Gray8 : ImageResampleLayout.RedGreenBlueUnused8;
+        var pixels = source[..(size.Width * size.Height * bytes)];
+        if (codec is null)
+        {
+            var length = checked(targetWidth * targetHeight * bytes);
+            var destination = output.GetSpan(length)[..length];
+            if (targetWidth <= size.Width && targetHeight <= size.Height)
+            {
+                ImageEdits.Downsample(pixels, sourceSize, targetSize, layout, destination, cancellationToken);
+            }
+            else
+            {
+                ImageEdits.ResizeBilinear(pixels, sourceSize, targetSize, layout, destination, cancellationToken);
+            }
+
+            output.Advance(length);
+            return true;
+        }
+
+        // A host resampler gets the whole-box average first, as the managed path takes it, then resizes to the exact size.
         var factor = Math.Min(size.Width / targetWidth, size.Height / targetHeight);
         if (factor < MinBoxFactor)
         {
-            return Resample(codec, source, size, targetWidth, targetHeight, ref output, cancellationToken);
+            return HostResample(codec, pixels, size, targetWidth, targetHeight, ref output);
         }
 
-        var reduced = default(PooledBuffer);
+        var reducedSize = ImageEdits.GetBoxReducedSize(sourceSize, factor, layout);
+        var reduced = new PooledBuffer(reducedSize.Width * reducedSize.Height * bytes);
         try
         {
-            var boxed = BoxReduce(source, size, factor, ref reduced, cancellationToken);
-            return Resample(codec, reduced.WrittenSpan, boxed, targetWidth, targetHeight, ref output, cancellationToken);
+            var reducedLength = reducedSize.Width * reducedSize.Height * bytes;
+            ImageEdits.ReduceBox(pixels, sourceSize, factor, layout, reduced.GetSpan(reducedLength)[..reducedLength], cancellationToken);
+            reduced.Advance(reducedLength);
+            return HostResample(codec, reduced.WrittenSpan, new(reducedSize.Width, reducedSize.Height, size.Components), targetWidth, targetHeight, ref output);
         }
         finally
         {
@@ -181,68 +207,110 @@ internal static class ImagePixels
         }
     }
 
-    /// <summary>Encodes pixels as a JPEG with the managed encoder.</summary>
+    /// <summary>Encodes pixels as a JPEG with the HyperCodecs JPEG writer.</summary>
     /// <param name="pixels">The gray or RGBX pixels.</param>
     /// <param name="size">The source dimensions and layout.</param>
     /// <param name="options">The JPEG settings.</param>
+    /// <param name="subsampling">How much colour detail a colour image keeps.</param>
     /// <param name="output">Receives the JPEG candidate.</param>
-    /// <param name="scratchPools">The document or registered service's scratch owner.</param>
     /// <param name="cancellationToken">Cancels the encode.</param>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static void EncodeJpeg(ReadOnlySpan<byte> pixels, PixelSize size, PdfJpegOptions options, ref PooledBuffer output, ScratchPools scratchPools, CancellationToken cancellationToken) =>
-        PdfJpegEncoder.Encode(pixels, new(size.Width, size.Height, size.Components == 1 ? PdfJpegPixelFormat.Gray8 : PdfJpegPixelFormat.Rgbx32, options), ref output, scratchPools, cancellationToken);
+    internal static void EncodeJpeg(
+        ReadOnlySpan<byte> pixels,
+        PixelSize size,
+        in JpegEncodingOptions options,
+        JpegChromaSubsampling subsampling,
+        IBufferWriter<byte> output,
+        CancellationToken cancellationToken)
+    {
+        var imageSize = new ImageSize(size.Width, size.Height);
+        var count = size.Width * size.Height;
+        if (size.Components == 1)
+        {
+            JpegEncoder.EncodeGray(pixels[..count], imageSize, options, output, cancellationToken);
+            return;
+        }
 
-    /// <summary>Decodes JPEG pixels with the managed decoder.</summary>
+        JpegEncoder.Encode(pixels[..(count * RgbxBytes)], imageSize, options, subsampling, output, cancellationToken);
+    }
+
+    /// <summary>Decodes JPEG pixels with the HyperCodecs DCTDecode reader.</summary>
     /// <param name="jpeg">The JPEG bytes.</param>
     /// <param name="components">One for gray, three for RGBX.</param>
     /// <param name="pixels">Receives the decoded pixels.</param>
     /// <param name="size">Receives the JPEG dimensions.</param>
-    /// <param name="scratchPools">The document or registered service's scratch owner.</param>
     /// <param name="cancellationToken">Cancels the decode.</param>
     /// <returns>True when usable pixels were decoded.</returns>
-    internal static bool TryDecodeJpeg(ReadOnlySpan<byte> jpeg, int components, ref PooledBuffer pixels, out PixelSize size, ScratchPools scratchPools, CancellationToken cancellationToken)
+    internal static bool TryDecodeJpeg(ReadOnlySpan<byte> jpeg, int components, ref PooledBuffer pixels, out PixelSize size, CancellationToken cancellationToken)
     {
         size = default;
-        if (!JpegMarkers.TryReadInfo(jpeg, out var info) || !info.IsSupported || info.Components != components)
+        if (!JpegImageDecoder.TryReadInformation(jpeg, out var information) || information.Components != components)
         {
             return false;
         }
 
-        var count = (long)info.Width * info.Height;
-        if (count > ImageHeader.MaxPixels || !JpegDecoder.IsPlausibleSize(info, jpeg.Length))
+        var count = (long)information.Size.Width * information.Size.Height;
+        if (count > ImageHeader.MaxPixels || !JpegImageDecoder.IsPlausibleSize(information, jpeg.Length))
         {
             return false;
         }
 
-        var samples = new PooledBuffer((int)(count * components));
+        var planes = new PooledBuffer(information.ByteCount);
         try
         {
-            var span = samples.GetSpan((int)(count * components))[..(int)(count * components)];
-            if (!JpegDecoder.TryDecode(jpeg, info.UsesColorTransform(JpegInfo.NoColorTransform), span, scratchPools, cancellationToken))
-            {
-                return false;
-            }
-
-            FromSamples(span, components, (int)count, ref pixels);
-            size = new(info.Width, info.Height, components);
+            var span = planes.GetSpan(information.ByteCount)[..information.ByteCount];
+            _ = JpegPdfImages.Decode(jpeg, span, JpegPdfColorTransform.Automatic, JpegPdfReadMode.Compatible, cancellationToken);
+            FromPlanes(span, components, (int)count, ref pixels);
+            size = new(information.Size.Width, information.Size.Height, components);
             return true;
+        }
+        catch (Exception e) when (e is InvalidDataException or NotSupportedException)
+        {
+            return false;
         }
         finally
         {
-            samples.Dispose();
+            planes.Dispose();
         }
     }
 
-    /// <summary>Resamples pixels using the host codec or the managed resampler.</summary>
-    /// <param name="codec">The selected image codec.</param>
+    /// <summary>Copies 8-bit component planes into pixels: grey as is, three planes interleaved to RGBX.</summary>
+    /// <param name="planes">The planes, one after another.</param>
+    /// <param name="components">One for grey, three for RGB.</param>
+    /// <param name="pixelCount">The pixels.</param>
+    /// <param name="pixels">Receives the pixels.</param>
+    private static void FromPlanes(ReadOnlySpan<byte> planes, int components, int pixelCount, ref PooledBuffer pixels)
+    {
+        if (components == 1)
+        {
+            pixels.Write(planes[..pixelCount]);
+            return;
+        }
+
+        var red = planes[..pixelCount];
+        var green = planes.Slice(pixelCount, pixelCount);
+        var blue = planes.Slice(pixelCount * Blue, pixelCount);
+        var target = pixels.GetSpan(pixelCount * RgbxBytes);
+        for (var i = 0; i < pixelCount; i++)
+        {
+            var pixel = target.Slice(i * RgbxBytes, RgbxBytes);
+            pixel[0] = red[i];
+            pixel[1] = green[i];
+            pixel[Blue] = blue[i];
+            pixel[RgbBytes] = Opaque;
+        }
+
+        pixels.Advance(pixelCount * RgbxBytes);
+    }
+
+    /// <summary>Resizes pixels with the host's resampler.</summary>
+    /// <param name="codec">The host image codec.</param>
     /// <param name="source">The source pixels.</param>
     /// <param name="size">Their dimensions and layout.</param>
     /// <param name="targetWidth">The target width.</param>
     /// <param name="targetHeight">The target height.</param>
     /// <param name="output">Receives the target pixels.</param>
-    /// <param name="cancellationToken">Cancels resampling.</param>
-    /// <returns>True when resampling succeeds.</returns>
-    private static bool Resample(IPdfImageCodec? codec, ReadOnlySpan<byte> source, PixelSize size, int targetWidth, int targetHeight, ref PooledBuffer output, CancellationToken cancellationToken)
+    /// <returns>True when the host resampled the pixels.</returns>
+    private static bool HostResample(IPdfImageCodec codec, ReadOnlySpan<byte> source, PixelSize size, int targetWidth, int targetHeight, ref PooledBuffer output)
     {
         var bytes = PixelBytes(size.Components);
         if (size.Width == targetWidth && size.Height == targetHeight)
@@ -252,103 +320,13 @@ internal static class ImagePixels
         }
 
         var length = checked(targetWidth * targetHeight * bytes);
-        var destination = output.GetSpan(length);
-        if (codec is null)
-        {
-            ImageResize.Bilinear(source, size, targetWidth, targetHeight, destination, cancellationToken);
-        }
-        else if (!codec.Resample(source, Layout(size), targetWidth, targetHeight, destination))
+        if (!codec.Resample(source, Layout(size), targetWidth, targetHeight, output.GetSpan(length)))
         {
             return false;
         }
 
         output.Advance(length);
         return true;
-    }
-
-    /// <summary>Averages square blocks of pixels; blocks cut off by the edge average the pixels they have.</summary>
-    /// <param name="source">The pixels.</param>
-    /// <param name="size">Their size and layout.</param>
-    /// <param name="factor">The block side.</param>
-    /// <param name="output">Receives the reduced pixels.</param>
-    /// <param name="cancellationToken">Cancels reduction between rows.</param>
-    /// <returns>The reduced size.</returns>
-    private static PixelSize BoxReduce(ReadOnlySpan<byte> source, PixelSize size, int factor, ref PooledBuffer output, CancellationToken cancellationToken)
-    {
-        var bytes = PixelBytes(size.Components);
-        var width = (size.Width + factor - 1) / factor;
-        var height = (size.Height + factor - 1) / factor;
-        var target = output.GetSpan(width * height * bytes);
-        Span<int> sums = stackalloc int[RgbxBytes];
-        for (var y = 0; y < height; y++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var top = y * factor;
-            var bottom = Math.Min(top + factor, size.Height);
-            for (var x = 0; x < width; x++)
-            {
-                var left = x * factor;
-                var right = Math.Min(left + factor, size.Width);
-                sums.Clear();
-                SumBlock(source, size.Width * bytes, bytes, new(left, top, right, bottom), sums);
-                var count = (right - left) * (bottom - top);
-                var pixel = target.Slice(((y * width) + x) * bytes, bytes);
-                for (var c = 0; c < bytes; c++)
-                {
-                    pixel[c] = (byte)((sums[c] + (count >> 1)) / count);
-                }
-            }
-        }
-
-        output.Advance(width * height * bytes);
-        return new(width, height, size.Components);
-    }
-
-    /// <summary>Adds up each channel of a block.</summary>
-    /// <param name="source">The pixels.</param>
-    /// <param name="stride">The bytes per row.</param>
-    /// <param name="bytes">The bytes per pixel.</param>
-    /// <param name="block">The block.</param>
-    /// <param name="sums">Receives each channel's sum.</param>
-    private static void SumBlock(ReadOnlySpan<byte> source, int stride, int bytes, PixelBlock block, Span<int> sums)
-    {
-        // Grey and RGBX are the only layouts, and each keeps its channel sums in locals instead of a span.
-        var first = 0;
-        var second = 0;
-        var third = 0;
-        var fourth = 0;
-        for (var row = block.Top; row < block.Bottom; row++)
-        {
-            var line = source.Slice((row * stride) + (block.Left * bytes), (block.Right - block.Left) * bytes);
-            ref var pixel = ref MemoryMarshal.GetReference(line);
-            if (bytes == 1)
-            {
-                for (var i = 0; i < line.Length; i++)
-                {
-                    first += Unsafe.Add(ref pixel, i);
-                }
-
-                continue;
-            }
-
-            for (var i = 0; i < line.Length; i += RgbxBytes)
-            {
-                first += Unsafe.Add(ref pixel, i);
-                second += Unsafe.Add(ref pixel, i + 1);
-                third += Unsafe.Add(ref pixel, i + Blue);
-                fourth += Unsafe.Add(ref pixel, i + RgbBytes);
-            }
-        }
-
-        sums[0] += first;
-        if (bytes != RgbxBytes)
-        {
-            return;
-        }
-
-        sums[1] += second;
-        sums[Blue] += third;
-        sums[RgbBytes] += fourth;
     }
 
     /// <summary>Describes the optimizer's gray or RGBX pixels.</summary>

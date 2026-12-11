@@ -2,7 +2,8 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using HyperPdfLibrary.Creation;
+using System.Buffers;
+using HyperCodecs.Images.Jpeg2000;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Optimizing;
 using HyperPdfLibrary.Tests.Graphics.Jpeg;
@@ -11,7 +12,7 @@ using HyperPdfLibrary.Tests.Optimizing;
 namespace HyperPdfLibrary.Tests.Conformance.VeraPdf;
 
 /// <summary>
-/// Embeds JPEG 2000 images from <see cref="PdfJpxEncoder"/> in PDF/A-2b and PDF/A-3b files and runs the optimiser with JPEG 2000
+/// Embeds JPEG 2000 images from the HyperCodecs JPEG 2000 encoder in PDF/A-2b and PDF/A-3b files and runs the optimiser with JPEG 2000
 /// on them, then checks each file with veraPDF. The JPX rules of ISO 19005-2 are clause 6.2.8.3; the CMYK files use a device
 /// space the fixtures' RGB output intent does not cover, so those files are checked for the JPX clause only.
 /// </summary>
@@ -23,6 +24,9 @@ public sealed class PdfAJpxValidationTests
 
     /// <summary>The bits per sample.</summary>
     private const int Eight = 8;
+
+    /// <summary>The wavelet decomposition levels of the encoded images.</summary>
+    private const int Levels = 3;
 
     /// <summary>The clause of ISO 19005-2 that holds the JPEG 2000 rules.</summary>
     private const string JpxClause = "6.2.8.3";
@@ -130,18 +134,43 @@ public sealed class PdfAJpxValidationTests
             samples[i] = (byte)random.Next(0, byte.MaxValue + 1);
         }
 
-        var image = new PdfJpxImage(Side, Side, components, Eight, samples);
+        var none = ReadOnlyMemory<byte>.Empty;
+
+        // JP2 allows only restricted profiles and has no CMYK colour space, so those two files use the JPX file format.
         var file = kind switch
         {
-            "cmyk" => PdfJpxEncoder.Encode(image with { ColorSpace = PdfJpxColorSpace.Cmyk }),
-            "rgbalpha" => PdfJpxEncoder.Encode(image with { HasAlpha = true }),
-            "restrictedicc" => PdfJpxEncoder.Encode(image with { IccProfile = PdfAFixtures.RgbProfile() }),
-            "anyicc" => PdfJpxEncoder.Encode(image with { IccProfile = NonRestricted() }),
-            _ => PdfJpxEncoder.Encode(image),
+            "cmyk" => Encode(samples, components, new(Jpeg2000ColorSpace.CyanMagentaYellowBlack, Jpeg2000AlphaAssociation.None, none), true),
+            "rgbalpha" => Encode(samples, components, new(Jpeg2000ColorSpace.Automatic, Jpeg2000AlphaAssociation.Straight, none), false),
+            "restrictedicc" => Encode(samples, components, new(Jpeg2000ColorSpace.Automatic, Jpeg2000AlphaAssociation.None, PdfAFixtures.RgbProfile()), false),
+            "anyicc" => Encode(samples, components, new(Jpeg2000ColorSpace.Automatic, Jpeg2000AlphaAssociation.None, NonRestricted()), true),
+            _ => Encode(samples, components, new(Jpeg2000ColorSpace.Automatic, Jpeg2000AlphaAssociation.None, none), false),
         };
 
         // A device space in the dictionary would override the file's own; the cases name none, except CMYK, which has no ICC profile to carry.
         return new(file, Side, Side, kind == "cmyk" ? "DeviceCMYK" : null, true);
+    }
+
+    /// <summary>Encodes 8-bit samples losslessly as a JP2 or JPX file with the given colour description.</summary>
+    /// <param name="samples">The samples, interleaved by pixel; the last channel is opacity when the file says so.</param>
+    /// <param name="components">The channels of a pixel.</param>
+    /// <param name="file">The colour space, opacity and profile the file declares.</param>
+    /// <param name="jpx">Whether to write the JPX file format rather than JP2.</param>
+    /// <returns>The file bytes.</returns>
+    private static byte[] Encode(byte[] samples, int components, in Jpeg2000FileOptions file, bool jpx)
+    {
+        var layout = new Jpeg2000PackedLayout(new(Side, Side), components, Eight);
+        var options = Jpeg2000EncodingOptions.Default with { DecompositionLevels = Levels, TileSize = new(Side, Side) };
+        var output = new ArrayBufferWriter<byte>();
+        if (jpx)
+        {
+            Jpeg2000Encoder.EncodePackedJpx(samples, in layout, in options, in file, output, CancellationToken.None);
+        }
+        else
+        {
+            Jpeg2000Encoder.EncodePackedJp2(samples, in layout, in options, in file, output, CancellationToken.None);
+        }
+
+        return output.WrittenSpan.ToArray();
     }
 
     /// <summary>Makes an RGB profile that the restricted ICC method does not allow: the fixtures' display profile with the printer class.</summary>

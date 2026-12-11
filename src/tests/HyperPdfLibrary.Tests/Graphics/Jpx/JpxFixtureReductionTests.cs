@@ -5,7 +5,6 @@
 using System.Security.Cryptography;
 using HyperPdfLibrary.Graphics.Colors;
 using HyperPdfLibrary.Graphics.Images;
-using HyperPdfLibrary.Graphics.Images.Jpx;
 
 namespace HyperPdfLibrary.Tests.Graphics.Jpx;
 
@@ -41,7 +40,7 @@ public sealed class JpxFixtureReductionTests
         var fullHeight = reversible ? JpxFixtures.ReversibleHeight : JpxFixtures.IrreversibleHeight;
         var header = new ImageHeader(fullWidth, fullHeight, SampleBits, false, false, PdfColorSpace.DeviceRgb, null, null);
 
-        var image = JpxImageDecoder.Decode(header, Convert.FromBase64String(fixture), 0, reduction);
+        var image = JpxImageDecoder.Decode(header, Convert.FromBase64String(fixture), 0, reduction, new(), CancellationToken.None);
 
         await Assert.That(image).IsNotNull();
         await Assert.That(image!.Width).IsEqualTo(width);

@@ -5,6 +5,7 @@
 using System.Buffers;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using HyperCodecs.Compression;
 
 namespace HyperPdfLibrary.Filters;
 
@@ -13,7 +14,7 @@ namespace HyperPdfLibrary.Filters;
 /// not allocate. Dispose returns the array.
 /// </summary>
 [DebuggerDisplay("PooledBuffer: {Length} bytes")]
-public ref struct PooledBuffer
+public ref struct PooledBuffer : ILzwDecodeBuffer
 {
     /// <summary>The smallest array rented.</summary>
     private const int MinimumCapacity = 256;
@@ -40,6 +41,9 @@ public ref struct PooledBuffer
     /// <summary>Gets the rented array, which may be longer than <see cref="Length"/>.</summary>
     internal readonly byte[]? Array => _array;
 
+    /// <summary>Gets the written bytes as memory, for APIs that keep a reference while they work; valid until the buffer is disposed.</summary>
+    internal readonly ReadOnlyMemory<byte> WrittenMemory => _array is null ? ReadOnlyMemory<byte>.Empty : _array.AsMemory(0, Length);
+
     /// <summary>Gets or sets the logical output bound, independent of the rented array's capacity.</summary>
     internal int MaximumLength
     {
@@ -52,16 +56,20 @@ public ref struct PooledBuffer
     /// <returns>The free space after the written bytes.</returns>
     /// <exception cref="InvalidDataException">The data would be larger than the supported limit.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Span<byte> GetSpan(int sizeHint)
+    public Span<byte> GetSpan(int sizeHint = 0)
     {
-        CheckRoom(sizeHint);
-        if (_array is null || _array.Length - Length < sizeHint)
-        {
-            Grow(sizeHint);
-        }
-
-        var array = _array!;
+        var array = Prepare(sizeHint);
         return array.AsSpan(Length, Math.Min(array.Length - Length, MaximumLength - Length));
+    }
+
+    /// <summary>Gets memory to write at least a number of bytes.</summary>
+    /// <param name="sizeHint">The bytes needed; zero asks for any free space.</param>
+    /// <returns>The free space after the written bytes.</returns>
+    /// <exception cref="InvalidDataException">The data would be larger than the supported limit.</exception>
+    public Memory<byte> GetMemory(int sizeHint = 0)
+    {
+        var array = Prepare(sizeHint);
+        return array.AsMemory(Length, Math.Min(array.Length - Length, MaximumLength - Length));
     }
 
     /// <summary>Records bytes written into the span from <see cref="GetSpan"/>.</summary>
@@ -137,6 +145,19 @@ public ref struct PooledBuffer
         return array;
     }
 
+    /// <summary>Throws the domain error for bounded stream decoding or the general-purpose buffer error.</summary>
+    /// <exception cref="PdfException">Stream decoding exceeds its configured byte bound.</exception>
+    /// <exception cref="InvalidDataException">A general-purpose buffer exceeds the supported byte bound.</exception>
+    internal readonly void ThrowSizeLimit()
+    {
+        if (_maximumLength != 0)
+        {
+            throw new PdfException("A stream exceeds the maximum decompressed byte count.");
+        }
+
+        throw new InvalidDataException("The decoded data is larger than the supported limit.");
+    }
+
     /// <summary>
     /// Makes room for bytes a decoder knows it is about to write, in one rental. Without it a large output climbs from the
     /// smallest array by doubling, renting and copying at every step. The room is cut to the output bound, so a hint that
@@ -150,6 +171,22 @@ public ref struct PooledBuffer
         {
             Grow(room);
         }
+    }
+
+    /// <summary>Makes sure the rented array has free space for a write.</summary>
+    /// <param name="sizeHint">The bytes needed; zero means at least one, as <see cref="IBufferWriter{T}"/> requires.</param>
+    /// <returns>The rented array.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private byte[] Prepare(int sizeHint)
+    {
+        var needed = Math.Max(sizeHint, 1);
+        CheckRoom(needed);
+        if (_array is null || _array.Length - Length < needed)
+        {
+            Grow(needed);
+        }
+
+        return _array!;
     }
 
     /// <summary>Rents a larger array and copies the written bytes into it.</summary>
@@ -184,18 +221,5 @@ public ref struct PooledBuffer
         {
             ThrowSizeLimit();
         }
-    }
-
-    /// <summary>Throws the domain error for bounded stream decoding or the general-purpose buffer error.</summary>
-    /// <exception cref="PdfException">Stream decoding exceeds its configured byte bound.</exception>
-    /// <exception cref="InvalidDataException">A general-purpose buffer exceeds the supported byte bound.</exception>
-    private readonly void ThrowSizeLimit()
-    {
-        if (_maximumLength != 0)
-        {
-            throw new PdfException("A stream exceeds the maximum decompressed byte count.");
-        }
-
-        throw new InvalidDataException("The decoded data is larger than the supported limit.");
     }
 }

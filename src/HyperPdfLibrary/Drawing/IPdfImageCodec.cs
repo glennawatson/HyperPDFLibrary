@@ -17,7 +17,7 @@ public interface IPdfImageCodec
 
     /// <summary>
     /// Encodes pixels as JPEG, compositing premultiplied BGRA over black because JPEG has no alpha. The library no longer
-    /// calls this: the optimiser and image creation use the managed <c>PdfJpegEncoder</c>. It stays for hosts that call it themselves.
+    /// calls this: the optimiser and image creation use the HyperCodecs JPEG encoder. It stays for hosts that call it themselves.
     /// </summary>
     /// <param name="pixels">The source pixels with tightly packed rows.</param>
     /// <param name="layout">The source dimensions and format.</param>

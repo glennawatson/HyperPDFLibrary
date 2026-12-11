@@ -2,8 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using System.Buffers.Binary;
-using System.Text;
+using HyperCodecs.Images;
 using HyperPdfLibrary.Creation;
 using HyperPdfLibrary.Export;
 using HyperPdfLibrary.ImageFiles;
@@ -47,47 +46,32 @@ public sealed class PdfRasterFilesTests
     /// <summary>The offset of the third sample in a pixel: blue in BGRA order, and where red sits in a BGRA pixel.</summary>
     private const int BlueAt = 2;
 
-    /// <summary>The offset of the alpha sample in a pixel, and the number of planes before the alpha plane.</summary>
+    /// <summary>The offset of the alpha sample in a pixel.</summary>
     private const int AlphaAt = 3;
 
     /// <summary>The divisor that halves a number.</summary>
     private const int Halve = 2;
-
-    /// <summary>The offset of the width in a TGA header.</summary>
-    private const int TgaWidthOffset = 12;
-
-    /// <summary>The bytes of a TGA header.</summary>
-    private const int TgaHeaderBytes = 18;
-
-    /// <summary>The bytes of the colour mode, resources and layer sections and the compression field in a PSD file.</summary>
-    private const int PsdTail = 14;
-
-    /// <summary>The bytes of a PSD file header.</summary>
-    private const int PsdHeaderBytes = 26;
-
-    /// <summary>The TIFF tag for the width.</summary>
-    private const int TagWidth = 256;
-
-    /// <summary>The TIFF tag for the samples per pixel.</summary>
-    private const int TagSamples = 277;
-
-    /// <summary>The TIFF tag for the strip offset.</summary>
-    private const int TagStripOffset = 273;
-
-    /// <summary>The offset of the first directory offset in a TIFF file.</summary>
-    private const int TiffDirectoryField = 4;
-
-    /// <summary>The bytes of one TIFF directory entry.</summary>
-    private const int TiffEntryBytes = 12;
-
-    /// <summary>The offset of a value in a TIFF directory entry.</summary>
-    private const int TiffValueOffset = 8;
 
     /// <summary>The most a JPEG sample may differ from the original.</summary>
     private const int JpegTolerance = 12;
 
     /// <summary>The white a transparent pixel is placed over.</summary>
     private const byte White = 255;
+
+    /// <summary>The first row of the one-bit test image: white, black, white.</summary>
+    private const byte BilevelTop = 0b1010_0000;
+
+    /// <summary>The second row of the one-bit test image: black, white, black.</summary>
+    private const byte BilevelBottom = 0b0100_0000;
+
+    /// <summary>The grey levels of the grey test image, top row first.</summary>
+    private static readonly byte[] GreyLevels = [0, Blue, Green, Red, Alpha, White];
+
+    /// <summary>The packed rows of the one-bit test image.</summary>
+    private static readonly byte[] BilevelRows = [BilevelTop, BilevelBottom];
+
+    /// <summary>The levels the one-bit test image decodes to, top row first.</summary>
+    private static readonly byte[] BilevelLevels = [White, 0, White, 0, White, 0];
 
     /// <summary>Gets the test image: three pixels across and two down, with the first pixel half transparent.</summary>
     private static PdfRasterImage Image => new(PdfRasterFormat.Bgra32, Width, Height, CreatePixels());
@@ -130,34 +114,54 @@ public sealed class PdfRasterFilesTests
         await Assert.That(bottom.Alpha).IsEqualTo(White);
     }
 
-    /// <summary>A BMP file with alpha decodes to the same size and keeps the colour of an opaque pixel.</summary>
-    /// <returns>A task.</returns>
+    /// <summary>Verifies that a lossless format with alpha decodes through HyperCodecs to the exact straight-alpha pixels.</summary>
+    /// <param name="format">The file format.</param>
+    /// <param name="cancellationToken">Cancels the test.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
     [Test]
-    public async Task BmpKeepsTheSizeAndColour()
+    [Arguments(PdfRasterFileFormat.Tiff)]
+    [Arguments(PdfRasterFileFormat.Bmp)]
+    [Arguments(PdfRasterFileFormat.Pam)]
+    [Arguments(PdfRasterFileFormat.Tga)]
+    [Arguments(PdfRasterFileFormat.Psd)]
+    public async Task LosslessFormatsKeepEveryStraightPixel(PdfRasterFileFormat format, CancellationToken cancellationToken)
     {
-        var file = PdfRasterFiles.Encode(Image, PdfRasterFileFormat.Bmp, CancellationToken.None);
+        var file = PdfRasterFiles.Encode(Image, format, cancellationToken);
 
-        var bitmap = PdfImageFiles.Decode(file, CancellationToken.None);
-        await Assert.That(bitmap).IsNotNull();
-        await Assert.That(bitmap.Width).IsEqualTo(Width);
-        await Assert.That(bitmap.Height).IsEqualTo(Height);
-        var opaque = RasterTestPixels.At(bitmap, 1, 0);
-        await Assert.That(opaque.Green).IsEqualTo(Green);
-        await Assert.That(opaque.Blue).IsEqualTo(Blue);
+        var decoded = ImageDecoders.Load(file, cancellationToken);
+        await Assert.That(decoded.Size.Width).IsEqualTo(Width);
+        await Assert.That(decoded.Size.Height).IsEqualTo(Height);
+        await Assert.That(decoded.Pixels.ToArray()).IsEquivalentTo(StraightRgba(), CollectionOrdering.Matching);
     }
 
-    /// <summary>A grey image becomes an 8-bit BMP whose first pixel is the grey value.</summary>
-    /// <returns>A task.</returns>
+    /// <summary>Verifies that grey and one-bit images reach the HyperCodecs writers as equal red, green and blue samples.</summary>
+    /// <param name="format">The file format.</param>
+    /// <param name="cancellationToken">Cancels the test.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
     [Test]
-    public async Task GreyBmpHasAPalette()
+    [Arguments(PdfRasterFileFormat.Tiff)]
+    [Arguments(PdfRasterFileFormat.Bmp)]
+    [Arguments(PdfRasterFileFormat.Pnm)]
+    [Arguments(PdfRasterFileFormat.Pam)]
+    [Arguments(PdfRasterFileFormat.Tga)]
+    [Arguments(PdfRasterFileFormat.Psd)]
+    public async Task GreyAndBilevelImagesKeepTheirLevels(PdfRasterFileFormat format, CancellationToken cancellationToken)
     {
-        var grey = new PdfRasterImage(PdfRasterFormat.Gray8, Width, Height, new byte[Width * Height]);
+        var levels = GreyLevels;
+        var bits = BilevelLevels;
+        var grey = new PdfRasterImage(PdfRasterFormat.Gray8, Width, Height, levels.ToArray());
+        var bilevel = new PdfRasterImage(PdfRasterFormat.Bilevel1, Width, Height, BilevelRows.ToArray());
 
-        var file = PdfRasterFiles.Encode(grey, PdfRasterFileFormat.Bmp, CancellationToken.None);
+        var greyPixels = ImageDecoders.Load(PdfRasterFiles.Encode(grey, format, cancellationToken), cancellationToken).Pixels.ToArray();
+        var bilevelPixels = ImageDecoders.Load(PdfRasterFiles.Encode(bilevel, format, cancellationToken), cancellationToken).Pixels.ToArray();
 
-        var bitmap = PdfImageFiles.Decode(file, CancellationToken.None);
-        await Assert.That(bitmap).IsNotNull();
-        await Assert.That(bitmap.Width).IsEqualTo(Width);
+        for (var i = 0; i < levels.Length; i++)
+        {
+            var at = i * Bgra;
+            await Assert.That(greyPixels[at..(at + Rgb)]).IsEquivalentTo([levels[i], levels[i], levels[i]], CollectionOrdering.Matching);
+            await Assert.That(greyPixels[at + AlphaAt]).IsEqualTo(White);
+            await Assert.That(bilevelPixels[at..(at + Rgb)]).IsEquivalentTo([bits[i], bits[i], bits[i]], CollectionOrdering.Matching);
+        }
     }
 
     /// <summary>A JPEG decodes close to the original, with the transparent pixel placed over white.</summary>
@@ -185,66 +189,6 @@ public sealed class PdfRasterFilesTests
         await Assert.That(file.Length).IsEqualTo(header.Length + (Width * Height * Rgb));
         const byte expectedRed = ((Red * Alpha) + (White * (White - Alpha)) + (White / Halve)) / White;
         await Assert.That(file[header.Length]).IsEqualTo(expectedRed);
-    }
-
-    /// <summary>A PAM file keeps the alpha channel.</summary>
-    /// <returns>A task.</returns>
-    [Test]
-    public async Task PamKeepsAlpha()
-    {
-        var file = PdfRasterFiles.Encode(Image, PdfRasterFileFormat.Pam, CancellationToken.None);
-
-        var text = Encoding.ASCII.GetString(file);
-        await Assert.That(text).StartsWith("P7\nWIDTH 3\nHEIGHT 2\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n");
-        var first = file.Length - (Width * Height * Bgra);
-        await Assert.That(file[first]).IsEqualTo(Red);
-        await Assert.That(file[first + GreenAt]).IsEqualTo(Green);
-        await Assert.That(file[first + AlphaAt]).IsEqualTo(Alpha);
-    }
-
-    /// <summary>A TGA file has a 32-bit header and writes the first pixel as blue, green, red, alpha.</summary>
-    /// <returns>A task.</returns>
-    [Test]
-    public async Task TgaWritesBgraTopRowFirst()
-    {
-        var file = PdfRasterFiles.Encode(Image, PdfRasterFileFormat.Tga, CancellationToken.None);
-
-        await Assert.That(file.Length).IsEqualTo(TgaHeaderBytes + (Width * Height * Bgra));
-        await Assert.That(BinaryPrimitives.ReadUInt16LittleEndian(file.AsSpan(TgaWidthOffset))).IsEqualTo((ushort)Width);
-        await Assert.That(file[TgaHeaderBytes]).IsEqualTo(Blue);
-        await Assert.That(file[TgaHeaderBytes + BlueAt]).IsEqualTo(Red);
-        await Assert.That(file[TgaHeaderBytes + AlphaAt]).IsEqualTo(Alpha);
-    }
-
-    /// <summary>A PSD file stores each channel as its own plane.</summary>
-    /// <returns>A task.</returns>
-    [Test]
-    public async Task PsdStoresPlanes()
-    {
-        var file = PdfRasterFiles.Encode(Image, PdfRasterFileFormat.Psd, CancellationToken.None);
-
-        await Assert.That(Encoding.ASCII.GetString(file[..Bgra])).IsEqualTo("8BPS");
-        await Assert.That(file.Length).IsEqualTo(PsdHeaderBytes + PsdTail + (Width * Height * Bgra));
-        const int planes = PsdHeaderBytes + PsdTail;
-        await Assert.That(file[planes]).IsEqualTo(Red);
-        await Assert.That(file[planes + (Width * Height)]).IsEqualTo(Green);
-        await Assert.That(file[planes + (Width * Height * BlueAt)]).IsEqualTo(Blue);
-        await Assert.That(file[planes + (Width * Height * AlphaAt)]).IsEqualTo(Alpha);
-    }
-
-    /// <summary>A TIFF file has the size, four samples a pixel, and the pixels where its strip offset says.</summary>
-    /// <returns>A task.</returns>
-    [Test]
-    public async Task TiffPointsAtItsPixels()
-    {
-        var file = PdfRasterFiles.Encode(Image, PdfRasterFileFormat.Tiff, CancellationToken.None);
-
-        await Assert.That(ReadTag(file, TagWidth)).IsEqualTo(Width);
-        await Assert.That(ReadTag(file, TagSamples)).IsEqualTo(Bgra);
-        var strip = ReadTag(file, TagStripOffset);
-        await Assert.That(file.Length).IsEqualTo(strip + (Width * Height * Bgra));
-        await Assert.That(file[strip]).IsEqualTo(Red);
-        await Assert.That(file[strip + AlphaAt]).IsEqualTo(Alpha);
     }
 
     /// <summary>Premultiplied renderer pixels are divided by their alpha.</summary>
@@ -302,23 +246,16 @@ public sealed class PdfRasterFilesTests
         return pixels;
     }
 
-    /// <summary>Reads a short or long tag from the first directory of a little-endian TIFF.</summary>
-    /// <param name="tiff">The file.</param>
-    /// <param name="tag">The tag.</param>
-    /// <returns>The value, or -1.</returns>
-    private static int ReadTag(byte[] tiff, int tag)
+    /// <summary>Makes the straight red-green-blue-alpha pixels the test image holds.</summary>
+    /// <returns>The pixels.</returns>
+    private static byte[] StraightRgba()
     {
-        var directory = BitConverter.ToInt32(tiff, TiffDirectoryField);
-        var count = BitConverter.ToUInt16(tiff, directory);
-        for (var i = 0; i < count; i++)
+        var pixels = CreatePixels();
+        for (var i = 0; i < pixels.Length; i += Bgra)
         {
-            var entry = directory + sizeof(ushort) + (i * TiffEntryBytes);
-            if (BitConverter.ToUInt16(tiff, entry) == tag)
-            {
-                return BitConverter.ToInt32(tiff, entry + TiffValueOffset);
-            }
+            (pixels[i], pixels[i + BlueAt]) = (pixels[i + BlueAt], pixels[i]);
         }
 
-        return -1;
+        return pixels;
     }
 }

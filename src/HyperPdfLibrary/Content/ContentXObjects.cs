@@ -283,7 +283,7 @@ internal static class ContentXObjects
         // Shrinks the pixels like the same image stored as an XObject, so both give the same picture.
         if (self.Cache.Quality is { AreaImageReduction: true, SmoothImages: true })
         {
-            data = ImageBoxReduction.Reduce(data, ImageReduction.Select(data.Width, data.Height, self.State.Ctm, self.ImageScale));
+            data = ImageBoxReduction.Reduce(data, ImageReduction.Select(data.Width, data.Height, self.State.Ctm, self.ImageScale), self.CancellationToken);
         }
 
         self.State.Transfer?.ApplyTo(data);

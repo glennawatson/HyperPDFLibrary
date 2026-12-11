@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.IO.Compression;
+using HyperCodecs.Compression;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Objects;
@@ -37,6 +38,18 @@ public sealed class DecodeLimitTests
 
     /// <summary>The synthetic document page size.</summary>
     private const int PageSize = 100;
+
+    /// <summary>The most bytes one run-length run gives.</summary>
+    private const int LongestRun = 128;
+
+    /// <summary>The run-length byte that repeats the next byte 128 times.</summary>
+    private const byte RepeatLongestRun = 129;
+
+    /// <summary>The run-length byte that ends the data.</summary>
+    private const byte EndOfRuns = 128;
+
+    /// <summary>The bytes of one repeat run: its length byte and the byte repeated.</summary>
+    private const int RepeatRunBytes = 2;
 
     /// <summary>A high-ratio Flate stream fails before the decoded result is materialised.</summary>
     /// <param name="testToken">Cancels the test.</param>
@@ -131,6 +144,42 @@ public sealed class DecodeLimitTests
         var decoded = Decode("!!~>"u8.ToArray(), "/ASCII85Decode"u8.ToArray(), 1, testToken);
 
         await Assert.That(decoded).IsEqualTo(1);
+    }
+
+    /// <summary>Repeat runs that expand past the limit are rejected without a large output buffer.</summary>
+    /// <param name="testToken">Cancels decoding.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task RunLengthExpansionThrows(CancellationToken testToken)
+    {
+        ReadOnlyMemory<byte> runs = RepeatRuns(Limit / LongestRun, testToken);
+
+        await Assert.That(() => Decode(runs, "/RunLengthDecode"u8.ToArray(), UnalignedLimit, testToken)).Throws<PdfException>();
+    }
+
+    /// <summary>Runs that decode to exactly the limit are accepted.</summary>
+    /// <param name="testToken">Cancels decoding.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task RunLengthAtExactLimitSucceeds(CancellationToken testToken)
+    {
+        // Two repeat runs of 128 and a literal run of one byte make 257.
+        byte[] runs = [RepeatLongestRun, 0, RepeatLongestRun, 0, 0, 1, EndOfRuns];
+
+        await Assert.That(Decode(runs, "/RunLengthDecode"u8.ToArray(), UnalignedLimit, testToken)).IsEqualTo(UnalignedLimit);
+    }
+
+    /// <summary>Runs past the limit keep every byte up to it, including the start of the run that crosses it, then report the limit.</summary>
+    /// <param name="testToken">Cancels decoding.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task RunLengthPastLimitKeepsTheBytesThatFit(CancellationToken testToken)
+    {
+        const byte firstValue = 1;
+        const byte secondValue = 2;
+        var kept = DecodeRunsPastLimit([RepeatLongestRun, firstValue, RepeatLongestRun, secondValue, EndOfRuns], LongestRun + 1, testToken);
+
+        await Assert.That(kept).IsEquivalentTo([.. Enumerable.Repeat(firstValue, LongestRun), secondValue]);
     }
 
     /// <summary>Unfiltered and unknown-filter streams cannot copy more than the output limit.</summary>
@@ -233,6 +282,49 @@ public sealed class DecodeLimitTests
         }
     }
 
+    /// <summary>Decodes runs into a buffer with a configured limit and returns what it kept when the limit is reported.</summary>
+    /// <param name="runs">The run-length data.</param>
+    /// <param name="limit">The output limit.</param>
+    /// <param name="testToken">Cancels decoding.</param>
+    /// <returns>The bytes kept.</returns>
+    /// <exception cref="InvalidOperationException">The runs fit under the limit.</exception>
+    private static byte[] DecodeRunsPastLimit(byte[] runs, int limit, CancellationToken testToken)
+    {
+        var output = default(PooledBuffer);
+        output.MaximumLength = limit;
+        try
+        {
+            SpanFilterCoding.DecodeRunLength(runs, ref output, testToken);
+        }
+        catch (PdfException)
+        {
+            return output.ToArray();
+        }
+        finally
+        {
+            output.Dispose();
+        }
+
+        throw new InvalidOperationException("The runs fit under the limit.");
+    }
+
+    /// <summary>Builds repeat runs of zeros, each giving 128 bytes.</summary>
+    /// <param name="count">The runs.</param>
+    /// <param name="testToken">Cancels fixture generation.</param>
+    /// <returns>The run-length data with its end marker.</returns>
+    private static byte[] RepeatRuns(int count, CancellationToken testToken)
+    {
+        testToken.ThrowIfCancellationRequested();
+        var runs = new byte[(count * RepeatRunBytes) + 1];
+        for (var run = 0; run < count; run++)
+        {
+            runs[run * RepeatRunBytes] = RepeatLongestRun;
+        }
+
+        runs[^1] = EndOfRuns;
+        return runs;
+    }
+
     /// <summary>Compresses zero chunks without allocating the expanded payload.</summary>
     /// <param name="length">The decoded byte count.</param>
     /// <param name="testToken">Cancels fixture generation.</param>
@@ -303,7 +395,7 @@ public sealed class DecodeLimitTests
         var output = default(PooledBuffer);
         try
         {
-            LzwEncoder.Encode(input, earlyChange, ref output, testToken);
+            PdfLzw.EncodeTo(input, ref output, earlyChange, testToken);
             return output.ToArray();
         }
         finally

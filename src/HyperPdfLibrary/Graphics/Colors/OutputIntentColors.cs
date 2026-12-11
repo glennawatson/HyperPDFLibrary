@@ -62,7 +62,7 @@ internal sealed class OutputIntentColors
                 continue;
             }
 
-            var transform = IccProfile.Get(profile, intent.ComponentCount);
+            var transform = IccProfileCache.Resolve(profile, intent.ComponentCount);
             if (transform is null || transform.IsSrgb)
             {
                 continue;

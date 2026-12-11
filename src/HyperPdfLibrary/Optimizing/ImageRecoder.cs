@@ -5,11 +5,11 @@
 using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
+using HyperCodecs.Images;
+using HyperCodecs.Images.Jpeg;
 using HyperPdfLibrary.Creation;
 using HyperPdfLibrary.Drawing;
 using HyperPdfLibrary.Filters;
-using HyperPdfLibrary.Graphics.Images;
-using HyperPdfLibrary.Graphics.Images.Jpx.Encoding;
 using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Optimizing;
@@ -30,6 +30,9 @@ internal sealed class ImageRecoder
 
     /// <summary>How far above the quality asked for a JPEG's estimated quality must be before it is written again at the lower one.</summary>
     private const int RewriteQualityMargin = 5;
+
+    /// <summary>The JPEG quality from which colour images keep full colour detail rather than a quarter of it.</summary>
+    private const int FullColorQuality = 90;
 
     /// <summary>The pixels sampled to tell photographs from flat graphics.</summary>
     private const int ToneSamples = 4096;
@@ -52,6 +55,9 @@ internal sealed class ImageRecoder
     /// <summary>The bytes of an RGB sample triple.</summary>
     private const int RgbBytes = 3;
 
+    /// <summary>The JPEG candidate, reused so each image does not grow a new buffer.</summary>
+    private readonly ArrayBufferWriter<byte> _jpegOutput = new();
+
     /// <summary>The options.</summary>
     private PdfOptimizeOptions _options;
 
@@ -69,9 +75,6 @@ internal sealed class ImageRecoder
 
     /// <summary>Cancels image decoding.</summary>
     private CancellationToken _cancellationToken;
-
-    /// <summary>The immutable JPEG settings last used by this recoder.</summary>
-    private PdfJpegOptions _jpegOptions = PdfJpegOptions.Default;
 
     /// <summary>The accepted encoded bytes, kept until the writer has consumed the current image.</summary>
     private byte[]? _encodedBytes;
@@ -295,6 +298,15 @@ internal sealed class ImageRecoder
         return size with { Width = Math.Max(1, (int)MathF.Round(size.Width * factor)), Height = Math.Max(1, (int)MathF.Round(size.Height * factor)) };
     }
 
+    /// <summary>
+    /// Determines whether a JPEG was saved at a clearly higher quality than the one asked for, so it is worth writing again
+    /// even when it is not drawn above the target resolution.
+    /// </summary>
+    /// <param name="jpeg">The JPEG bytes.</param>
+    /// <returns><see langword="true"/> when its estimated quality is above the requested quality and margin.</returns>
+    private bool IsAboveQuality(ReadOnlySpan<byte> jpeg) =>
+        JpegQuality.TryEstimate(jpeg, out var quality, _cancellationToken) && quality > _options.JpegQuality + RewriteQualityMargin;
+
     /// <summary>Downsamples a JPEG image drawn well above the target resolution.</summary>
     /// <param name="job">The image and its plan.</param>
     /// <returns>The outcome.</returns>
@@ -309,19 +321,12 @@ internal sealed class ImageRecoder
         var pixels = default(PooledBuffer);
         try
         {
-            if (job.Image.Decode(ref encoded, _cancellationToken) != PdfImageCodec.Jpeg || JpegMarkers.ReadComponentCount(encoded.WrittenSpan) != job.Size.Components)
+            if (job.Image.Decode(ref encoded, _cancellationToken) != PdfImageCodec.Jpeg || (job.Target is null && !IsAboveQuality(encoded.WrittenSpan)))
             {
                 return ImageOutcome.Unchanged;
             }
 
-            // A JPEG that is not drawn above the target resolution is still worth writing again when it was saved at a higher quality than the one asked for.
-            var rewrite = JpegQualityEstimate.Estimate(encoded.WrittenSpan) > _options.JpegQuality + RewriteQualityMargin;
-            if (job.Target is null && !rewrite)
-            {
-                return ImageOutcome.Unchanged;
-            }
-
-            return ImagePixels.TryDecodeJpeg(encoded.WrittenSpan, job.Size.Components, ref pixels, out var decoded, _scratchStore.ScratchPools, _cancellationToken) && decoded == job.Size
+            return ImagePixels.TryDecodeJpeg(encoded.WrittenSpan, job.Size.Components, ref pixels, out var decoded, _cancellationToken) && decoded == job.Size
                 ? EncodeJpeg(job, pixels.WrittenSpan, job.Target ?? job.Size)
                 : ImageOutcome.Unchanged;
         }
@@ -408,16 +413,17 @@ internal sealed class ImageRecoder
                 source = resized.WrittenSpan;
             }
 
-            if (_jpegOptions.Quality != _options.JpegQuality)
-            {
-                _jpegOptions = new() { Quality = _options.JpegQuality };
-            }
-
-            ImagePixels.EncodeJpeg(source, target, _jpegOptions, ref jpeg, _scratchStore.ScratchPools, _cancellationToken);
-            if (jpeg.Length >= job.Image.RawLength)
+            // Image-specific Huffman tables make a smaller file; full colour detail is kept only at high quality.
+            var options = new JpegEncodingOptions(_options.JpegQuality, 0) { OptimizeHuffman = true };
+            var subsampling = _options.JpegQuality >= FullColorQuality ? JpegChromaSubsampling.Yuv444 : JpegChromaSubsampling.Yuv420;
+            _jpegOutput.ResetWrittenCount();
+            ImagePixels.EncodeJpeg(source, target, options, subsampling, _jpegOutput, _cancellationToken);
+            if (_jpegOutput.WrittenCount >= job.Image.RawLength)
             {
                 return ImageOutcome.Unchanged;
             }
+
+            jpeg.Write(_jpegOutput.WrittenSpan);
 
             var copy = job.Image.Dictionary.Clone();
             _ = copy.Remove(KnownName.Length);
@@ -446,6 +452,7 @@ internal sealed class ImageRecoder
         var target = job.Target ?? job.Size;
         var packed = default(PooledBuffer);
         var file = default(PooledBuffer);
+        _jpegOutput.ResetWrittenCount();
         try
         {
             var source = samples;
@@ -459,10 +466,16 @@ internal sealed class ImageRecoder
                 source = packed.WrittenSpan;
             }
 
-            var shape = new PdfJpxImage(target.Width, target.Height, target.Components, ByteBits, ReadOnlyMemory<byte>.Empty);
-            var jpxOptions = new PdfJpxOptions { Mode = job.Lossy ? PdfJpxMode.Lossy : PdfJpxMode.Lossless, Quality = _options.JpegQuality };
-            JpxEncoder.Encode(shape, source, jpxOptions, ref file, _scratchStore.ScratchPools, _cancellationToken);
-            return file.Length >= job.Image.RawLength ? ImageOutcome.Unchanged : JpxOutcome(job, target, ref file);
+            var size = new ImageSize(target.Width, target.Height);
+            var coding = Jpeg2000Settings.For(size, job.Lossy, _options.JpegQuality);
+            Jpeg2000Settings.EncodeJp2(source, size, target.Components, coding, _jpegOutput, _cancellationToken);
+            if (_jpegOutput.WrittenCount >= job.Image.RawLength)
+            {
+                return ImageOutcome.Unchanged;
+            }
+
+            file.Write(_jpegOutput.WrittenSpan);
+            return JpxOutcome(job, target, ref file);
         }
         finally
         {

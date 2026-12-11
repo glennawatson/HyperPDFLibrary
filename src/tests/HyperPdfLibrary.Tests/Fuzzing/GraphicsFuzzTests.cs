@@ -104,7 +104,7 @@ public sealed class GraphicsFuzzTests
     public void IccProfilesLoadOrAreRefused() =>
         Gen.Frequency((1, FuzzInputs.Bytes), (DamagedWeight, DamagedProfiles)).Sample(static profile =>
         {
-            _ = IccProfile.Create(profile);
+            _ = IccTransform.Create(profile);
         });
 
     /// <summary>Builds a function dictionary with a domain and range of zero to one on every axis.</summary>

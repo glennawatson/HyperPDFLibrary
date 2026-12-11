@@ -2,8 +2,6 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using HyperPdfLibrary.Creation;
-
 namespace HyperPdfLibrary.Tests.Graphics.Jpeg;
 
 /// <summary>Builds deterministic test pictures for the JPEG encoder: smooth colour gradients with a little texture.</summary>
@@ -48,10 +46,10 @@ internal static class JpegEncodeSamples
     /// <summary>Gets the bytes of one pixel of a format.</summary>
     /// <param name="format">The format.</param>
     /// <returns>The bytes.</returns>
-    internal static int BytesPerPixel(PdfJpegPixelFormat format) => format switch
+    internal static int BytesPerPixel(JpegSampleLayout format) => format switch
     {
-        PdfJpegPixelFormat.Gray8 => 1,
-        PdfJpegPixelFormat.Rgb24 => RgbBytes,
+        JpegSampleLayout.Gray8 => 1,
+        JpegSampleLayout.Rgb24 => RgbBytes,
         _ => QuadBytes,
     };
 
@@ -60,7 +58,7 @@ internal static class JpegEncodeSamples
     /// <param name="width">The width.</param>
     /// <param name="height">The height.</param>
     /// <returns>The pixels, rows packed.</returns>
-    internal static byte[] Pixels(PdfJpegPixelFormat format, int width, int height)
+    internal static byte[] Pixels(JpegSampleLayout format, int width, int height)
     {
         var random = new JpegTestRandom(Seed);
         var bytes = BytesPerPixel(format);
@@ -84,7 +82,7 @@ internal static class JpegEncodeSamples
     /// <param name="width">The width.</param>
     /// <param name="height">The height.</param>
     /// <returns>The pixels, rows packed.</returns>
-    internal static byte[] Patches(PdfJpegPixelFormat format, int width, int height)
+    internal static byte[] Patches(JpegSampleLayout format, int width, int height)
     {
         var bytes = BytesPerPixel(format);
         var pixels = new byte[width * height * bytes];
@@ -124,17 +122,17 @@ internal static class JpegEncodeSamples
     /// <param name="red">The red sample.</param>
     /// <param name="green">The green sample.</param>
     /// <param name="blue">The blue sample.</param>
-    private static void Write(Span<byte> pixel, PdfJpegPixelFormat format, int red, int green, int blue)
+    private static void Write(Span<byte> pixel, JpegSampleLayout format, int red, int green, int blue)
     {
         switch (format)
         {
-            case PdfJpegPixelFormat.Gray8:
+            case JpegSampleLayout.Gray8:
             {
                 pixel[0] = (byte)((red + green + blue) / RgbBytes);
                 break;
             }
 
-            case PdfJpegPixelFormat.Rgb24 or PdfJpegPixelFormat.Rgbx32:
+            case JpegSampleLayout.Rgb24 or JpegSampleLayout.Rgbx32:
             {
                 pixel[0] = (byte)red;
                 pixel[1] = (byte)green;
@@ -142,7 +140,7 @@ internal static class JpegEncodeSamples
                 break;
             }
 
-            case PdfJpegPixelFormat.Bgra32:
+            case JpegSampleLayout.Bgra32:
             {
                 pixel[0] = (byte)blue;
                 pixel[1] = (byte)green;

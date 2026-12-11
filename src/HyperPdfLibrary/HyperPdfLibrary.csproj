@@ -46,6 +46,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="HyperCodecs" />
     <PackageReference Include="Refit" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" />
   </ItemGroup>

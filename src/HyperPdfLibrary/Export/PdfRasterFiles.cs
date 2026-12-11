@@ -2,7 +2,11 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Buffers;
 using System.Runtime.CompilerServices;
+using HyperCodecs.Images;
+using HyperCodecs.Images.Jpeg;
+using HyperCodecs.Images.Png;
 using HyperPdfLibrary.Creation;
 
 namespace HyperPdfLibrary.Export;
@@ -15,6 +19,12 @@ public static class PdfRasterFiles
 {
     /// <summary>The number of bytes in a BGRA pixel.</summary>
     private const int BgraBytes = 4;
+
+    /// <summary>The offset of the alpha byte in a BGRA pixel.</summary>
+    private const int AlphaOffset = 3;
+
+    /// <summary>The JPEG quality a page or image is written with.</summary>
+    private const int DefaultJpegQuality = 75;
 
     /// <summary>Gets the file name extension, with no dot, that goes with a format.</summary>
     /// <param name="format">The format.</param>
@@ -66,7 +76,12 @@ public static class PdfRasterFiles
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return PdfPngWriter.Encode(pixels, width, height, stride, cancellationToken);
+
+        // An opaque image is written as RGB, which is smaller than RGBA and needs no division by alpha.
+        var layout = IsOpaque(pixels, width, height, stride) ? PngInputLayout.BlueGreenRedUnused8 : PngInputLayout.PremultipliedBlueGreenRedAlpha8;
+        var output = new ArrayBufferWriter<byte>();
+        PngEncoder.Encode(pixels, new(width, height), stride, layout, false, output, cancellationToken);
+        return output.WrittenSpan.ToArray();
     }
 
     /// <summary>Encodes an image as a picture file.</summary>
@@ -86,14 +101,16 @@ public static class PdfRasterFiles
         var samples = RasterSamples.From(image);
         return format switch
         {
-            PdfRasterFileFormat.Png => PdfPngWriter.Encode(samples, cancellationToken),
-            PdfRasterFileFormat.Jpeg => PdfJpegEncoder.Encode(ToJpegInput(samples), PdfJpegOptions.Default, cancellationToken),
-            PdfRasterFileFormat.Tiff => TiffRasterWriter.Write(samples),
-            PdfRasterFileFormat.Bmp => BmpRasterWriter.Write(samples),
-            PdfRasterFileFormat.Pnm => NetpbmRasterWriter.WritePnm(samples),
-            PdfRasterFileFormat.Pam => NetpbmRasterWriter.WritePam(samples),
-            PdfRasterFileFormat.Tga => TgaRasterWriter.Write(samples),
-            PdfRasterFileFormat.Psd => PsdRasterWriter.Write(samples),
+            PdfRasterFileFormat.Png => EncodePng(samples, cancellationToken),
+            PdfRasterFileFormat.Jpeg => EncodeJpeg(samples.OverWhite(), cancellationToken),
+            PdfRasterFileFormat.Tiff => EncodeFile(ImageFileFormat.Tiff, samples, cancellationToken),
+            PdfRasterFileFormat.Bmp => EncodeFile(ImageFileFormat.Bmp, samples, cancellationToken),
+
+            // PGM and PPM have no alpha, and HyperCodecs drops it, so transparency is placed over white first.
+            PdfRasterFileFormat.Pnm => EncodeFile(samples.IsGrey ? ImageFileFormat.Pgm : ImageFileFormat.Ppm, samples.OverWhite(), cancellationToken),
+            PdfRasterFileFormat.Pam => EncodeFile(ImageFileFormat.Pam, samples, cancellationToken),
+            PdfRasterFileFormat.Tga => EncodeFile(ImageFileFormat.Tga, samples, cancellationToken),
+            PdfRasterFileFormat.Psd => EncodeFile(ImageFileFormat.Psd, samples, cancellationToken),
             _ => throw new ArgumentOutOfRangeException(nameof(format), format, "The file format is not known."),
         };
     }
@@ -117,12 +134,76 @@ public static class PdfRasterFiles
         await destination.WriteAsync(file, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Chooses the image the JPEG encoder takes: grey or red-green-blue, with any transparency placed over white.</summary>
+    /// <summary>Encodes samples through the HyperCodecs writer for a file format.</summary>
+    /// <param name="format">The file format.</param>
     /// <param name="samples">The samples.</param>
-    /// <returns>The image.</returns>
-    private static PdfRasterImage ToJpegInput(RasterSamples samples)
+    /// <param name="cancellationToken">Cancels the encoding.</param>
+    /// <returns>The file's bytes.</returns>
+    private static byte[] EncodeFile(ImageFileFormat format, RasterSamples samples, CancellationToken cancellationToken)
     {
-        var flat = samples.OverWhite();
-        return new(flat.IsGrey ? PdfRasterFormat.Gray8 : PdfRasterFormat.Rgb24, flat.Width, flat.Height, flat.Data);
+        var output = new ArrayBufferWriter<byte>();
+        ImageEncoders.Encode(format, samples.ToRedGreenBlueAlpha(), new(samples.Width, samples.Height), output, cancellationToken);
+        return output.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Encodes straight-alpha samples as a PNG file.</summary>
+    /// <param name="samples">The samples: grey, red-green-blue, or red-green-blue-alpha.</param>
+    /// <param name="cancellationToken">Cancels the encoding.</param>
+    /// <returns>The file's bytes.</returns>
+    private static byte[] EncodePng(RasterSamples samples, CancellationToken cancellationToken)
+    {
+        var layout = samples.Channels switch
+        {
+            RasterSamples.GreyChannels => PngInputLayout.Gray8,
+            RasterSamples.RgbChannels => PngInputLayout.RedGreenBlue24,
+            _ => PngInputLayout.RedGreenBlueAlpha8,
+        };
+        var output = new ArrayBufferWriter<byte>();
+        PngEncoder.Encode(samples.Data, new(samples.Width, samples.Height), samples.RowBytes, layout, false, output, cancellationToken);
+        return output.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Encodes grey or red-green-blue samples as a JPEG at quality 75 with a quarter of the colour detail.</summary>
+    /// <param name="samples">The samples, with any transparency already placed over white.</param>
+    /// <param name="cancellationToken">Cancels the encoding.</param>
+    /// <returns>The file's bytes.</returns>
+    private static byte[] EncodeJpeg(RasterSamples samples, CancellationToken cancellationToken)
+    {
+        var size = new ImageSize(samples.Width, samples.Height);
+        var options = new JpegEncodingOptions(DefaultJpegQuality, 0) { OptimizeHuffman = true };
+        var output = new ArrayBufferWriter<byte>();
+        if (samples.IsGrey)
+        {
+            JpegEncoder.EncodeGray(samples.Data, size, options, output, cancellationToken);
+        }
+        else
+        {
+            JpegEncoder.EncodeRedGreenBlue24(samples.Data, size, options, JpegChromaSubsampling.Yuv420, output, cancellationToken);
+        }
+
+        return output.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Determines whether every pixel of premultiplied BGRA rows is fully opaque.</summary>
+    /// <param name="pixels">The pixels.</param>
+    /// <param name="width">The width in pixels.</param>
+    /// <param name="height">The height in pixels.</param>
+    /// <param name="stride">The bytes between row starts.</param>
+    /// <returns><see langword="true"/> when no pixel has any transparency.</returns>
+    private static bool IsOpaque(ReadOnlySpan<byte> pixels, int width, int height, int stride)
+    {
+        for (var y = 0; y < height; y++)
+        {
+            var row = pixels.Slice(y * stride, width * BgraBytes);
+            for (var alpha = AlphaOffset; alpha < row.Length; alpha += BgraBytes)
+            {
+                if (row[alpha] != byte.MaxValue)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 }

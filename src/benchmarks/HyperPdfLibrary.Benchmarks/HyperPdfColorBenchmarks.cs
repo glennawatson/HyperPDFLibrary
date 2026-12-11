@@ -21,6 +21,12 @@ public class HyperPdfColorBenchmarks
     /// <summary>The components of CMYK.</summary>
     private const int CmykComponents = 4;
 
+    /// <summary>The distinct fill colours converted one at a time.</summary>
+    private const int ColourCount = 4096;
+
+    /// <summary>The components of an RGB result.</summary>
+    private const int RgbComponents = 3;
+
     /// <summary>The bytes in a BGRA pixel.</summary>
     private const int BytesPerPixel = 4;
 
@@ -136,11 +142,11 @@ public class HyperPdfColorBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        _icc = IccProfile.Create(BuildProfile()) ?? throw new InvalidOperationException("The benchmark profile was not accepted.");
+        _icc = IccTransform.Create(BuildProfile()) ?? throw new InvalidOperationException("The benchmark profile was not accepted.");
         _samples = new byte[Side * Side * CmykComponents];
         _bgra = new byte[Side * Side * BytesPerPixel];
-        _mft2 = IccProfile.Create(HyperPdfLibrary.Tests.Graphics.IccCmykFixture.BuildMft2()) ?? throw new InvalidOperationException("The 'mft2' fixture profile was not accepted.");
-        _mab = IccProfile.Create(HyperPdfLibrary.Tests.Graphics.IccCmykFixture.BuildMab()) ?? throw new InvalidOperationException("The 'mAB ' fixture profile was not accepted.");
+        _mft2 = IccTransform.Create(HyperPdfLibrary.Tests.Graphics.IccCmykFixture.BuildMft2()) ?? throw new InvalidOperationException("The 'mft2' fixture profile was not accepted.");
+        _mab = IccTransform.Create(HyperPdfLibrary.Tests.Graphics.IccCmykFixture.BuildMab()) ?? throw new InvalidOperationException("The 'mAB ' fixture profile was not accepted.");
         Fill();
 
         // The first conversion builds the transform's table; keep it out of the measurement.
@@ -207,6 +213,26 @@ public class HyperPdfColorBenchmarks
     {
         ConvertAll(_mab);
         return _bgra[0];
+    }
+
+    /// <summary>Converts distinct fill colours one at a time through the ICC look-up table profile, as fill operators do.</summary>
+    /// <returns>The sum of the red results.</returns>
+    [Benchmark(OperationsPerInvoke = ColourCount)]
+    public float IccLookUpColours()
+    {
+        Span<float> cmyk = stackalloc float[CmykComponents];
+        Span<float> rgb = stackalloc float[RgbComponents];
+        var sum = 0F;
+        for (var i = 0; i < ColourCount; i++)
+        {
+            cmyk[0] = i / (float)ColourCount;
+            cmyk[1] = 1 - cmyk[0];
+            cmyk[CmykComponents - 1] = (i % Grid) / (float)Grid;
+            _icc.ToRgb(cmyk, rgb);
+            sum += rgb[0];
+        }
+
+        return sum;
     }
 
     /// <summary>Builds a v2 CMYK profile with an 'A2B0' 'mft1' table.</summary>

@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using HyperCodecs.Images.Jpeg2000;
 
 namespace HyperPdfLibrary.Creation;
 
@@ -20,10 +21,11 @@ public sealed record PdfImageOptions
     public PdfIccColorSpace IccColorSpace { get; init; }
 
     /// <summary>
-    /// Gets JPEG 2000 options to store gray, RGB and BGRA colour data as a <c>JPXDecode</c> image instead of Flate, or
-    /// <see langword="null"/> for Flate. Alpha still goes to a Flate soft mask. JPEG 2000 needs PDF 1.5 and is not allowed in PDF/A-1.
+    /// Gets JPEG 2000 coding to store gray, RGB and BGRA colour data as a <c>JPXDecode</c> image instead of Flate, or
+    /// <see langword="null"/> for Flate. A zero quantization step gives a lossless file. Alpha still goes to a Flate soft
+    /// mask. JPEG 2000 needs PDF 1.5 and is not allowed in PDF/A-1.
     /// </summary>
-    public PdfJpxOptions? Jpeg2000 { get; init; }
+    public Jpeg2000EncodingOptions? Jpeg2000 { get; init; }
 
     /// <summary>Gets a value indicating whether a viewer should smooth the image when it scales it (<c>/Interpolate</c>).</summary>
     public bool Interpolate { get; init; }

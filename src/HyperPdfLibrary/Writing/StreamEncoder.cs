@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
+using HyperCodecs.Compression;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Objects;
 
@@ -41,25 +42,26 @@ internal static class StreamEncoder
     /// <param name="data">The data.</param>
     /// <param name="level">The Flate level, used by the Flate encodings.</param>
     /// <param name="output">Receives the encoded data.</param>
-    internal static void Encode(PdfStreamEncoding encoding, ReadOnlySpan<byte> data, PdfCompressionLevel level, ref PooledBuffer output)
+    /// <param name="cancellationToken">Cancels LZW coding.</param>
+    internal static void Encode(PdfStreamEncoding encoding, ReadOnlySpan<byte> data, PdfCompressionLevel level, ref PooledBuffer output, CancellationToken cancellationToken)
     {
         switch (encoding)
         {
             case PdfStreamEncoding.Lzw:
             {
-                LzwEncoder.Encode(data, DefaultEarlyChange, ref output);
+                PdfLzw.EncodeTo(data, ref output, DefaultEarlyChange, cancellationToken);
                 break;
             }
 
             case PdfStreamEncoding.RunLength:
             {
-                RunLengthFilter.Encode(data, ref output);
+                SpanFilterCoding.EncodeRunLength(data, ref output, cancellationToken);
                 break;
             }
 
             case PdfStreamEncoding.FlateAscii85 or PdfStreamEncoding.FlateAsciiHex or PdfStreamEncoding.LzwAscii85:
             {
-                EncodeArmoured(encoding, data, level, ref output);
+                EncodeArmoured(encoding, data, level, ref output, cancellationToken);
                 break;
             }
 
@@ -122,14 +124,15 @@ internal static class StreamEncoder
     /// <param name="data">The data.</param>
     /// <param name="level">The Flate level.</param>
     /// <param name="output">Receives the text.</param>
-    private static void EncodeArmoured(PdfStreamEncoding encoding, ReadOnlySpan<byte> data, PdfCompressionLevel level, ref PooledBuffer output)
+    /// <param name="cancellationToken">Cancels LZW coding.</param>
+    private static void EncodeArmoured(PdfStreamEncoding encoding, ReadOnlySpan<byte> data, PdfCompressionLevel level, ref PooledBuffer output, CancellationToken cancellationToken)
     {
         var compressed = default(PooledBuffer);
         try
         {
             if (encoding == PdfStreamEncoding.LzwAscii85)
             {
-                LzwEncoder.Encode(data, DefaultEarlyChange, ref compressed);
+                PdfLzw.EncodeTo(data, ref compressed, DefaultEarlyChange, cancellationToken);
             }
             else
             {
@@ -138,11 +141,11 @@ internal static class StreamEncoder
 
             if (encoding == PdfStreamEncoding.FlateAsciiHex)
             {
-                AsciiHexFilter.Encode(compressed.WrittenSpan, ref output);
+                SpanFilterCoding.EncodeAsciiHex(compressed.WrittenSpan, ref output, cancellationToken);
             }
             else
             {
-                Ascii85Filter.Encode(compressed.WrittenSpan, ref output);
+                SpanFilterCoding.EncodeAscii85(compressed.WrittenSpan, ref output, cancellationToken);
             }
         }
         finally

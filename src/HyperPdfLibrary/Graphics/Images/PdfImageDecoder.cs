@@ -3,12 +3,10 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
+using HyperCodecs.Images;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Graphics.Colors;
-using HyperPdfLibrary.Graphics.Images.Jbig2;
-using HyperPdfLibrary.Graphics.Images.Jpeg;
-using HyperPdfLibrary.Graphics.Images.Jpx;
 using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Graphics.Images;
@@ -518,7 +516,7 @@ public static class PdfImageDecoder
             report.Context?.DrawingServices.Images,
             cancellationToken),
         PdfImageCodec.Jpeg2000 => JpxImageDecoder.Decode(header, data, softMaskInData, report.ReductionLevels, report.ScratchPools, cancellationToken),
-        PdfImageCodec.Ccitt => DecodeFax(header, data, codecParameters, report.ScratchPools),
+        PdfImageCodec.Ccitt => DecodeFax(header, data, codecParameters, report.ScratchPools, cancellationToken),
         PdfImageCodec.Jbig2 => Jbig2ImageDecoder.Decode(header, data, codecParameters, report.ReductionLevels, report.ScratchPools, cancellationToken),
         _ => new(header.Width, header.Height, [], header.IsStencil, header.Interpolate, codec),
     };
@@ -534,8 +532,10 @@ public static class PdfImageDecoder
     /// <param name="data">The fax data.</param>
     /// <param name="parameters">The CCITTFaxDecode parameters, or <see langword="null"/>.</param>
     /// <param name="scratchPools">The bounded cache.</param>
+    /// <param name="cancellationToken">Cancels decoding.</param>
     /// <returns>The image.</returns>
-    private static PdfImageData DecodeFax(in ImageHeader header, ReadOnlySpan<byte> data, PdfDictionary? parameters, ScratchPools scratchPools)
+    /// <exception cref="InvalidDataException">The fax data cannot be read.</exception>
+    private static PdfImageData DecodeFax(in ImageHeader header, ReadOnlySpan<byte> data, PdfDictionary? parameters, ScratchPools scratchPools, CancellationToken cancellationToken)
     {
         var fax = header with { BitsPerComponent = OneBit };
         if (fax.ColorSpace?.Components > 1)
@@ -549,7 +549,8 @@ public static class PdfImageDecoder
         try
         {
             var output = rows.AsSpan(0, length);
-            CcittFaxDecoder.Decode(data, CcittParameters.FromDictionary(parameters), fax.Width, fax.Height, output, scratchPools);
+            var size = new ImageSize(fax.Width, fax.Height);
+            _ = CcittFax.DecodePdfRaster(data, output, CcittDecodeParameters.ForImage(parameters, size), size, cancellationToken);
             return DecodeSamples(fax, output, scratchPools);
         }
         finally
