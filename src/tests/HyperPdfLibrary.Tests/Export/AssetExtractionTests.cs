@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Globalization;
 using HyperPdfLibrary.Creation;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Export;
@@ -157,7 +158,7 @@ public sealed class AssetExtractionTests
         }
 
         var image = ExtractOnly(
-            FormattableString.Invariant($"/Type /XObject /Subtype /Image /Width {ImageSize} /Height {ImageSize} /ColorSpace /DeviceGray /BitsPerComponent {BitsPerByte}"),
+            string.Create(CultureInfo.InvariantCulture, $"/Type /XObject /Subtype /Image /Width {ImageSize} /Height {ImageSize} /ColorSpace /DeviceGray /BitsPerComponent {BitsPerByte}"),
             samples);
 
         var levels = Enumerable.Range(0, samples.Length).Select(i => RasterTestPixels.At(image, i % ImageSize, i / ImageSize)).ToArray();
@@ -173,7 +174,7 @@ public sealed class AssetExtractionTests
         // Each row is 0x0F: four painted pixels, then four that are not.
         var rows = Enumerable.Repeat(HalfPaintedRow, BitsPerByte).ToArray();
         var image = ExtractOnly(
-            FormattableString.Invariant($"/Type /XObject /Subtype /Image /Width {BitsPerByte} /Height {BitsPerByte} /ImageMask true"),
+            string.Create(CultureInfo.InvariantCulture, $"/Type /XObject /Subtype /Image /Width {BitsPerByte} /Height {BitsPerByte} /ImageMask true"),
             rows);
 
         var expected = Enumerable.Range(0, BitsPerByte * BitsPerByte).Select(static i => i % BitsPerByte < BitsPerByte / StripeStep ? (byte)0 : byte.MaxValue).ToArray();
@@ -406,7 +407,7 @@ public sealed class AssetExtractionTests
     {
         var pdf = new RenderTestPdf(PageSize, PageSize);
         var number = pdf.AddStream(entries, data);
-        pdf.Resources = FormattableString.Invariant($"/XObject << /Im1 {number} 0 R >>");
+        pdf.Resources = string.Create(CultureInfo.InvariantCulture, $"/XObject << /Im1 {number} 0 R >>");
         pdf.Content = "q 40 0 0 40 10 10 cm /Im1 Do Q";
         using var document = PdfDocumentReader.Open(pdf.ToBytes(), null);
         var images = PdfImageExtraction.GetImages(document, 0);

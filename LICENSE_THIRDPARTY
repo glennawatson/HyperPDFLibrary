@@ -64,7 +64,7 @@ SOFTWARE.
 ````
 
 ### ReactiveUI.Disposables
-- Version: 10.4.0
+- Version: 11.1.0
 - Origin: NuGet package
 - Copyright: Copyright (c) ReactiveUI and Contributors
 - Link: https://github.com/reactiveui/Primitives
@@ -94,7 +94,7 @@ SOFTWARE.
 ````
 
 ### ReactiveUI.Primitives
-- Version: 10.4.0
+- Version: 11.1.0
 - Origin: NuGet package
 - Copyright: Copyright (c) ReactiveUI and Contributors
 - Link: https://github.com/reactiveui/Primitives
@@ -124,7 +124,7 @@ SOFTWARE.
 ````
 
 ### ReactiveUI.Primitives.Core
-- Version: 10.4.0
+- Version: 11.1.0
 - Origin: NuGet package
 - Copyright: Copyright (c) ReactiveUI and Contributors
 - Link: https://github.com/reactiveui/Primitives
@@ -154,7 +154,7 @@ SOFTWARE.
 ````
 
 ### Refit
-- Version: 17.1.0
+- Version: 18.2.1
 - Origin: NuGet package
 - Copyright: Copyright (c) ReactiveUI and Contributors
 - Link: https://github.com/reactiveui/refit
@@ -296,7 +296,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
 ### System.Security.Cryptography.Pkcs
-- Version: 10.0.15
+- Version: 10.0.16
 - Origin: NuGet package
 - Copyright: © Microsoft Corporation. All rights reserved.
 - Link: https://dot.net/
@@ -326,7 +326,7 @@ SOFTWARE.
 ````
 
 ### System.Security.Cryptography.Pkcs
-- Version: 11.0.0
+- Version: 11.0.1
 - Origin: NuGet package
 - Copyright: © Microsoft Corporation. All rights reserved.
 - Link: https://dot.net/
