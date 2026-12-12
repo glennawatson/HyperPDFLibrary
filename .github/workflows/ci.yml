@@ -17,7 +17,7 @@ jobs:
       contents: read
       actions: write
       pull-requests: write
-    uses: glennawatson/actions-common/.github/workflows/workflow-common-setup-and-build.yml@4364d80a1e76cd14b8cff8593c8e6a62e0ebb562 # main
+    uses: glennawatson/actions-common/.github/workflows/workflow-common-setup-and-build.yml@b6db5397d4c9498202bd71a5ffce8869b0728d2b # main
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
@@ -39,19 +39,15 @@ jobs:
     steps:
       - name: Check for changes affecting macOS
         id: changes
-        uses: glennawatson/actions-common/.github/actions/detect-changes@4364d80a1e76cd14b8cff8593c8e6a62e0ebb562 # main
+        uses: glennawatson/actions-common/.github/actions/detect-changes@b6db5397d4c9498202bd71a5ffce8869b0728d2b # main
         with:
           detect-macos: 'true'
-  # The shared build covers x64 Linux, Windows and macOS. These runners cover the other architectures.
+  # The shared build covers Windows Arm64; Linux Arm64 needs a separate job.
   build-arm:
     name: Build and test
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04-arm, windows-11-arm]
-    uses: glennawatson/actions-common/.github/workflows/workflow-common-build-and-test.yml@4364d80a1e76cd14b8cff8593c8e6a62e0ebb562 # main
+    uses: glennawatson/actions-common/.github/workflows/workflow-common-build-and-test.yml@b6db5397d4c9498202bd71a5ffce8869b0728d2b # main
     with:
-      runner: ${{ matrix.runner }}
+      runner: ubuntu-24.04-arm
       srcFolder: 'src'
       solutionFile: HyperPdfLibrary.slnx
       testTimeout: '45m'
@@ -66,7 +62,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-15-intel]
-    uses: glennawatson/actions-common/.github/workflows/workflow-common-build-and-test.yml@4364d80a1e76cd14b8cff8593c8e6a62e0ebb562 # main
+    uses: glennawatson/actions-common/.github/workflows/workflow-common-build-and-test.yml@b6db5397d4c9498202bd71a5ffce8869b0728d2b # main
     with:
       runner: ${{ matrix.runner }}
       # If change detection fails, require the full macOS checks.
@@ -87,7 +83,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup .NET
-        uses: glennawatson/actions-common/.github/actions/dotnet-environment@4364d80a1e76cd14b8cff8593c8e6a62e0ebb562 # main
+        uses: glennawatson/actions-common/.github/actions/dotnet-environment@b6db5397d4c9498202bd71a5ffce8869b0728d2b # main
         with:
           src-folder: 'src'
           stamp-version: 'false'
@@ -134,7 +130,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup .NET
-        uses: glennawatson/actions-common/.github/actions/dotnet-environment@4364d80a1e76cd14b8cff8593c8e6a62e0ebb562 # main
+        uses: glennawatson/actions-common/.github/actions/dotnet-environment@b6db5397d4c9498202bd71a5ffce8869b0728d2b # main
         with:
           src-folder: 'src'
           stamp-version: 'false'

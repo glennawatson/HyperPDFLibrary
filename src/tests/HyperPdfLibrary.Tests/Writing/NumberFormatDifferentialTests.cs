@@ -170,7 +170,7 @@ public sealed class NumberFormatDifferentialTests
         var text = Encoding.ASCII.GetString(actual[..written]);
         if (text != expected && mismatches.Count < MaxReported)
         {
-            mismatches.Add(FormattableString.Invariant($"{value:R}: wrote {text}, expected {expected}"));
+            mismatches.Add(string.Create(CultureInfo.InvariantCulture, $"{value:R}: wrote {text}, expected {expected}"));
         }
     }
 
