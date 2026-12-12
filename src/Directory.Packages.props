@@ -52,9 +52,9 @@
     </When>
     <Otherwise>
       <ItemGroup>
-        <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
-        <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.15" />
-        <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="10.0.15" />
+        <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
+        <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.16" />
+        <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="10.0.16" />
       </ItemGroup>
     </Otherwise>
   </Choose>
