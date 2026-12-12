@@ -19,7 +19,7 @@
   <ItemGroup Label="Platform / HTTP">
     <PackageVersion Include="SkiaSharp" Version="$(SkiaVersion)" />
     <PackageVersion Include="SkiaSharp.NativeAssets.Linux" Version="$(SkiaVersion)" />
-    <PackageVersion Include="Refit" Version="17.1.0" />
+    <PackageVersion Include="Refit" Version="18.2.1" />
   </ItemGroup>
 
   <ItemGroup Label="Testing">
