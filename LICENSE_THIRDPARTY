@@ -296,7 +296,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
 ### System.Security.Cryptography.Pkcs
-- Version: 10.0.15
+- Version: 10.0.16
 - Origin: NuGet package
 - Copyright: © Microsoft Corporation. All rights reserved.
 - Link: https://dot.net/
@@ -326,7 +326,7 @@ SOFTWARE.
 ````
 
 ### System.Security.Cryptography.Pkcs
-- Version: 11.0.0
+- Version: 11.0.1
 - Origin: NuGet package
 - Copyright: © Microsoft Corporation. All rights reserved.
 - Link: https://dot.net/
