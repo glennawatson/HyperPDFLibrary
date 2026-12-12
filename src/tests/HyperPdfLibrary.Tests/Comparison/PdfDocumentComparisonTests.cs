@@ -247,6 +247,20 @@ public sealed class PdfDocumentComparisonTests
         await Assert.That(deleted.Pages.Select(static p => p.Kind).ToArray()).IsEquivalentTo([PdfPageChangeKind.Deleted, PdfPageChangeKind.Unchanged]);
     }
 
+    /// <summary>When repeated identical pages gain or lose a trailing copy, the leading copies stay paired in order and the trailing copy is reported.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task DuplicateRepeatedPagesPairLeadingCopiesInOrder()
+    {
+        var appended = await CompareAsync(Build(Alpha, Alpha), Build(Alpha, Alpha, Alpha));
+        var trimmed = await CompareAsync(Build(Alpha, Alpha, Alpha), Build(Alpha, Alpha));
+
+        await Assert.That(appended.Pages.Select(static p => p.Kind).ToArray()).IsEquivalentTo([PdfPageChangeKind.Unchanged, PdfPageChangeKind.Unchanged, PdfPageChangeKind.Inserted]);
+        await Assert.That(appended.Pages[ThirdPage].AfterIndex).IsEqualTo(ThirdPage);
+        await Assert.That(trimmed.Pages.Select(static p => p.Kind).ToArray()).IsEquivalentTo([PdfPageChangeKind.Unchanged, PdfPageChangeKind.Unchanged, PdfPageChangeKind.Deleted]);
+        await Assert.That(trimmed.Pages[ThirdPage].BeforeIndex).IsEqualTo(ThirdPage);
+    }
+
     /// <summary>Two pages with no words are the same.</summary>
     /// <returns>A task.</returns>
     [Test]

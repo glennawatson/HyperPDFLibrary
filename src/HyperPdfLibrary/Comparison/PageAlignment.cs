@@ -41,12 +41,12 @@ internal static class PageAlignment
         return pairs;
     }
 
-    /// <summary>Works out the best total similarity of in-order pairings of every prefix of the two documents.</summary>
+    /// <summary>Works out the best total similarity of in-order pairings of every suffix of the two documents.</summary>
     /// <param name="similarity">The similarity of each pair of pages.</param>
     /// <param name="rows">The first document's page count.</param>
     /// <param name="columns">The second document's page count.</param>
     /// <param name="threshold">The share of words a pair must share.</param>
-    /// <returns>The scores.</returns>
+    /// <returns>The suffix scores.</returns>
     private static float[][] Score(float[][] similarity, int rows, int columns, float threshold)
     {
         var score = new float[rows + 1][];
@@ -55,69 +55,70 @@ internal static class PageAlignment
             score[i] = new float[columns + 1];
         }
 
-        for (var i = 1; i <= rows; i++)
+        for (var i = rows - 1; i >= 0; i--)
         {
-            for (var j = 1; j <= columns; j++)
+            for (var j = columns - 1; j >= 0; j--)
             {
-                var pair = similarity[i - 1][j - 1];
-                var paired = pair >= threshold ? score[i - 1][j - 1] + pair : float.MinValue;
-                score[i][j] = Math.Max(paired, Math.Max(score[i - 1][j], score[i][j - 1]));
+                var pair = similarity[i][j];
+                var paired = pair >= threshold ? score[i + 1][j + 1] + pair : float.MinValue;
+                score[i][j] = Math.Max(paired, Math.Max(score[i + 1][j], score[i][j + 1]));
             }
         }
 
         return score;
     }
 
-    /// <summary>Reads the pairing back from the scores.</summary>
+    /// <summary>Reads the pairing forward from the start so tied runs of identical pages pair their leading pages first.</summary>
     /// <param name="similarity">The similarity of each pair.</param>
-    /// <param name="score">The scores.</param>
+    /// <param name="score">The suffix scores.</param>
     /// <param name="threshold">The share of words a pair must share.</param>
     /// <returns>The pairs, in order.</returns>
     private static List<PagePair> Trace(float[][] similarity, float[][] score, float threshold)
     {
-        var pairs = new List<PagePair>();
-        var i = score.Length - 1;
-        var j = score[0].Length - 1;
-        while (i > 0 || j > 0)
+        var rows = score.Length - 1;
+        var columns = score[0].Length - 1;
+        var pairs = new List<PagePair>(Math.Max(rows, columns));
+        var i = 0;
+        var j = 0;
+        while (i < rows || j < columns)
         {
             if (IsPaired(similarity, score, threshold, i, j))
             {
-                pairs.Add(new(i - 1, j - 1, similarity[i - 1][j - 1], false));
-                i--;
-                j--;
+                pairs.Add(new(i, j, similarity[i][j], false));
+                i++;
+                j++;
             }
-            else if (j > 0 && (i == 0 || score[i][j - 1] >= score[i - 1][j]))
+            else if (j < columns && (i == rows || score[i][j + 1] >= score[i + 1][j]))
             {
-                pairs.Add(new(-1, j - 1, 0F, false));
-                j--;
+                pairs.Add(new(-1, j, 0F, false));
+                j++;
             }
             else
             {
-                pairs.Add(new(i - 1, -1, 0F, false));
-                i--;
+                pairs.Add(new(i, -1, 0F, false));
+                i++;
             }
         }
 
-        pairs.Reverse();
         return pairs;
     }
 
     /// <summary>Determines whether the best score at a cell came from pairing its two pages.</summary>
     /// <param name="similarity">The similarity of each pair.</param>
-    /// <param name="score">The scores.</param>
+    /// <param name="score">The suffix scores.</param>
     /// <param name="threshold">The share of words a pair must share.</param>
     /// <param name="i">The cell's row.</param>
     /// <param name="j">The cell's column.</param>
     /// <returns><see langword="true"/> when the pages are paired.</returns>
     private static bool IsPaired(float[][] similarity, float[][] score, float threshold, int i, int j)
     {
-        if (i == 0 || j == 0)
+        if (i >= similarity.Length || j >= similarity[i].Length)
         {
             return false;
         }
 
-        var pair = similarity[i - 1][j - 1];
-        return pair >= threshold && MathF.Abs(score[i][j] - (score[i - 1][j - 1] + pair)) < ScoreTolerance;
+        var pair = similarity[i][j];
+        return pair >= threshold && MathF.Abs(score[i][j] - (score[i + 1][j + 1] + pair)) < ScoreTolerance;
     }
 
     /// <summary>Pairs a deleted page with an inserted page of the same text as one moved page, kept where the inserted page is.</summary>
