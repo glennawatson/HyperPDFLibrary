@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Globalization;
 using System.IO.Compression;
 using HyperCodecs.Compression;
 using HyperPdfLibrary.Document;
@@ -232,7 +233,7 @@ public sealed class DecodeLimitTests
         ReadOnlyMemory<byte> payload = CompressZeros(BombLength, testToken);
         var pdf = new RenderTestPdf(PageSize, PageSize);
         var streamNumber = pdf.AddStream("/Filter /FlateDecode", payload.ToArray());
-        pdf.CatalogEntries = FormattableString.Invariant($"/Metadata {streamNumber} 0 R");
+        pdf.CatalogEntries = string.Create(CultureInfo.InvariantCulture, $"/Metadata {streamNumber} 0 R");
         using var document = PdfDocumentReader.OpenWith(pdf.ToBytes(), new() { MaxDecompressedBytes = Limit, CancellationToken = testToken });
         var stream = document.Catalog.GetStream(KnownName.Metadata)!;
         await Assert.That(() => stream.DecodeToArray(testToken)).Throws<PdfException>();

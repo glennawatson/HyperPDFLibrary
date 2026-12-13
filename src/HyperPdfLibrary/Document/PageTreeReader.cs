@@ -86,6 +86,14 @@ internal static class PageTreeReader
         }
 
         var kids = dictionary.GetArray(KnownName.Kids);
+
+        // A kid must be an indirect reference, so a direct dictionary with no kids of its own is only taken as a page when it says
+        // it is one. Damage that cuts /Kids short swallows what follows, such as the trailer, as direct dictionaries that are not pages.
+        if (kids is null && !id.IsValid && !dictionary.IsName(KnownName.Type, KnownName.Page))
+        {
+            return false;
+        }
+
         if (kids is null || dictionary.IsName(KnownName.Type, KnownName.Page))
         {
             // The page itself is made when it is first used; what reading it would report is reported now.

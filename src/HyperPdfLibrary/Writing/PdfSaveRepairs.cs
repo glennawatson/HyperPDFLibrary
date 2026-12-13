@@ -363,7 +363,10 @@ internal record struct PdfSaveRepairs : IDisposable
     /// <param name="parent">The number of the node that lists the page.</param>
     private void FixResources(PdfDictionary source, ref PdfDictionary? copy, int number, int parent)
     {
-        if (!source.GetRaw(KnownName.Resources).IsNull || !InheritedValue(source, KnownName.Resources).IsNull || TreeHasResources(parent))
+        // A page keeps what its old /Parent chain gave it only when the tree was rebuilt from a scan, which copies those values in.
+        // Otherwise its /Parent is set to the node that lists it, so only that node and its ancestors supply resources.
+        var keepsOldParents = _scannedPages?.Contains(number) == true && !InheritedValue(source, KnownName.Resources).IsNull;
+        if (!source.GetRaw(KnownName.Resources).IsNull || keepsOldParents || TreeHasResources(parent))
         {
             return;
         }

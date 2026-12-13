@@ -12,6 +12,9 @@ namespace HyperPdfLibrary.Tests.Fonts;
 /// <summary>Tests for the Type 1 parser and charstring interpreter on a hand-assembled, encrypted font.</summary>
 public sealed class Type1ProgramTests
 {
+    /// <summary>The calls measured for allocations, so one that refills the shared array pool is not taken for the parser's own.</summary>
+    private const int AllocationAttempts = 3;
+
     /// <summary>The hsbw operator.</summary>
     private const int Hsbw = 13;
 
@@ -244,10 +247,17 @@ public sealed class Type1ProgramTests
             PfbForm => [.. Segment(PfbAscii, EexecStart.ToArray()), .. Segment(PfbBinary, encrypted), PfbMarker, PfbEnd],
             _ => [.. EexecStart, .. encrypted],
         };
-        _ = Type1Parser.TryParse(font, 0, out _);
-        var before = GC.GetAllocatedBytesForCurrentThread();
         var parsed = Type1Parser.TryParse(font, 0, out _);
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        // The parser rents from ArrayPool<byte>.Shared, which drops its cached arrays on a Gen2 collection, so one call can pay to
+        // refill the pool. An allocation of the parser's own shows on every call, so the least seen over a few calls is what it allocates.
+        var allocated = long.MaxValue;
+        for (var attempt = 0; attempt < AllocationAttempts && allocated > 0; attempt++)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            _ = Type1Parser.TryParse(font, 0, out _);
+            allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
 
         await Assert.That(parsed).IsFalse();
         await Assert.That(allocated).IsEqualTo(0);
