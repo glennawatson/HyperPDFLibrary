@@ -150,15 +150,18 @@ public static class StoreOpening
     }
 
     /// <summary>Throws the exception for a failed authentication.</summary>
+    /// <param name = "self">The owned object-store state.</param>
+    /// <param name = "encrypt">The /Encrypt dictionary, which names an unsupported handler.</param>
     /// <param name = "result">The outcome.</param>
     /// <exception cref = "PdfException">The outcome is not success.</exception>
-    internal static void ThrowIfFailed(PdfSecurityResult result)
+    internal static void ThrowIfFailed(PdfObjectStore self, PdfDictionary encrypt, PdfSecurityResult result)
     {
         switch (result)
         {
             case PdfSecurityResult.UnsupportedHandler:
                 {
-                    throw new PdfException(PdfError.Security, "The document uses an unsupported security handler.");
+                    var handler = encrypt.Get(KnownName.Filter).TryGetName(out var filter) ? self.Names.GetString(filter) : null;
+                    throw new PdfException(PdfError.Security, "The document uses an unsupported security handler.", handler);
                 }
 
             case PdfSecurityResult.UnsupportedCipher:
@@ -323,7 +326,7 @@ public static class StoreOpening
 
         var firstId = self.Trailer.GetArray(KnownName.ID) is { } ids ? ids.Get(0).AsStringBytes() : [];
         var result = PdfSecurityHandler.TryCreate(encrypt, firstId, password, certificate, out var handler);
-        StoreOpening.ThrowIfFailed(result);
+        StoreOpening.ThrowIfFailed(self, encrypt, result);
         StoreOpening.Adopt(self, handler, encrypt);
     }
 

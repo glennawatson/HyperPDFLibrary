@@ -36,6 +36,20 @@ public sealed class PdfException : Exception
     public PdfException(PdfError error, string message)
         : base(message) => Error = error;
 
+    /// <summary>Initializes a new instance of the <see cref="PdfException"/> class for a document whose security handler is not supported.</summary>
+    /// <param name="error">Why the document could not be opened.</param>
+    /// <param name="message">The message.</param>
+    /// <param name="securityHandler">The name the document's encryption dictionary gives its security handler, such as <c>EBX_HANDLER</c>.</param>
+    public PdfException(PdfError error, string message, string? securityHandler)
+        : this(error, message) => SecurityHandler = securityHandler;
+
     /// <summary>Gets why the document could not be opened.</summary>
     public PdfError Error { get; }
+
+    /// <summary>
+    /// Gets the name the document's encryption dictionary gives its security handler (its <c>/Filter</c>) when the document
+    /// could not be opened because that handler is not supported, or <see langword="null"/> otherwise. An app can use it to
+    /// tell a reader which kind of protection the file uses.
+    /// </summary>
+    public string? SecurityHandler { get; }
 }
