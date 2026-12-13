@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using HyperPdf.TestAssets;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.IO;
 using HyperPdfLibrary.Security;
@@ -99,5 +100,27 @@ public sealed class PdfAdeptLicenseTests
 
         var exception = await Assert.That(async () => await PdfDocumentReader.OpenWithAsync(source, false, PdfOpenOptions.Default, cancellationToken)).Throws<PdfException>();
         await Assert.That(exception!.Error).IsEqualTo(PdfError.Security);
+        await Assert.That(exception.SecurityHandler).IsEqualTo("EBX_HANDLER");
+    }
+
+    /// <summary>An unsupported handler that the encryption dictionary does not name is reported without a name.</summary>
+    /// <param name="filter">The /Filter entry, or nothing.</param>
+    /// <param name="cancellationToken">Cancels the test.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("")]
+    [Arguments("/Filter 5")]
+    public async Task DocumentReaderReportsAnUnnamedHandlerWithoutAName(string filter, CancellationToken cancellationToken)
+    {
+        var pdf = MiniPdf.BuildWithTrailer(
+            "/Encrypt 3 0 R /ID [<00> <00>]",
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [] /Count 0 >>",
+            $"<< {filter} /V 2 /R 3 >>");
+        using var source = new MemoryPdfByteSource(pdf);
+
+        var exception = await Assert.That(async () => await PdfDocumentReader.OpenWithAsync(source, false, PdfOpenOptions.Default, cancellationToken)).Throws<PdfException>();
+        await Assert.That(exception!.Error).IsEqualTo(PdfError.Security);
+        await Assert.That(exception.SecurityHandler).IsNull();
     }
 }
