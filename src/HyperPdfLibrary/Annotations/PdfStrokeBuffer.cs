@@ -49,7 +49,7 @@ public ref struct PdfStrokeBuffer
     public void Add(Vector2 point)
     {
         Ensure(ref _points, PointCount + 1);
-        _points![PointCount] = point;
+        Required.Value(_points)[PointCount] = point;
         PointCount++;
     }
 
@@ -63,7 +63,7 @@ public ref struct PdfStrokeBuffer
         }
 
         Ensure(ref _lengths, StrokeCount + 1);
-        _lengths![StrokeCount] = length;
+        Required.Value(_lengths)[StrokeCount] = length;
         StrokeCount++;
         _strokeStart = PointCount;
     }

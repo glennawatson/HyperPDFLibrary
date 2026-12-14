@@ -30,12 +30,12 @@ internal static class BorrowedPixelDrawing
     /// <returns>Whether the target was attached.</returns>
     internal static bool Attach(RenderSurface surface, PdfTileTarget target, nint pixels)
     {
-        if (!ResetAndInstallPixels(surface, target, pixels))
+        if (!target.IsValid || !ResetAndInstallPixels(surface, target, pixels))
         {
             return false;
         }
 
-        surface.Canvas.PixelHandle = CreateCanvas(null!, surface.Bitmap.Handle);
+        surface.Canvas.PixelHandle = CreateCanvas(null, surface.Bitmap.Handle);
         return surface.Canvas.Handle != 0;
     }
 
@@ -108,5 +108,5 @@ internal static class BorrowedPixelDrawing
     /// Package upgrades must verify this exact signature and Native AOT resolution.
     /// </remarks>
     [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "sk_canvas_new_from_bitmap")]
-    private static extern nint CreateCanvas([UnsafeAccessorType("SkiaSharp.SkiaApi, SkiaSharp")] object declaringType, nint bitmap);
+    private static extern nint CreateCanvas([UnsafeAccessorType("SkiaSharp.SkiaApi, SkiaSharp")] object? declaringType, nint bitmap);
 }

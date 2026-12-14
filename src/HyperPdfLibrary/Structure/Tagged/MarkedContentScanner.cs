@@ -19,15 +19,6 @@ namespace HyperPdfLibrary.Structure.Tagged;
 /// </summary>
 internal static class MarkedContentScanner
 {
-    /// <summary>Gets the key of a marked content id.</summary>
-    private static ReadOnlySpan<byte> McidKey => "/MCID"u8;
-
-    /// <summary>Gets the key of replacement text.</summary>
-    private static ReadOnlySpan<byte> ActualTextKey => "/ActualText"u8;
-
-    /// <summary>Gets the key of a language identifier.</summary>
-    private static ReadOnlySpan<byte> LangKey => "/Lang"u8;
-
     /// <summary>Gets the artifact tag.</summary>
     private static ReadOnlySpan<byte> ArtifactTag => "Artifact"u8;
 
@@ -138,47 +129,36 @@ internal static class MarkedContentScanner
         if (properties.Kind == ContentOperandKind.Name)
         {
             var named = FindResource(resources, KnownName.Properties, properties.Name).AsDictionary();
-            return new(tag, named?.GetInt32(KnownName.MCID, -1) ?? -1, named);
+            return new(tag, Math.Max(-1, named?.GetInt32(KnownName.MCID, -1) ?? -1), named);
         }
 
-        if (properties.Kind != ContentOperandKind.Dictionary || (uint)(properties.Start + properties.Length) > (uint)content.Length)
+        if (properties.Kind != ContentOperandKind.Dictionary)
         {
             return new(tag, -1, null);
         }
 
         var inline = content.Slice(properties.Start, properties.Length);
 
-        // Most property lists hold only an /MCID; parse in full only when the rest may matter.
-        if (!NeedsFullParse(document.Objects.Names.NameEquals(tag, ArtifactTag), inline))
+        // Only the single-key form can skip building a dictionary. Text in a string, comment or nested dictionary is not a top-level /MCID.
+        if (!document.Objects.Names.NameEquals(tag, ArtifactTag) && TrySimpleId(inline, out var id))
         {
-            return new(tag, ScanMcid(inline), null);
+            return new(tag, Math.Max(-1, id), null);
         }
 
-        var parsed = new PdfParser(inline.ToArray(), 0, document.Objects, document.Objects.Names).ParseValue().AsDictionary();
-        return new(tag, parsed?.GetInt32(KnownName.MCID, -1) ?? -1, parsed);
+        var parsed = new PdfParser(inline.ToArray(), 0, document.Objects, document.Objects.Names).ParseValue().RequireDictionary();
+        return new(tag, Math.Max(-1, parsed.GetInt32(KnownName.MCID, -1)), parsed);
     }
 
-    /// <summary>Determines whether an inline property list holds more than a marked content id that matters.</summary>
-    /// <param name="isArtifact">Whether the tag is <c>/Artifact</c>.</param>
-    /// <param name="inline">The property list's bytes.</param>
-    /// <returns><see langword="true"/> when the list is an artifact's, or has replacement text or a language.</returns>
-    private static bool NeedsFullParse(bool isArtifact, ReadOnlySpan<byte> inline) =>
-        isArtifact || inline.IndexOf(ActualTextKey) >= 0 || inline.IndexOf(LangKey) >= 0;
-
-    /// <summary>Reads the integer after <c>/MCID</c> in an inline property list without parsing it.</summary>
-    /// <param name="inline">The property list's bytes.</param>
-    /// <returns>The id, or -1.</returns>
-    private static int ScanMcid(ReadOnlySpan<byte> inline)
+    /// <summary>Reads a dictionary containing a single integer MCID without allocating.</summary>
+    /// <param name="inline">A dictionary operand starting with the opening brackets.</param>
+    /// <param name="id">The parsed integer.</param>
+    /// <returns>Whether the entire dictionary matched.</returns>
+    private static bool TrySimpleId(ReadOnlySpan<byte> inline, out int id)
     {
-        var at = inline.IndexOf(McidKey);
-        if (at < 0)
-        {
-            return -1;
-        }
-
-        var rest = inline[(at + McidKey.Length)..];
-        var start = rest.IndexOfAnyExcept(" \t\r\n\f\0"u8);
-        return start >= 0 && Utf8Parser.TryParse(rest[start..], out int mcid, out _) && mcid >= 0 ? mcid : -1;
+        id = -1;
+        var lexer = new PdfLexer(inline, "<<"u8.Length);
+        return lexer.Next() == PdfTokenKind.Name && lexer.Lexeme.SequenceEqual("MCID"u8) && lexer.Next() == PdfTokenKind.Number
+            && Utf8Parser.TryParse(lexer.Lexeme, out id, out var consumed) && consumed == lexer.LexemeLength && lexer.Next() == PdfTokenKind.DictionaryEnd;
     }
 
     /// <summary>Scans an XObject that <c>Do</c> paints, as the interpreter would run it.</summary>
@@ -225,6 +205,11 @@ internal static class MarkedContentScanner
     /// <returns><see langword="true"/> when the form paints an image.</returns>
     private static bool ScanForm(PdfDocument document, PdfStream form, List<PdfDictionary?> resources, int depth, ScanState state)
     {
+        if (!state.Nesting.TryEnter(form))
+        {
+            return false;
+        }
+
         var content = default(PooledBuffer);
         resources.Add(form.Dictionary.GetDictionary(KnownName.Resources) ?? resources[^1]);
         try
@@ -234,6 +219,7 @@ internal static class MarkedContentScanner
         }
         finally
         {
+            state.Nesting.Leave();
             resources.RemoveAt(resources.Count - 1);
             content.Dispose();
         }

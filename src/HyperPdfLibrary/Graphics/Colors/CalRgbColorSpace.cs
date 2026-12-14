@@ -34,7 +34,7 @@ internal sealed class CalRgbColorSpace : PdfColorSpace
     /// <param name="converter">The XYZ to sRGB conversion.</param>
     internal CalRgbColorSpace(float[] gamma, in Matrix3 matrix, WhitePointConverter converter)
     {
-        _gamma = gamma;
+        _gamma = Array.ConvertAll(gamma, CalGrayColorSpace.ValidGamma);
         _matrix = matrix;
         _converter = converter;
     }

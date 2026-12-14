@@ -59,11 +59,11 @@ internal static class PdfNewTextMeasure
         Span<byte> codes = text.Length <= StackCodes ? stackalloc byte[StackCodes] : new byte[text.Length];
         var count = 0;
         var wide = 0;
-        foreach (var letter in text)
+        foreach (var letter in text.EnumerateRunes())
         {
-            if (letter < LatinLimit)
+            if (letter.Value < LatinLimit)
             {
-                codes[count] = (byte)letter;
+                codes[count] = (byte)letter.Value;
                 count++;
             }
             else
@@ -85,13 +85,13 @@ internal static class PdfNewTextMeasure
     {
         glyphs.Clear();
         _ = source.DefaultShaper.Shape(text, PdfShapingOptions.Default, glyphs);
-        var advance = 0F;
+        var advance = 0D;
         foreach (var glyph in CollectionsMarshal.AsSpan(glyphs))
         {
             advance += glyph.Advance;
         }
 
-        return advance * size;
+        return (float)(advance * size);
     }
 
     /// <summary>Tells which way a letter of a bidirectional class pulls a line.</summary>

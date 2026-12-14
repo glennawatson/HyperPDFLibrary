@@ -207,7 +207,8 @@ internal static class PdfStoredImageFiles
         compression = CompressionGroup4;
         if (parameters.EncodingScheme < 0)
         {
-            return true;
+            // TIFF Group 4 has neither per-row end-of-line markers nor per-row byte alignment.
+            return !parameters.EndOfLine && !parameters.EncodedByteAlign;
         }
 
         // TIFF Group 3 carries end-of-line codes; without them only the byte aligned one-dimensional form has a TIFF name.

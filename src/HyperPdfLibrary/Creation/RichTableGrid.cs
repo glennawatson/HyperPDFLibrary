@@ -138,6 +138,8 @@ internal sealed class RichTableGrid
         ArgumentNullException.ThrowIfNull(table.ColumnSizing);
         ArgumentNullException.ThrowIfNull(table.ColumnAlignments);
         table.TextColor.Validate();
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(table.MaximumSpannedColumns, nameof(table));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(table.MaximumPagesPerRow, nameof(table));
         for (var c = 0; c < table.ColumnSizing.Count; c++)
         {
             table.ColumnSizing[c].Validate();
@@ -170,11 +172,6 @@ internal sealed class RichTableGrid
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(table.FontSize ?? options.BodySize);
         ValidateTable(table);
-        if (table.Rows.Count == 0)
-        {
-            return null;
-        }
-
         var headerRows = Math.Clamp(table.HeaderRows, 0, table.Rows.Count);
         var cells = PlaceCells(table, headerRows, out var columns);
         if (columns == 0)
@@ -198,6 +195,7 @@ internal sealed class RichTableGrid
             lines.Dispose();
         }
 
+        grid.ThrowIfRowsNeverEnd();
         return grid;
     }
 
@@ -390,9 +388,17 @@ internal sealed class RichTableGrid
             col = SkipOccupied(occupied[rowIndex], col);
             var cs = cell.ColumnSpan;
             var rs = cell.RowSpan;
-            if (rowIndex + rs > table.Rows.Count)
+
+            // Compared by subtraction, so that a huge span does not overflow to a negative row.
+            if (rs > table.Rows.Count - rowIndex)
             {
                 throw new ArgumentException("A cell's RowSpan extends past the last row of the table.", nameof(table));
+            }
+
+            // Spans size the grid, so a few huge ones would size arrays of billions of columns.
+            if (cs > 1 && cs > table.MaximumSpannedColumns - col)
+            {
+                throw new ArgumentException("A spanning cell reaches past PdfFlowTable.MaximumSpannedColumns.", nameof(table));
             }
 
             if (rowIndex < headerRows && rowIndex + rs > headerRows)
@@ -513,7 +519,7 @@ internal sealed class RichTableGrid
     /// <returns>The flat slot array.</returns>
     private static PlacedCell?[] FillSlots(int rows, int columns, List<PlacedCell> cells)
     {
-        var slots = new PlacedCell?[rows * columns];
+        var slots = new PlacedCell?[checked(rows * columns)];
         for (var i = 0; i < cells.Count; i++)
         {
             var cell = cells[i];
@@ -647,6 +653,24 @@ internal sealed class RichTableGrid
             if (PdfTableWidths.GetColumnSpec(Table, c).Kind == PdfTableColumnWidthKind.Auto)
             {
                 natural[c] += extra;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Refuses a row too tall to finish. A row is split over as many pages as it needs, so a height that is infinite, not a
+    /// number or of endless pages would add pages until memory ran out.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">A row is not a finite height, or needs too many pages.</exception>
+    private void ThrowIfRowsNeverEnd()
+    {
+        var limit = MathF.Max(MinContent, PageTop - Margin) * Table.MaximumPagesPerRow;
+        for (var r = 0; r < Rows; r++)
+        {
+            // Written so that a height that is not a number is refused too.
+            if (!(RowHeights[r] <= limit))
+            {
+                throw new ArgumentOutOfRangeException(nameof(Table), RowHeights[r], "A table row is too tall to lay out: check its height, font sizes, padding and line spacing.");
             }
         }
     }

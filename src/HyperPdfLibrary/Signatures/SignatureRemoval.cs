@@ -20,7 +20,7 @@ internal static class SignatureRemoval
     internal static int Remove(PdfObjectStore store, PdfEditTransaction transaction)
     {
         var fields = store.Catalog.GetDictionary(KnownName.AcroForm)?.GetArray(KnownName.Fields);
-        var removed = fields is null ? 0 : ClearFields(store, transaction, fields, 0);
+        var removed = fields is null ? 0 : ClearFields(new(store, transaction, []), fields, 0, default);
         var root = store.Trailer.GetRaw(KnownName.Root);
         if (!root.IsReference || !store.Catalog.ContainsKey(KnownName.Perms))
         {
@@ -34,12 +34,12 @@ internal static class SignatureRemoval
     }
 
     /// <summary>Clears the values of the signed fields in a field tree. Fields are indirect objects (ISO 32000-2 §12.7.3.1).</summary>
-    /// <param name="store">The document's objects.</param>
-    /// <param name="transaction">The open transaction.</param>
+    /// <param name="walk">The removal in progress.</param>
     /// <param name="fields">The fields.</param>
     /// <param name="depth">The nesting depth.</param>
+    /// <param name="inheritedType">The field type inherited from the enclosing field.</param>
     /// <returns>The number of values removed.</returns>
-    private static int ClearFields(PdfObjectStore store, PdfEditTransaction transaction, PdfArray fields, int depth)
+    private static int ClearFields(Walk walk, PdfArray fields, int depth, PdfName inheritedType)
     {
         if (depth > PdfLimits.MaxNesting)
         {
@@ -50,27 +50,39 @@ internal static class SignatureRemoval
         for (var i = 0; i < fields.Count; i++)
         {
             var raw = fields.GetRaw(i);
-            if (!raw.IsReference || StoreReading.Resolve(store, raw).AsDictionary() is not { } field)
+            if (!raw.IsReference || StoreReading.Resolve(walk.Store, raw).AsDictionary() is not { } field)
+            {
+                continue;
+            }
+
+            var type = SignaturePresence.FieldType(field, inheritedType);
+            if (!SignaturePresence.IsFirstVisit(walk.Visits, raw, type))
             {
                 continue;
             }
 
             if (field.GetArray(KnownName.Kids) is { } kids)
             {
-                removed += ClearFields(store, transaction, kids, depth + 1);
+                removed += ClearFields(walk, kids, depth + 1, type);
             }
 
-            if (!SignaturePresence.IsSignedField(field))
+            if (!SignaturePresence.IsSignedField(field, type))
             {
                 continue;
             }
 
             var copy = field.Clone();
             _ = copy.Remove(KnownName.V);
-            transaction.Replace(raw.AsReference(), PdfValue.FromDictionary(copy));
+            walk.Transaction.Replace(raw.AsReference(), PdfValue.FromDictionary(copy));
             removed++;
         }
 
         return removed;
     }
+
+    /// <summary>One removal.</summary>
+    /// <param name="Store">The document's objects.</param>
+    /// <param name="Transaction">The open transaction.</param>
+    /// <param name="Visits">The field visits made so far.</param>
+    private sealed record Walk(PdfObjectStore Store, PdfEditTransaction Transaction, HashSet<SignaturePresence.FieldVisit> Visits);
 }

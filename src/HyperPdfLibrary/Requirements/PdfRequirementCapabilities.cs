@@ -8,7 +8,7 @@ namespace HyperPdfLibrary.Requirements;
 
 /// <summary>
 /// The table of requirement types a viewer knows and how much of each it provides (ISO 32000-2 §12.11.2, Table 275).
-/// <see cref="HyperPdf"/> describes this code base. An application that turns a feature off can build a narrower table.
+/// <see cref="Default"/> describes this code base. An application that turns a feature off can build a narrower table.
 /// </summary>
 [DebuggerDisplay("PdfRequirementCapabilities: {Entries.Count} types")]
 public sealed class PdfRequirementCapabilities
@@ -23,7 +23,7 @@ public sealed class PdfRequirementCapabilities
     private const string NoNote = "";
 
     /// <summary>The viewer's capabilities, one row for each requirement type.</summary>
-    private static readonly PdfViewerCapability[] HyperPdfRows =
+    private static readonly PdfViewerCapability[] DefaultRows =
     [
         new("OCInteract", "Showing and switching layers", PdfRequirementSupport.Supported, PdfVersion, NoNote),
         new("OCAutoStates", "Automatic layer states for viewing, printing and zooming", PdfRequirementSupport.Unsupported, NoVersion, "Layers keep the on or off state the file saved."),
@@ -35,7 +35,7 @@ public sealed class PdfRequirementCapabilities
         new("U3D", "3D models in U3D format", PdfRequirementSupport.Unsupported, NoVersion, "3D models are not shown."),
         new("PRC", "3D models in PRC format", PdfRequirementSupport.Unsupported, NoVersion, "3D models are not shown."),
         new("Action", "Actions", PdfRequirementSupport.Partial, PdfVersion, "Form, layer, page and link actions run. Sound, video, 3D, script and transition actions do not."),
-        new("EnableJavaScripts", "Running scripts", PdfRequirementSupport.Unsupported, NoVersion, "HyperPDF never runs scripts in a document."),
+        new("EnableJavaScripts", "Running scripts", PdfRequirementSupport.Unsupported, NoVersion, "Scripts in a document are never run."),
         new("Attachment", "Listing and saving attached files", PdfRequirementSupport.Supported, PdfVersion, NoNote),
         new("AttachmentEditing", "Adding and removing attached files", PdfRequirementSupport.Unsupported, NoVersion, "Attached files can be listed and saved, not changed."),
         new("Collection", "Showing a portfolio of files", PdfRequirementSupport.Partial, PdfVersion, "The files are listed and can be saved, but the portfolio layout and its columns are not shown."),
@@ -61,8 +61,8 @@ public sealed class PdfRequirementCapabilities
         Entries = entries;
     }
 
-    /// <summary>Gets what HyperPDF provides.</summary>
-    public static PdfRequirementCapabilities HyperPdf { get; } = new(HyperPdfRows);
+    /// <summary>Gets what a viewer built on HyperPdfLibrary provides.</summary>
+    public static PdfRequirementCapabilities Default { get; } = new(DefaultRows);
 
     /// <summary>Gets the rows of the table.</summary>
     public IReadOnlyList<PdfViewerCapability> Entries { get; }

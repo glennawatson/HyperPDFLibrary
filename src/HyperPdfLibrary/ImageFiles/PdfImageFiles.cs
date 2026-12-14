@@ -95,6 +95,17 @@ public static class PdfImageFiles
         return Decode(buffer.GetBuffer().AsSpan(0, (int)buffer.Length), cancellationToken);
     }
 
+    /// <summary>Checks the size a file declares before its pixels are allocated.</summary>
+    /// <param name="size">The picture's size.</param>
+    /// <exception cref="InvalidDataException">The size is not positive, or is more than the limits allow.</exception>
+    internal static void CheckSize(ImageSize size)
+    {
+        if (size.Width <= 0 || size.Height <= 0 || size.Width > MaxSide || size.Height > MaxSide || (long)size.Width * size.Height > MaxPixels)
+        {
+            throw new InvalidDataException("The picture's size is zero or larger than this library reads.");
+        }
+    }
+
     /// <summary>Reads a PNG in the smallest layout that keeps its colours and transparency.</summary>
     /// <param name="file">The file's bytes.</param>
     /// <param name="cancellationToken">Cancels the decode.</param>
@@ -173,16 +184,5 @@ public static class PdfImageFiles
             _ => PdfRasterFormat.Bgra32,
         };
         return new(format, tiff.Size.Width, tiff.Size.Height, pixels);
-    }
-
-    /// <summary>Checks the size a file declares before its pixels are allocated.</summary>
-    /// <param name="size">The picture's size.</param>
-    /// <exception cref="InvalidDataException">The size is not positive, or is more than the limits allow.</exception>
-    private static void CheckSize(ImageSize size)
-    {
-        if (size.Width <= 0 || size.Height <= 0 || size.Width > MaxSide || size.Height > MaxSide || (long)size.Width * size.Height > MaxPixels)
-        {
-            throw new InvalidDataException("The picture's size is zero or larger than this library reads.");
-        }
     }
 }

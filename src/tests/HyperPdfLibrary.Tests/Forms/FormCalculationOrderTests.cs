@@ -4,9 +4,9 @@
 
 using System.Globalization;
 using System.Text;
-using HyperPdf.TestAssets;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Forms;
+using HyperPdfLibrary.TestAssets;
 
 namespace HyperPdfLibrary.Tests.Forms;
 
@@ -62,29 +62,11 @@ public sealed class FormCalculationOrderTests
         await Assert.That(names.Count).IsEqualTo(DistinctNames + 1);
     }
 
-    /// <summary>Gets the names the order lists.</summary>
-    /// <param name="fields">The fields.</param>
-    /// <param name="distinct">The distinct names.</param>
-    /// <returns>The names.</returns>
-    private static List<string> Read(int fields, int distinct)
-    {
-        using var document = PdfDocumentReader.Open(Build(fields, distinct), null);
-        List<string> names = [];
-        PdfFormOrder.GetCalculationOrder(PdfDocumentForms.GetForm(document), names);
-        return names;
-    }
-
-    /// <summary>Gets the names a form with that many distinct names has, in order.</summary>
-    /// <param name="distinct">The distinct names.</param>
-    /// <returns>The names.</returns>
-    private static string[] Expected(int distinct) =>
-        [.. Enumerable.Range(0, distinct).Select(static i => string.Create(CultureInfo.InvariantCulture, $"Field{i}"))];
-
     /// <summary>Builds a form whose fields share names in turn: field <c>i</c> is named for <c>i</c> modulo the distinct names.</summary>
     /// <param name="fields">The fields.</param>
     /// <param name="distinct">The distinct names.</param>
     /// <returns>The file.</returns>
-    private static byte[] Build(int fields, int distinct)
+    internal static byte[] Build(int fields, int distinct)
     {
         var references = new StringBuilder();
         for (var i = 0; i < fields; i++)
@@ -105,4 +87,22 @@ public sealed class FormCalculationOrderTests
 
         return MiniPdf.Build([.. objects]);
     }
+
+    /// <summary>Gets the names the order lists.</summary>
+    /// <param name="fields">The fields.</param>
+    /// <param name="distinct">The distinct names.</param>
+    /// <returns>The names.</returns>
+    private static List<string> Read(int fields, int distinct)
+    {
+        using var document = PdfDocumentReader.Open(Build(fields, distinct), null);
+        List<string> names = [];
+        PdfFormOrder.GetCalculationOrder(PdfDocumentForms.GetForm(document), names);
+        return names;
+    }
+
+    /// <summary>Gets the names a form with that many distinct names has, in order.</summary>
+    /// <param name="distinct">The distinct names.</param>
+    /// <returns>The names.</returns>
+    private static string[] Expected(int distinct) =>
+        [.. Enumerable.Range(0, distinct).Select(static i => string.Create(CultureInfo.InvariantCulture, $"Field{i}"))];
 }

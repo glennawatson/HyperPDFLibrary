@@ -42,7 +42,7 @@ internal static class OptionalContentOrder
     /// <param name="stack">The scratch space that holds the entries of the levels being read.</param>
     /// <param name="budget">The entries that may still be read, which bounds hostile arrays.</param>
     /// <returns>The entries.</returns>
-    private static PdfLayerNode[] ReadLevel(PdfArray array, int start, int depth, in LayerNames names, LayerNodeStack stack, ref int budget)
+    internal static PdfLayerNode[] ReadLevel(PdfArray array, int start, int depth, in LayerNames names, LayerNodeStack stack, ref int budget)
     {
         var levelStart = stack.Count;
         PendingLayer? pending = null;

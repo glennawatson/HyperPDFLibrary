@@ -69,7 +69,7 @@ internal sealed class LogicalTableBuilder
     {
         var rows = Math.Min(limit, Math.Min(fragment.Table.Rows.Count, first.Table.Rows.Count));
         var count = 0;
-        while (count < rows && fragment.RowKey(count) == first.RowKey(count))
+        while (count < rows && fragment.HasSameRow(first, count))
         {
             count++;
         }
@@ -166,7 +166,11 @@ internal sealed class LogicalTableBuilder
             {
                 var column = fragment.Positions[cell].Column;
                 var header = cell.Role == PdfSemanticRole.TableHeaderCell;
-                _cells.Add(new(TableFragment.CellText(cell), _nextRow, column, Math.Max(cell.RowSpan, 1), Math.Max(cell.ColumnSpan, 1), header, fragment.PageIndex, cell.Bounds));
+
+                // The spans size the grid a caller asks for, and a file may claim billions.
+                var rowSpan = Math.Clamp(cell.RowSpan, 1, _options.MaximumRowSpan);
+                var columnSpan = Math.Clamp(cell.ColumnSpan, 1, _options.MaximumColumns - column);
+                _cells.Add(new(TableFragment.CellText(cell), _nextRow, column, rowSpan, columnSpan, header, fragment.PageIndex, cell.Bounds));
             }
 
             _nextRow++;

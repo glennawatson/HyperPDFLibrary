@@ -8,6 +8,7 @@ using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Drawing;
 using HyperPdfLibrary.Fonts.Programs;
 using HyperPdfLibrary.Fonts.Shaping;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Fonts;
 
@@ -106,7 +107,7 @@ internal sealed class SubstituteFace : GlyphSource, IDisposable
             return 0;
         }
 
-        return _bundled is null ? _font!.GetGlyph(codePoint) : Math.Max(_bundled.Program.GetGlyphByUnicode(codePoint), 0);
+        return _bundled is null ? Required.Value(_font).GetGlyph(codePoint) : Math.Max(_bundled.Program.GetGlyphByUnicode(codePoint), 0);
     }
 
     /// <summary>Finds the glyph a character is drawn with in vertical text: the font's own upright form where it has one.</summary>
@@ -161,7 +162,7 @@ internal sealed class SubstituteFace : GlyphSource, IDisposable
             return null;
         }
 
-        var path = _font!.BuildOutline(glyph);
+        var path = Required.Value(_font).BuildOutline(glyph);
         return path is null || transform == Matrix3x2.Identity ? path : path.Transform(transform);
     }
 
@@ -173,14 +174,15 @@ internal sealed class SubstituteFace : GlyphSource, IDisposable
             return 0;
         }
 
-        return _bundled is null ? _font!.GetAdvance(glyph) : _bundled.GetAdvance(glyph);
+        return _bundled is null ? Required.Value(_font).GetAdvance(glyph) : _bundled.GetAdvance(glyph);
     }
 
     /// <summary>Reads the font's substitution tables on first use, keeping another thread's copy if it won.</summary>
     /// <returns>The vertical forms.</returns>
     private VerticalForms CreateVerticalForms()
     {
-        var created = new VerticalForms(_font!.GetTable(GsubTag), _font.GetTable(GdefTag));
+        var font = Required.Value(_font);
+        var created = new VerticalForms(font.GetTable(GsubTag), font.GetTable(GdefTag));
         return Interlocked.CompareExchange(ref _vertical, created, null) ?? created;
     }
 }

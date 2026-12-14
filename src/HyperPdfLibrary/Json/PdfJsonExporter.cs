@@ -244,7 +244,7 @@ public static class PdfJsonExporter
 
         if (value.Kind == PdfKind.Dictionary)
         {
-            WriteDictionary(store, value.AsDictionary()!, writer, null);
+            WriteDictionary(store, value.RequireDictionary(), writer, null);
             return;
         }
 

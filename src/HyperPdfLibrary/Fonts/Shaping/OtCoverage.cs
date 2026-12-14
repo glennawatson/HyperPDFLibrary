@@ -60,7 +60,7 @@ internal static class OtCoverage
     private static int SearchGlyphs(ReadOnlySpan<byte> coverage, int count, int glyph)
     {
         var low = 0;
-        var high = count - 1;
+        var high = Math.Min(count, (coverage.Length - ArrayOffset) / FontBytes.U16Size) - 1;
         while (low <= high)
         {
             var middle = (low + high) >>> 1;
@@ -91,7 +91,7 @@ internal static class OtCoverage
     private static int SearchRanges(ReadOnlySpan<byte> coverage, int count, int glyph)
     {
         var low = 0;
-        var high = count - 1;
+        var high = Math.Min(count, (coverage.Length - ArrayOffset) / RangeBytes) - 1;
         while (low <= high)
         {
             var middle = (low + high) >>> 1;

@@ -57,7 +57,7 @@ internal ref struct ParseScratch
                 GrowOverflow();
             }
 
-            _keys![Count] = key;
+            Required.Value(_keys)[Count] = key;
             _values[Count] = value;
         }
         else if (Count == 0)
@@ -128,7 +128,7 @@ internal ref struct ParseScratch
         }
 
         ArrayPool<PdfValue>.Shared.Return(_values, true);
-        ArrayPool<int>.Shared.Return(_keys!);
+        ArrayPool<int>.Shared.Return(Required.Value(_keys));
         _values = null;
         _keys = null;
     }
@@ -149,8 +149,8 @@ internal ref struct ParseScratch
         var keys = ArrayPool<int>.Shared.Rent(Count * GrowthFactor);
         _values.AsSpan(0, Count).CopyTo(values);
         _keys.AsSpan(0, Count).CopyTo(keys);
-        ArrayPool<PdfValue>.Shared.Return(_values!, true);
-        ArrayPool<int>.Shared.Return(_keys!);
+        ArrayPool<PdfValue>.Shared.Return(Required.Value(_values), true);
+        ArrayPool<int>.Shared.Return(Required.Value(_keys));
         _values = values;
         _keys = keys;
     }

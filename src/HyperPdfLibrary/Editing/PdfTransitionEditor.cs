@@ -110,9 +110,9 @@ internal static class PdfTransitionEditor
             throw new ArgumentException($"'{transition.Style}' is not a page transition style.", nameof(transition));
         }
 
-        if (!(transition.Duration >= 0) || transition.AdvanceAfter is < 0)
+        if (transition.Duration is not (>= 0 and <= double.MaxValue) || transition.AdvanceAfter.GetValueOrDefault() is not (>= 0 and <= double.MaxValue))
         {
-            throw new ArgumentException("A transition and the time before the page advances cannot be negative.", nameof(transition));
+            throw new ArgumentException("The transition duration and advance time must be finite and non-negative.", nameof(transition));
         }
 
         if (transition.Dimension is not ("H" or "V") || transition.Motion is not ("I" or "O"))
@@ -139,9 +139,9 @@ internal static class PdfTransitionEditor
             throw new ArgumentException("Only a Glitter transition can run at 315 degrees.", nameof(transition));
         }
 
-        if (!(transition.Scale > 0))
+        if (transition.Scale is not (> 0 and <= double.MaxValue))
         {
-            throw new ArgumentException("A transition's scale must be more than zero.", nameof(transition));
+            throw new ArgumentException("A transition's scale must be finite and greater than zero.", nameof(transition));
         }
     }
 }

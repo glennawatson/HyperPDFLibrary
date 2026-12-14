@@ -146,7 +146,7 @@ internal static class OverlayWriter
         builder.SaveState();
         try
         {
-            if (mark.Annotation.Get(mark.Annotation.Owner!.Names.Intern("RO"u8)).AsStream() is { } overlay)
+            if (mark.Annotation.Get(mark.Annotation.RequireOwner().Names.Intern("RO"u8)).AsStream() is { } overlay)
             {
                 WriteForm(ref builder, content, mark, overlay);
                 return font;
@@ -200,7 +200,7 @@ internal static class OverlayWriter
         var scaleX = box.Width > 0 ? bounds.Width / box.Width : 1;
         var scaleY = box.Height > 0 ? bounds.Height / box.Height : 1;
         var name = PdfPageContentEditing.AllocateName(content, KnownName.XObject, "RdO");
-        var raw = mark.Annotation.GetRaw(mark.Annotation.Owner!.Names.Intern("RO"u8));
+        var raw = mark.Annotation.GetRaw(mark.Annotation.RequireOwner().Names.Intern("RO"u8));
         PdfPageContentEditing.AddResource(content, KnownName.XObject, name, raw.IsReference ? raw : PdfValue.FromStream(overlay));
         builder.Transform(scaleX, 0, 0, scaleY, bounds.Left - (box.Left * scaleX), bounds.Bottom - (box.Bottom * scaleY));
         builder.DrawXObject(content.Document.Objects.Names.GetSpelling(name));

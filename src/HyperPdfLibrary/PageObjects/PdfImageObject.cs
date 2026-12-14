@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Graphics.Images;
 using HyperPdfLibrary.Objects;
@@ -46,7 +47,7 @@ public sealed class PdfImageObject : PdfPageObject
     public PdfStream? Stream { get; internal init; }
 
     /// <summary>Gets the image dictionary: the XObject's, or the inline image's entries (with their abbreviated keys).</summary>
-    public PdfDictionary Dictionary { get; internal init; } = null!;
+    public PdfDictionary Dictionary { get => Required.Value(field); internal init; }
 
     /// <summary>Gets the width in pixels.</summary>
     public int Width { get; internal init; }
@@ -118,8 +119,9 @@ public sealed class PdfImageObject : PdfPageObject
     /// <param name="pixels">The pixels, row after row from the top, with no padding.</param>
     /// <exception cref="ArgumentOutOfRangeException">A size is not positive.</exception>
     /// <exception cref="ArgumentException"><paramref name="pixels"/> is not the length the size and format need.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void SetPixels(int width, int height, PdfImagePixelFormat format, ReadOnlySpan<byte> pixels) =>
-        _replacement = ImageStreams.Create(Dictionary.Owner, width, height, format, pixels, default);
+        SetPixels(width, height, format, pixels, default);
 
     /// <summary>Replaces the image's pixels and gives it a soft mask.</summary>
     /// <param name="width">The width in pixels.</param>
@@ -129,8 +131,9 @@ public sealed class PdfImageObject : PdfPageObject
     /// <param name="alpha">One byte of opacity per pixel, 0 transparent to 255 opaque.</param>
     /// <exception cref="ArgumentOutOfRangeException">A size is not positive.</exception>
     /// <exception cref="ArgumentException">A buffer is not the length the size and format need.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void SetPixels(int width, int height, PdfImagePixelFormat format, ReadOnlySpan<byte> pixels, ReadOnlySpan<byte> alpha) =>
-        _replacement = ImageStreams.Create(Dictionary.Owner, width, height, format, pixels, alpha);
+        SetReplacement(ImageStreams.Create(Dictionary.Owner, width, height, format, pixels, alpha));
 
     /// <summary>
     /// Draws another image, one already stored in the document, in place of this one, in the same frame. The new image is stretched to the frame.
@@ -145,6 +148,7 @@ public sealed class PdfImageObject : PdfPageObject
         }
 
         _replacementImage = image;
+        _replacement = null;
     }
 
     /// <summary>Replaces a stencil mask's shape. The regenerated content paints a new 1-bit mask in the same place.</summary>
@@ -176,7 +180,7 @@ public sealed class PdfImageObject : PdfPageObject
             }
         }
 
-        _replacement = ImageStreams.CreateStencil(Dictionary.Owner, width, height, bits, null);
+        SetReplacement(ImageStreams.CreateStencil(Dictionary.Owner, width, height, bits, null));
     }
 
     /// <summary>
@@ -189,6 +193,10 @@ public sealed class PdfImageObject : PdfPageObject
         Stream is { } stream ? PdfImageDecoder.DecodeCompact(stream, resources) : PdfImageDecoder.DecodeInline(Dictionary, InlineData, resources);
 
     /// <summary>Sets a ready-made replacement stream.</summary>
-    /// <param name="stream">The image stream, or null to keep the original.</param>
-    internal void SetReplacement(PdfStream? stream) => _replacement = stream;
+    /// <param name="stream">The replacement image stream.</param>
+    private void SetReplacement(PdfStream stream)
+    {
+        _replacement = stream;
+        _replacementImage = default;
+    }
 }

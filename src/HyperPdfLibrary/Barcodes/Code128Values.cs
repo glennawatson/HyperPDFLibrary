@@ -4,6 +4,7 @@
 
 using System.Buffers;
 using System.Diagnostics;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Barcodes;
 
@@ -35,7 +36,7 @@ internal ref struct Code128Values
     /// <param name="value">The value.</param>
     internal void Add(int value)
     {
-        _values![Count] = value;
+        Required.Value(_values)[Count] = value;
         Count++;
     }
 
@@ -49,5 +50,6 @@ internal ref struct Code128Values
 
         ArrayPool<int>.Shared.Return(_values);
         _values = null;
+        Count = 0;
     }
 }

@@ -31,10 +31,10 @@ internal sealed class PdfAConversionAttachmentList
         for (var number = 1; number <= graph.Count; number++)
         {
             var value = graph.GetValue(number);
-            if (value.Kind == PdfKind.Dictionary && value.AsDictionary()!.ContainsKey(KnownName.EF))
+            if (value.Kind == PdfKind.Dictionary && value.RequireDictionary().ContainsKey(KnownName.EF))
             {
                 list.References.Add(graph.GetOldNumber(number));
-                CountNested(value.AsDictionary()!, list, 0);
+                CountNested(value.RequireDictionary(), list, 0);
                 continue;
             }
 
@@ -77,7 +77,7 @@ internal sealed class PdfAConversionAttachmentList
     {
         if (value.Kind == PdfKind.Dictionary)
         {
-            list.Direct += value.AsDictionary()!.ContainsKey(KnownName.EF) ? 1 : 0;
+            list.Direct += value.RequireDictionary().ContainsKey(KnownName.EF) ? 1 : 0;
             CountNested(value.AsDictionary(), list, depth);
         }
         else if (value.Kind == PdfKind.Array)

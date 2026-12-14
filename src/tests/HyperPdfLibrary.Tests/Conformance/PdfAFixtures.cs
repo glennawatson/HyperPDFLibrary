@@ -18,7 +18,7 @@ namespace HyperPdfLibrary.Tests.Conformance;
 internal static class PdfAFixtures
 {
     /// <summary>The XMP title of a new fixture.</summary>
-    internal const string Title = "HyperPdf PDF/A fixture";
+    internal const string Title = "HyperPdfLibrary PDF/A fixture";
 
     /// <summary>The XMP producer and creator tool of a new fixture.</summary>
     internal const string Producer = "HyperPdfLibrary tests";
@@ -281,7 +281,7 @@ internal static class PdfAFixtures
         var curve = Curve();
         Tag[] tags =
         [
-            new("desc", Description("HyperPdf test RGB")),
+            new("desc", Description("HyperPdfLibrary test RGB")),
             new("cprt", Text("No copyright, test data")),
             new("wtpt", Xyz(WhitePoint)),
             new("rXYZ", Xyz(RedPrimary)),

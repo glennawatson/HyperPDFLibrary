@@ -120,12 +120,14 @@ internal sealed class GridLayout
     /// <param name="cells">The laid out cells.</param>
     /// <param name="rowCount">The number of rows.</param>
     /// <returns>The height of each row.</returns>
+    /// <exception cref="ArgumentException">A row's least height is infinite or not a number.</exception>
     private static float[] ResolveHeights(PdfGrid grid, List<GridCellLayout> cells, int rowCount)
     {
         var heights = new float[rowCount];
         for (var r = 0; r < rowCount; r++)
         {
-            heights[r] = grid.Rows[r].MinHeight;
+            var minimum = grid.Rows[r].MinHeight;
+            heights[r] = float.IsFinite(minimum) ? minimum : throw new ArgumentException("A row's least height must be a finite number.", nameof(grid));
         }
 
         foreach (var cell in cells)

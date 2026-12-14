@@ -5,6 +5,7 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using HyperPdfLibrary.IO;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Forms;
 
@@ -22,7 +23,7 @@ internal ref struct RichRules
     /// <param name="index">The rule's place.</param>
     /// <returns>The rule.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal readonly RichRule Get(int index) => _rules![index];
+    internal readonly RichRule Get(int index) => Required.Value(_rules)[index];
 
     /// <summary>Records a rule.</summary>
     /// <param name="rule">The rule.</param>

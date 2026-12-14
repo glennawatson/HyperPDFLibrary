@@ -18,7 +18,7 @@ internal static class StandardsRuleIndex
 
     /// <summary>Finds the link that decides a rule.</summary>
     /// <param name="rule">The rule.</param>
-    /// <returns>The link, or <see langword="null"/> when HyperPdf has no check for the rule.</returns>
+    /// <returns>The link, or <see langword="null"/> when HyperPdfLibrary has no check for the rule.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static StandardsRuleLink? Find(PdfStandardsRule rule) => ByDescription.GetValueOrDefault(rule.Description);
 

@@ -65,7 +65,7 @@ internal static class FormPushButtonAppearance
         var da = context.DefaultAppearance;
         var characteristics = context.Characteristics;
         var position = ReadPosition(characteristics, context.Store.Names);
-        var icon = position == CaptionOnly ? default : characteristics?.GetRaw(KnownName.I) ?? default;
+        var icon = position == CaptionOnly ? default : Required.Value(characteristics).GetRaw(KnownName.I);
         var iconForm = StoreReading.Resolve(context.Store, icon).AsStream();
         var font = FormFont.Find(context.Store, da.FontName, context.Widget, context.Form, context.PageResources, context.Fonts);
         var caption = position == IconOnly ? default : characteristics?.Get(KnownName.CA) ?? default;
@@ -191,7 +191,7 @@ internal static class FormPushButtonAppearance
         var lineHeight = (font.Ascent - font.Descent) / GlyphUnits;
         var size = Math.Clamp(inner.Height / lineHeight, MinimumFitSize, MaximumFitSize);
         var width = codes.Measure(0, codes.Length) * size / GlyphUnits;
-        return width > inner.Width && width > 0 ? Math.Max(MinimumFitSize, size * inner.Width / width) : size;
+        return width > inner.Width ? Math.Max(MinimumFitSize, size * inner.Width / width) : size;
     }
 
     /// <summary>Draws the icon in its space.</summary>

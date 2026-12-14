@@ -140,7 +140,7 @@ public sealed partial class IndependentVerificationTests
         var certified = SigningFixtures.Sign(SignatureFixtures.Blank(), SignatureFixtures.Signer, new() { Certification = PdfMdpPermission.FormFillAndSign });
         var twice = SigningFixtures.Sign(approved, SigningFixtures.SecondSigner, new());
         var emptyField = SigningFixtures.Sign(SigningFixtures.WithEmptyField(string.Empty), SignatureFixtures.Signer, new() { FieldName = "Approval" });
-        var compressed = SigningFixtures.Sign(HyperPdf.TestAssets.TestPdf.CreateCompressed(), SignatureFixtures.Signer, new());
+        var compressed = SigningFixtures.Sign(HyperPdfLibrary.TestAssets.TestPdf.CreateCompressed(), SignatureFixtures.Signer, new());
         foreach (var (name, file) in new Dictionary<string, byte[]> { ["approved"] = approved, ["certified"] = certified, ["twice"] = twice, ["field"] = emptyField, ["compressed"] = compressed })
         {
             if (await QpdfCheck.RunAsync($"signed-{name}", file, cancellationToken) is not { } outcome)

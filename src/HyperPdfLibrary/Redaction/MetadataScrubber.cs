@@ -20,14 +20,13 @@ internal static class MetadataScrubber
             transaction.SetTrailerEntry(KnownName.Info, default);
         }
 
-        var root = store.Trailer.GetRaw(KnownName.Root).AsReference();
-        if (!root.IsValid || !store.Catalog.ContainsKey(KnownName.Metadata))
+        if (!store.Catalog.ContainsKey(KnownName.Metadata))
         {
             return;
         }
 
         var catalog = store.Catalog.Clone();
         _ = catalog.Remove(KnownName.Metadata);
-        StoreEditing.Replace(store, root, PdfValue.FromDictionary(catalog));
+        PdfPageTreeWriter.ReplaceCatalog(transaction, store, catalog);
     }
 }

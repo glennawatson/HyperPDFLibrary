@@ -3,8 +3,8 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Numerics;
-using HyperPdf.TestAssets;
 using HyperPdfLibrary.Media.U3d;
+using HyperPdfLibrary.TestAssets;
 using static HyperPdfLibrary.Tests.Media.U3dFramePixels;
 using static HyperPdfLibrary.Tests.Media.U3dTestScenes;
 
@@ -298,29 +298,10 @@ public sealed class U3dFreeFormTests
         await Assert.That(mesh.IsComplete).IsTrue();
     }
 
-    /// <summary>Makes a flat bilinear Bezier patch in the XZ plane.</summary>
-    /// <returns>The surface.</returns>
-    private static U3dSurfaceSpec FlatPatch() => new(
-        true,
-        false,
-        1,
-        1,
-        [0, 1],
-        [1, 1],
-        [0, 1],
-        [1, 1],
-        false,
-        false,
-        Quadratic,
-        Quadratic,
-        [new(-1, 0, -1, 1), new(-1, 0, 1, 1), new(1, 0, -1, 1), new(1, 0, 1, 1)],
-        0,
-        false);
-
     /// <summary>Makes a quadratic curve in U extruded one unit along Z in V.</summary>
     /// <param name="bezier"><see langword="true"/> for a Bezier surface, <see langword="false"/> for a B-spline surface.</param>
     /// <returns>The surface.</returns>
-    private static U3dSurfaceSpec Parabola(bool bezier) => new(
+    internal static U3dSurfaceSpec Parabola(bool bezier) => new(
         bezier,
         false,
         Quadratic,
@@ -342,7 +323,7 @@ public sealed class U3dFreeFormTests
     /// <param name="attributes">The precision flags of the declaration.</param>
     /// <param name="surfaces">The surfaces.</param>
     /// <returns>The file.</returns>
-    private static byte[] File(bool compressed, uint attributes, params U3dSurfaceSpec[] surfaces)
+    internal static byte[] File(bool compressed, uint attributes, params U3dSurfaceSpec[] surfaces)
     {
         var writer = new U3dFileWriter(compressed) { FreeFormAttributes = attributes };
         return writer
@@ -355,6 +336,25 @@ public sealed class U3dFreeFormTests
             .WithCamera()
             .ToArray();
     }
+
+    /// <summary>Makes a flat bilinear Bezier patch in the XZ plane.</summary>
+    /// <returns>The surface.</returns>
+    private static U3dSurfaceSpec FlatPatch() => new(
+        true,
+        false,
+        1,
+        1,
+        [0, 1],
+        [1, 1],
+        [0, 1],
+        [1, 1],
+        false,
+        false,
+        Quadratic,
+        Quadratic,
+        [new(-1, 0, -1, 1), new(-1, 0, 1, 1), new(1, 0, -1, 1), new(1, 0, 1, 1)],
+        0,
+        false);
 
     /// <summary>Decodes a file holding one surface.</summary>
     /// <param name="surface">The surface.</param>

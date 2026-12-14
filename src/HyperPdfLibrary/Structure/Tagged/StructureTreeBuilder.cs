@@ -173,7 +173,7 @@ internal sealed class StructureTreeBuilder
             text = _document.Objects.Names.GetString(type);
         }
 
-        return text!;
+        return Required.Value(text);
     }
 
     /// <summary>Reads a dictionary's <c>/Pg</c>.</summary>

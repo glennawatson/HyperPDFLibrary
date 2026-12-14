@@ -124,8 +124,8 @@ public ref struct PdfObjectWriter
     /// <param name="dictionary">The stream dictionary.</param>
     /// <param name="security">The security handler.</param>
     /// <returns><see langword="true"/> when the stream is stored in the clear.</returns>
-    internal static bool IsCryptExempt(PdfDictionary dictionary, PdfSecurityHandler security) =>
-        dictionary.IsName(KnownName.Type, KnownName.XRef) || StreamCrypt.Choose(dictionary, security).Clear;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsCryptExempt(PdfDictionary dictionary, PdfSecurityHandler security) => StreamCrypt.Choose(dictionary, security).Clear;
 
     /// <summary>Gets a stream's encoded data with any encryption removed.</summary>
     /// <param name="stream">The stream.</param>
@@ -200,6 +200,7 @@ public ref struct PdfObjectWriter
     /// <param name="addFlate">Whether to add /Filter /FlateDecode, for data this writer compressed.</param>
     internal void WriteStream(PdfDictionary dictionary, ReadOnlySpan<byte> data, PdfObjectId encryptionId, bool addFlate)
     {
+        dictionary = PdfCryptFilterRemoval.ForOutput(dictionary, _security);
         if (encryptionId.IsValid && _security is not null)
         {
             if (IsCryptExempt(dictionary, _security))
@@ -314,13 +315,13 @@ public ref struct PdfObjectWriter
 
             case PdfKind.Array:
             {
-                WriteArray(value.AsArray()!, encryptionId, depth + 1);
+                WriteArray(value.RequireArray(), encryptionId, depth + 1);
                 break;
             }
 
             case PdfKind.Dictionary:
             {
-                WriteDictionary(value.AsDictionary()!, encryptionId, depth + 1);
+                WriteDictionary(value.RequireDictionary(), encryptionId, depth + 1);
                 break;
             }
 
@@ -386,12 +387,15 @@ public ref struct PdfObjectWriter
     /// <param name="encryptionId">The object for encryption, or an invalid id.</param>
     private void WriteStringValue(ReadOnlySpan<byte> bytes, PdfObjectId encryptionId)
     {
-        if (encryptionId.IsValid && _security is not null)
+        if (!encryptionId.IsValid || _security is null)
         {
-            bytes = _security.EncryptString(encryptionId, bytes);
+            PdfSyntax.WriteString(ref _buffer, bytes);
+            return;
         }
 
-        PdfSyntax.WriteString(ref _buffer, bytes);
+        // Cipher bytes are random, and the shorter of the two string forms would give a different length on every write.
+        // A linearized save repeats the write until its positions stop moving, so the length must not depend on the bytes.
+        PdfSyntax.WriteHexString(ref _buffer, _security.EncryptString(encryptionId, bytes));
     }
 
     /// <summary>Writes a reference, renumbered when a map is set.</summary>

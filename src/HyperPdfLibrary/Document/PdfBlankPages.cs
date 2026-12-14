@@ -17,6 +17,7 @@ public static class PdfBlankPages
     /// <param name="height">The height of the page in points.</param>
     /// <exception cref="ArgumentNullException"><paramref name="document"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The index is outside the document, or a side is not a finite length above zero.</exception>
+    /// <exception cref="ArgumentException">The dimensions exceed the supported page extent or violate the document's PDF/A claim.</exception>
     public static void InsertPage(PdfDocument document, int index, float width, float height)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -24,6 +25,7 @@ public static class PdfBlankPages
         ArgumentOutOfRangeException.ThrowIfGreaterThan(index, document.PageCount);
         ThrowIfNotALength(width, nameof(width));
         ThrowIfNotALength(height, nameof(height));
+        PdfDocumentPageBoxes.Validate(document, new(0, 0, width, height));
         PdfDocumentEditing.RunEdit(document, "Insert blank page", PdfChangeKinds.PageChanges, new BlankPageEdit(document, index, width, height), Apply);
     }
 

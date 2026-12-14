@@ -4,7 +4,7 @@
 
 using System.Diagnostics;
 using System.Security.Cryptography;
-using HyperPdf.Cms;
+using HyperPdfLibrary.Cms;
 using HyperPdfLibrary.Editing;
 using HyperPdfLibrary.Objects;
 

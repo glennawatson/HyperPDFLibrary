@@ -49,6 +49,7 @@ internal sealed record CidToUnicodeTable(char[] Values, int[] Supplementary)
         var source = Generation.Collections.All[(int)collection - 1];
         await FontDataResources.EnsureAsync(
             resources.Data,
+            resources.CacheDirectory,
             "CMaps",
             $"{source.UnicodeTable}-v2.bin",
             token => FontDataGeneration.UnicodeAsync(resources, source, token),
@@ -58,7 +59,7 @@ internal sealed record CidToUnicodeTable(char[] Values, int[] Supplementary)
         {
             if (ReferenceEquals(cache.Tables[(int)collection], Empty))
             {
-                Volatile.Write(ref cache.Tables[(int)collection], Read(collection));
+                Volatile.Write(ref cache.Tables[(int)collection], Read(collection, resources.CacheDirectory));
             }
         }
     }
@@ -83,7 +84,7 @@ internal sealed record CidToUnicodeTable(char[] Values, int[] Supplementary)
 
         lock (cache.Gate)
         {
-            table = cache.Tables[index] ?? Read(collection);
+            table = cache.Tables[index] ?? Read(collection, resources.CacheDirectory);
             Volatile.Write(ref cache.Tables[index], table);
             return table;
         }
@@ -93,7 +94,14 @@ internal sealed record CidToUnicodeTable(char[] Values, int[] Supplementary)
     /// <param name="collection">The collection.</param>
     /// <returns>The table.</returns>
     /// <exception cref="PdfException">The resource is missing or damaged.</exception>
-    internal static CidToUnicodeTable Read(CjkScript collection)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static CidToUnicodeTable Read(CjkScript collection) => Read(collection, FontDataResources.DirectoryPath);
+
+    /// <summary>Reads a table from the selected cache, without publishing it to any document.</summary>
+    /// <param name="collection">The collection to read.</param>
+    /// <param name="directory">The font data cache root.</param>
+    /// <returns>The parsed table, or an empty mapping when the resource is absent.</returns>
+    internal static CidToUnicodeTable Read(CjkScript collection, string directory)
     {
         var name = collection switch
         {
@@ -105,7 +113,7 @@ internal sealed record CidToUnicodeTable(char[] Values, int[] Supplementary)
         var data = new PooledBuffer(0);
         try
         {
-            return CMapResources.TryRead(name, ref data) ? Parse(data.WrittenSpan) : Empty;
+            return CMapResources.TryRead(directory, name, ref data) ? Parse(data.WrittenSpan) : Empty;
         }
         finally
         {

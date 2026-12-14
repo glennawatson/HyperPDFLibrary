@@ -65,6 +65,19 @@ public sealed class EncryptedWriterTests
         await Assert.That(Problems(encrypted, encryptMetadata)).IsEqualTo(string.Empty);
     }
 
+    /// <summary>
+    /// An encrypted string is written in the same length whatever its random cipher bytes are, so a linearized save,
+    /// which writes the file until its positions stop moving, always settles.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task EncryptedStringsAreWrittenAtAFixedLength()
+    {
+        var literals = CountLiteralStrings(PlainFile(), "text"u8.ToArray());
+
+        await Assert.That(literals).IsEqualTo(0);
+    }
+
     /// <summary>Saving an opened encrypted file again keeps every stream readable and in the same encrypted or clear state.</summary>
     /// <param name="encryptMetadata">Whether metadata is encrypted.</param>
     /// <returns>A task.</returns>
@@ -168,6 +181,33 @@ public sealed class EncryptedWriterTests
         NamedText).Table(
         PlainSize,
         "/Root 1 0 R").ToArray();
+
+    /// <summary>Encrypts a string into many objects and counts those written in the bracketed form.</summary>
+    /// <param name="plainFile">A plain file, whose names the writer uses.</param>
+    /// <param name="text">The string's bytes.</param>
+    /// <returns>The number of bracketed strings.</returns>
+    private static int CountLiteralStrings(byte[] plainFile, byte[] text)
+    {
+        // Enough strings that some random cipher texts would be shorter bracketed than in hexadecimal.
+        const int Strings = 50_000;
+
+        using var plain = StoreOpening.Open(plainFile, null);
+        using var setup = EncryptionSetup.Revision4(true, plain.Names);
+        var writer = new PdfObjectWriter(plain.Names, setup.Handler);
+        try
+        {
+            for (var number = 1; number <= Strings; number++)
+            {
+                writer.WriteIndirectObject(new(number, 0), PdfValue.FromString(text));
+            }
+
+            return writer.WrittenSpan.Count((byte)'(');
+        }
+        finally
+        {
+            writer.Dispose();
+        }
+    }
 
     /// <summary>Writes every object of a plain file encrypted with the object writer, then a table and trailer.</summary>
     /// <param name="plainFile">The plain file.</param>

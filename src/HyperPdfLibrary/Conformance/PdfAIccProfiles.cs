@@ -111,7 +111,7 @@ internal static class PdfAIccProfiles
         Rgb => RgbText,
         Cmyk => CmykText,
         Gray => GrayText,
-        _ => Encoding.Latin1.GetString(BitConverter.GetBytes(BinaryPrimitives.ReverseEndianness(signature))),
+        _ => SignatureText(signature),
     };
 
     /// <summary>
@@ -158,6 +158,16 @@ internal static class PdfAIccProfiles
         var digest = new byte[Md5.HashLength];
         _ = Md5.HashData(bytes, digest);
         return digest;
+    }
+
+    /// <summary>Reads the signature characters in ICC byte order, regardless of the machine's byte order.</summary>
+    /// <param name="signature">The four-byte big-endian signature.</param>
+    /// <returns>The four characters in the profile.</returns>
+    private static string SignatureText(uint signature)
+    {
+        Span<byte> text = stackalloc byte[SignatureLength];
+        BinaryPrimitives.WriteUInt32BigEndian(text, signature);
+        return Encoding.Latin1.GetString(text);
     }
 
     /// <summary>Zeroes a field when the data holds all of it.</summary>

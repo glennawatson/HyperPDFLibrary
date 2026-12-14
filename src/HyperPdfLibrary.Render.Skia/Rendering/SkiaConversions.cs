@@ -32,7 +32,7 @@ internal static class SkiaConversions
     /// <param name="color">The managed color.</param>
     /// <returns>The native color.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-internal static SKColor ToSkColor(PdfColor color) => new(color.Red, color.Green, color.Blue, color.Alpha);
+    internal static SKColor ToSkColor(PdfColor color) => new(color.Red, color.Green, color.Blue, color.Alpha);
 
     /// <summary>Converts a resolved colour and alpha to a Skia colour.</summary>
     /// <param name="color">The colour.</param>

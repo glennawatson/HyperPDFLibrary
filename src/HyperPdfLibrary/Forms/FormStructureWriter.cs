@@ -47,7 +47,7 @@ internal sealed class FormStructureWriter
         _transaction = transaction;
         _rootId = rootId;
         _type = type;
-        _nextKey = FormStructureTree.NextKey(StoreReading.GetDictionary(document.Objects, rootId)!);
+        _nextKey = FormStructureTree.NextKey(StoreReading.RequireDictionary(document.Objects, rootId));
     }
 
     /// <summary>Creates a writer for a tagged document that tags widgets as <c>Form</c> elements.</summary>
@@ -76,7 +76,7 @@ internal sealed class FormStructureWriter
     internal int Add(PdfObjectId widgetId, PdfObjectId pageId)
     {
         var key = _nextKey;
-        _nextKey = key + 1;
+        _nextKey = checked(key + 1);
         _widgets.Add(new(widgetId, pageId, key));
         return key;
     }
@@ -90,7 +90,7 @@ internal sealed class FormStructureWriter
         }
 
         var store = _document.Objects;
-        var root = StoreReading.GetDictionary(store, _rootId)!.Clone();
+        var root = StoreReading.RequireDictionary(store, _rootId).Clone();
         var parent = FormStructureTree.FindContainer(store, root, _rootId);
         var kids = new List<PdfValue>(_widgets.Count);
         var entries = new List<FormStructureTree.ParentEntry>(_widgets.Count);

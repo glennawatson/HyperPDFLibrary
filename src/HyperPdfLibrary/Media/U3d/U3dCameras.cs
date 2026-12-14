@@ -75,9 +75,10 @@ internal static class U3dCameras
         var position = world.Translation;
         var forward = Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitY, world));
         var up = Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitZ, world));
+        var angle = Radians(settings?.FieldOfView ?? DefaultFieldOfView);
         var projection = settings is { IsOrthographic: true, OrthographicHeight: > 0 }
             ? Matrix4x4.CreateOrthographic(settings.OrthographicHeight * aspect, settings.OrthographicHeight, near, far)
-            : Matrix4x4.CreatePerspectiveFieldOfView(Radians(settings is { FieldOfView: > 0 } ? settings.FieldOfView : DefaultFieldOfView), aspect, near, far);
+            : Matrix4x4.CreatePerspectiveFieldOfView(angle is > 0 and < MathF.PI ? angle : Radians(DefaultFieldOfView), aspect, near, far);
         return new(Matrix4x4.CreateLookAt(position, position + forward, up), projection, position, forward, node.Name);
     }
 

@@ -119,7 +119,7 @@ internal sealed partial class MeshBuilder
     {
         var decodeArray = shading.Dictionary.GetArray(KnownName.Decode);
         var components = shading.Function is null ? shading.ColorSpace.Components : 1;
-        if (decodeArray is null || decodeArray.Count < CoordinateDecode + (components * PdfColorSpace.PairSize) || shading.Stream is null)
+        if (decodeArray is null || decodeArray.Count < CoordinateDecode + (components * PdfColorSpace.PairSize) || shading.Stream is null || shading.Function is { InputCount: not 1 })
         {
             return null;
         }
@@ -156,23 +156,10 @@ internal sealed partial class MeshBuilder
         Add(c);
     }
 
-    /// <summary>Counts the vertices the triangles of a type 5 shading hold: two triangles for each cell between rows.</summary>
-    /// <param name="scan">A copy of the reader at the start of the data.</param>
-    /// <param name="perRow">The vertices in a row.</param>
-    /// <param name="vertexBits">The bits of one vertex.</param>
-    /// <returns>The vertices.</returns>
-    private static int CountLatticeEntries(MeshBitReader scan, int perRow, int vertexBits)
-    {
-        var rowBits = (long)perRow * ((vertexBits + ByteBits - 1) / ByteBits * ByteBits);
-        long rows = 0;
-        while (scan.Remaining >= (long)vertexBits * perRow)
-        {
-            scan.Skip(rowBits);
-            rows++;
-        }
-
-        return rows < MinLatticeRows ? 0 : (int)Math.Min(CellTriangleVertices * (rows - 1) * (perRow - 1), MaxReserved);
-    }
+    /// <summary>Counts the bits occupied by a vertex including its trailing byte padding.</summary>
+    /// <param name="bits">The bits occupied by its fields.</param>
+    /// <returns>The storage width of one vertex, in bits.</returns>
+    private static int PaddedBits(int bits) => (bits + ByteBits - 1) / ByteBits * ByteBits;
 
     /// <summary>Maps a raw field to its range.</summary>
     /// <param name="raw">The raw value.</param>
@@ -225,7 +212,7 @@ internal sealed partial class MeshBuilder
     /// <param name="reader">The reader.</param>
     private void ReadFreeForm(ref MeshBitReader reader)
     {
-        var vertexBits = _flagBits + (PointFields * _coordinateBits) + (_componentCount * _componentBits);
+        var vertexBits = PaddedBits(_flagBits + (PointFields * _coordinateBits) + (_componentCount * _componentBits));
         Reserve(CountFreeFormEntries(reader, vertexBits));
         MeshVertex a = default;
         MeshVertex b = default;
@@ -276,11 +263,18 @@ internal sealed partial class MeshBuilder
         }
 
         var vertexBits = (PointFields * _coordinateBits) + (_componentCount * _componentBits);
-        Reserve(CountLatticeEntries(reader, perRow, vertexBits));
+        var rowBits = (long)perRow * PaddedBits(vertexBits);
+        var rows = reader.Remaining / rowBits;
+        if (rows < MinLatticeRows)
+        {
+            return;
+        }
+
+        Reserve((int)Math.Min(CellTriangleVertices * (rows - 1) * (perRow - 1), MaxReserved));
         var previous = new MeshVertex[perRow];
         var current = new MeshVertex[perRow];
         var first = true;
-        while (reader.Remaining >= (long)vertexBits * perRow)
+        while (reader.Remaining >= rowBits)
         {
             for (var i = 0; i < perRow; i++)
             {
@@ -316,13 +310,12 @@ internal sealed partial class MeshBuilder
     /// <returns>The vertices.</returns>
     private int CountFreeFormEntries(MeshBitReader scan, int vertexBits)
     {
-        var recordBits = (vertexBits + ByteBits - 1) / ByteBits * ByteBits;
         var entries = 0;
         var started = false;
         while (scan.Remaining >= vertexBits)
         {
             var flag = scan.Read(_flagBits);
-            scan.Skip(recordBits - _flagBits);
+            scan.Skip(vertexBits - _flagBits);
             if (flag == 0 || !started)
             {
                 if (scan.Remaining < (PointFields * vertexBits))
@@ -331,7 +324,7 @@ internal sealed partial class MeshBuilder
                 }
 
                 started = true;
-                scan.Skip((long)PointFields * recordBits);
+                scan.Skip((long)PointFields * vertexBits);
             }
 
             entries += TriangleVertices;
@@ -369,16 +362,11 @@ internal sealed partial class MeshBuilder
     private MeshVertex ReadColor(ref MeshBitReader reader, PdfPoint point)
     {
         Span<float> components = stackalloc float[PdfColorSpace.MaxComponents];
-        var count = Math.Min(_componentCount, components.Length);
         for (var i = 0; i < _componentCount; i++)
         {
             var low = _decode[CoordinateDecode + (i * PdfColorSpace.PairSize)];
             var high = _decode[CoordinateDecode + (i * PdfColorSpace.PairSize) + 1];
-            var value = Decode(reader.Read(_componentBits), _componentBits, low, high);
-            if (i < count)
-            {
-                components[i] = value;
-            }
+            components[i] = Decode(reader.Read(_componentBits), _componentBits, low, high);
         }
 
         return UsesRamp ? new(point, default, components[0]) : new(point, PdfShading.ToColor(_shading.ColorSpace, components), 0);
@@ -420,7 +408,7 @@ internal sealed partial class MeshBuilder
             // A slice of the list's span is copied once; GetRange would build a second list first.
             var positions = CollectionsMarshal.AsSpan(_positions).Slice(start, count).ToArray();
             chunks.Add(UsesRamp
-                ? backend.CreateVertices(positions, CollectionsMarshal.AsSpan(_texels).Slice(start, count).ToArray(), null!)
+                ? backend.CreateVertices(positions, CollectionsMarshal.AsSpan(_texels).Slice(start, count).ToArray(), null)
                 : backend.CreateVertices(positions, CollectionsMarshal.AsSpan(_colors).Slice(start, count).ToArray()));
         }
 

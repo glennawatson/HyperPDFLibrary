@@ -63,7 +63,7 @@ internal static class PdfAConversionHalftones
     /// <param name="value">The value.</param>
     /// <param name="halftones">The halftones found.</param>
     /// <param name="depth">The nesting depth.</param>
-    private static void Collect(PdfObjectStore store, PdfValue value, List<PdfDictionary> halftones, int depth)
+    internal static void Collect(PdfObjectStore store, PdfValue value, List<PdfDictionary> halftones, int depth)
     {
         if (depth > PdfLimits.MaxNesting)
         {

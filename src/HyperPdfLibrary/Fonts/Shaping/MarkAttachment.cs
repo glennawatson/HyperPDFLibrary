@@ -187,7 +187,13 @@ internal static class MarkAttachment
             return 0;
         }
 
-        var attach = array + FontBytes.U16(table, array + RecordsOffset + (ligatureIndex * FontBytes.U16Size));
+        var offset = FontBytes.U16(table, array + RecordsOffset + (ligatureIndex * FontBytes.U16Size));
+        if (offset == 0)
+        {
+            return 0;
+        }
+
+        var attach = array + offset;
         var components = FontBytes.U16(table, attach);
         if (components == 0)
         {

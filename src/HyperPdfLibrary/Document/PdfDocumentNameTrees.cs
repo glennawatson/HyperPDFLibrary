@@ -42,6 +42,7 @@ public static class PdfDocumentNameTrees
     public static IReadOnlyList<PdfNameTreeEntry> GetEntries(PdfDocument document, PdfNameTreeKind kind)
     {
         ArgumentNullException.ThrowIfNull(document);
+        RequireKind(kind);
         var entries = new List<NameTreeEntry>();
         NameTree.EnumerateRaw(document.Catalog.GetDictionary(KnownName.Names)?.GetDictionary(GetKey(document.Objects, kind)), entries);
         var result = new PdfNameTreeEntry[entries.Count];
@@ -61,25 +62,9 @@ public static class PdfDocumentNameTrees
     /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> is not a tree.</exception>
     /// <exception cref="InvalidOperationException">The document is certified or claims a PDF/A level that does not allow the entry.</exception>
-    public static void SetEntry(PdfDocument document, PdfNameTreeKind kind, string name, PdfValue value)
-    {
-        ArgumentNullException.ThrowIfNull(document);
-        ArgumentNullException.ThrowIfNull(name);
-        RequireAllowed(document, kind);
-        PdfDocumentEditing.RunObjectEdit(
-            document,
-            "Add name",
-            PdfChangeKinds.Other,
-            PdfCacheScopes.None,
-            EditDescription,
-            new SetState(kind, name, value),
-            static (edits, state) => PdfNameTreeEditing.Set(
-                edits,
-                GetKey(edits.Store, state.Kind),
-                PdfValue.FromString(PdfText.Encode(state.Name, edits.Store.Version)),
-                state.Value,
-                CancellationToken.None));
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void SetEntry(PdfDocument document, PdfNameTreeKind kind, string name, PdfValue value) =>
+        SetEntryCore(document, kind, name, value, CancellationToken.None);
 
     /// <summary>Adds an entry to a name tree, or replaces the value of a name the tree already has.</summary>
     /// <param name="document">The document.</param>
@@ -91,7 +76,7 @@ public static class PdfDocumentNameTrees
     public static async ValueTask SetEntryAsync(PdfDocument document, PdfNameTreeKind kind, string name, PdfValue value, CancellationToken cancellationToken)
     {
         await PrefetchAsync(document, kind, cancellationToken).ConfigureAwait(false);
-        SetEntry(document, kind, name, value);
+        SetEntryCore(document, kind, name, value, cancellationToken);
     }
 
     /// <summary>Adds many entries to a name tree in one rebuild, replacing the values of names the tree already has.</summary>
@@ -127,26 +112,9 @@ public static class PdfDocumentNameTrees
     /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> is not a tree.</exception>
     /// <exception cref="InvalidOperationException">The document is certified and does not allow the change.</exception>
-    public static bool RemoveEntry(PdfDocument document, PdfNameTreeKind kind, string name)
-    {
-        ArgumentNullException.ThrowIfNull(document);
-        ArgumentNullException.ThrowIfNull(name);
-        RequireKind(kind);
-        var state = new RemoveState(kind, name);
-        PdfDocumentEditing.RunObjectEdit(
-            document,
-            "Remove name",
-            PdfChangeKinds.Other,
-            PdfCacheScopes.None,
-            EditDescription,
-            state,
-            static (edits, state) => state.Removed = PdfNameTreeEditing.Remove(
-                edits,
-                GetKey(edits.Store, state.Kind),
-                PdfValue.FromString(PdfText.Encode(state.Name, edits.Store.Version)),
-                CancellationToken.None));
-        return state.Removed;
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool RemoveEntry(PdfDocument document, PdfNameTreeKind kind, string name) =>
+        RemoveEntryCore(document, kind, name, CancellationToken.None);
 
     /// <summary>Removes an entry from a name tree; a tree left with no entries is removed from the catalog.</summary>
     /// <param name="document">The document.</param>
@@ -157,7 +125,7 @@ public static class PdfDocumentNameTrees
     public static async ValueTask<bool> RemoveEntryAsync(PdfDocument document, PdfNameTreeKind kind, string name, CancellationToken cancellationToken)
     {
         await PrefetchAsync(document, kind, cancellationToken).ConfigureAwait(false);
-        return RemoveEntry(document, kind, name);
+        return RemoveEntryCore(document, kind, name, cancellationToken);
     }
 
     /// <summary>
@@ -193,6 +161,61 @@ public static class PdfDocumentNameTrees
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static PdfName GetKey(PdfObjectStore store, PdfNameTreeKind kind) => store.Names.Intern(Keys[(int)kind]);
 
+    /// <summary>Adds or replaces one key, observing cancellation even when the tree is already cached.</summary>
+    /// <param name="document">The document.</param>
+    /// <param name="kind">The tree.</param>
+    /// <param name="name">The entry name.</param>
+    /// <param name="value">The entry value.</param>
+    /// <param name="cancellationToken">Cancels the edit.</param>
+    private static void SetEntryCore(PdfDocument document, PdfNameTreeKind kind, string name, PdfValue value, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(name);
+        cancellationToken.ThrowIfCancellationRequested();
+        RequireAllowed(document, kind);
+        PdfDocumentEditing.RunObjectEdit(
+            document,
+            "Add name",
+            PdfChangeKinds.Other,
+            PdfCacheScopes.None,
+            EditDescription,
+            new SetState(kind, name, value, cancellationToken),
+            static (edits, state) => PdfNameTreeEditing.Set(
+                edits,
+                GetKey(edits.Store, state.Kind),
+                PdfValue.FromString(PdfText.Encode(state.Name, edits.Store.Version)),
+                state.Value,
+                state.CancellationToken));
+    }
+
+    /// <summary>Removes one key, observing cancellation even when the tree is absent.</summary>
+    /// <param name="document">The document.</param>
+    /// <param name="kind">The tree.</param>
+    /// <param name="name">The entry name.</param>
+    /// <param name="cancellationToken">Cancels the edit.</param>
+    /// <returns>Whether the key was found and removed.</returns>
+    private static bool RemoveEntryCore(PdfDocument document, PdfNameTreeKind kind, string name, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(name);
+        cancellationToken.ThrowIfCancellationRequested();
+        RequireKind(kind);
+        var state = new RemoveState(kind, name, cancellationToken);
+        PdfDocumentEditing.RunObjectEdit(
+            document,
+            "Remove name",
+            PdfChangeKinds.Other,
+            PdfCacheScopes.None,
+            EditDescription,
+            state,
+            static (edits, state) => state.Removed = PdfNameTreeEditing.Remove(
+                edits,
+                GetKey(edits.Store, state.Kind),
+                PdfValue.FromString(PdfText.Encode(state.Name, edits.Store.Version)),
+                state.CancellationToken));
+        return state.Removed;
+    }
+
     /// <summary>Adds many entries to a name tree in one rebuild.</summary>
     /// <param name="document">The document.</param>
     /// <param name="kind">The tree.</param>
@@ -218,6 +241,7 @@ public static class PdfDocumentNameTrees
                 var added = new List<NameTreeEntry>(state.Entries.Count);
                 foreach (var entry in state.Entries)
                 {
+                    state.CancellationToken.ThrowIfCancellationRequested();
                     added.Add(new(PdfValue.FromString(PdfText.Encode(entry.Name, edits.Store.Version)), entry.Value));
                 }
 
@@ -288,6 +312,8 @@ public static class PdfDocumentNameTrees
     /// <returns>A task that completes when the nodes are cached.</returns>
     private static ValueTask PrefetchAsync(PdfDocument document, PdfNameTreeKind kind, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(document);
+        cancellationToken.ThrowIfCancellationRequested();
         RequireKind(kind);
         return document.Catalog.GetDictionary(KnownName.Names)?.GetDictionary(GetKey(document.Objects, kind)) is { } root
             ? PdfPrefetcher.PrefetchAsync(document.Objects, root, PdfPrefetchKind.PageTree, cancellationToken)
@@ -298,8 +324,9 @@ public static class PdfDocumentNameTrees
     /// <param name="Kind">The tree.</param>
     /// <param name="Name">The name.</param>
     /// <param name="Value">The value.</param>
+    /// <param name="CancellationToken">Cancels the edit.</param>
     [DebuggerDisplay("SetState: {Name}")]
-    private readonly record struct SetState(PdfNameTreeKind Kind, string Name, PdfValue Value);
+    private readonly record struct SetState(PdfNameTreeKind Kind, string Name, PdfValue Value, CancellationToken CancellationToken);
 
     /// <summary>The arguments of an add of many entries.</summary>
     /// <param name="Kind">The tree.</param>
@@ -317,14 +344,18 @@ public static class PdfDocumentNameTrees
     /// <summary>The arguments of a removal, and whether it removed the name.</summary>
     /// <param name="kind">The tree.</param>
     /// <param name="name">The name.</param>
+    /// <param name="cancellationToken">Cancels the removal.</param>
     [DebuggerDisplay("RemoveState: {Name}")]
-    private sealed class RemoveState(PdfNameTreeKind kind, string name)
+    private sealed class RemoveState(PdfNameTreeKind kind, string name, CancellationToken cancellationToken)
     {
         /// <summary>Gets the tree.</summary>
         internal PdfNameTreeKind Kind { get; } = kind;
 
         /// <summary>Gets the name.</summary>
         internal string Name { get; } = name;
+
+        /// <summary>Gets the token that cancels the removal.</summary>
+        internal CancellationToken CancellationToken { get; } = cancellationToken;
 
         /// <summary>Gets or sets a value indicating whether the name was in the tree.</summary>
         internal bool Removed { get; set; }

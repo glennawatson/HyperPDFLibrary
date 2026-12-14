@@ -2,9 +2,9 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using HyperPdf.TestAssets;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Features;
+using HyperPdfLibrary.TestAssets;
 
 namespace HyperPdfLibrary.Tests.Document;
 
@@ -172,7 +172,7 @@ public sealed class SeparationTests
     [Test]
     public async Task LoopingSeparationDictionaryIsIgnored()
     {
-        var bytes = HyperPdf.TestAssets.MiniPdf.Build(
+        var bytes = HyperPdfLibrary.TestAssets.MiniPdf.Build(
             "<< /Type /Catalog /Pages 2 0 R >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 /Resources << >> /MediaBox [0 0 10 10] >>",
             "<< /Type /Page /Parent 2 0 R /SeparationInfo 4 0 R >>",

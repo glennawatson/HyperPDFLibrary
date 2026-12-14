@@ -42,7 +42,7 @@ public sealed class SkiaPdfImageCodec : IPdfImageCodec
                 var decoded = layout.Format == PdfImagePixelFormat.Rgb888x
                     ? new SKImageInfo(layout.Width, layout.Height, SKColorType.Rgba8888, SKAlphaType.Opaque)
                     : Info(layout);
-                return codec.GetPixels(decoded, (nint)output) is SKCodecResult.Success or SKCodecResult.IncompleteInput;
+                return HasUsablePixels(codec.GetPixels(decoded, (nint)output));
             }
         }
     }
@@ -84,6 +84,11 @@ public sealed class SkiaPdfImageCodec : IPdfImageCodec
             }
         }
     }
+
+    /// <summary>Checks whether the codec produced pixels, including partial output from a short image.</summary>
+    /// <param name="result">The decoder result.</param>
+    /// <returns>Whether the caller can use the pixel buffer.</returns>
+    internal static bool HasUsablePixels(SKCodecResult result) => result is SKCodecResult.Success or SKCodecResult.IncompleteInput;
 
     /// <summary>Checks dimensions, format and byte length before exposing a buffer to Skia.</summary>
     /// <param name="layout">The pixel dimensions and format.</param>

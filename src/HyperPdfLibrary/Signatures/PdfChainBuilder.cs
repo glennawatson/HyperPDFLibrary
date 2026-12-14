@@ -4,7 +4,7 @@
 
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography.X509Certificates;
-using HyperPdf.Cms;
+using HyperPdfLibrary.Cms;
 
 namespace HyperPdfLibrary.Signatures;
 
@@ -21,9 +21,20 @@ internal static class PdfChainBuilder
     /// <param name="context">The store and options.</param>
     /// <param name="at">The time to check at.</param>
     /// <returns>The chain result.</returns>
-    internal static PdfChainResult Build(X509Certificate2 certificate, X509Certificate2Collection included, CmsContext context, DateTimeOffset at)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static PdfChainResult Build(X509Certificate2 certificate, X509Certificate2Collection included, CmsContext context, DateTimeOffset at) =>
+        Build(certificate, included, context, at, CmsChainSupport.CanBuild(certificate));
+
+    /// <summary>Builds the chain or reports an unsupported key without passing it to the chain engine.</summary>
+    /// <param name="certificate">The leaf certificate.</param>
+    /// <param name="included">Certificates carried by the signature.</param>
+    /// <param name="context">The store and options.</param>
+    /// <param name="at">The verification time.</param>
+    /// <param name="keySupported">Whether the selected platform chain engine accepts this key.</param>
+    /// <returns>The chain and trust decision.</returns>
+    internal static PdfChainResult Build(X509Certificate2 certificate, X509Certificate2Collection included, CmsContext context, DateTimeOffset at, bool keySupported)
     {
-        if (!CmsChainSupport.CanBuild(certificate))
+        if (!keySupported)
         {
             // This platform's chain engine cannot build a chain for the certificate, so it cannot be trusted here.
             return new(false, X509ChainStatusFlags.PartialChain, [X509CertificateLoader.LoadCertificate(certificate.RawData)], PdfRevocationStatus.Unknown, at);
@@ -49,26 +60,12 @@ internal static class PdfChainBuilder
         return new(trusted, status, certificates, PdfRevocationChecker.Check(certificate, Issuer(certificate, certificates), context.Store), at);
     }
 
-    /// <summary>Gets a certificate's issuer from its chain.</summary>
-    /// <param name="certificate">The certificate.</param>
-    /// <param name="chain">The chain, leaf first.</param>
-    /// <returns>The issuer, the certificate itself when self-issued, or <see langword="null"/>.</returns>
-    private static X509Certificate2? Issuer(X509Certificate2 certificate, X509Certificate2[] chain)
-    {
-        if (chain.Length > 1)
-        {
-            return chain[1];
-        }
-
-        return IsSelfIssued(certificate) ? certificate : null;
-    }
-
     /// <summary>Sets the chain policy.</summary>
     /// <param name="policy">The policy.</param>
     /// <param name="included">Certificates the signature or token carries.</param>
     /// <param name="context">The store and options.</param>
     /// <param name="at">The time to check at.</param>
-    private static void Configure(X509ChainPolicy policy, X509Certificate2Collection included, CmsContext context, DateTimeOffset at)
+    internal static void Configure(X509ChainPolicy policy, X509Certificate2Collection included, CmsContext context, DateTimeOffset at)
     {
         var online = context.Options.AllowNetwork;
         policy.RevocationMode = online ? X509RevocationMode.Online : X509RevocationMode.NoCheck;
@@ -84,6 +81,20 @@ internal static class PdfChainBuilder
 
         policy.TrustMode = X509ChainTrustMode.CustomRootTrust;
         policy.CustomTrustStore.AddRange(context.Options.TrustedRoots);
+    }
+
+    /// <summary>Gets a certificate's issuer from its chain.</summary>
+    /// <param name="certificate">The certificate.</param>
+    /// <param name="chain">The chain, leaf first.</param>
+    /// <returns>The issuer, the certificate itself when self-issued, or <see langword="null"/>.</returns>
+    private static X509Certificate2? Issuer(X509Certificate2 certificate, X509Certificate2[] chain)
+    {
+        if (chain.Length > 1)
+        {
+            return chain[1];
+        }
+
+        return IsSelfIssued(certificate) ? certificate : null;
     }
 
     /// <summary>Determines whether a certificate names itself as issuer.</summary>

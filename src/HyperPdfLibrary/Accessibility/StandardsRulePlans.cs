@@ -8,7 +8,7 @@ using System.Runtime.CompilerServices;
 namespace HyperPdfLibrary.Accessibility;
 
 /// <summary>
-/// Works out, once, how HyperPdf decides each rule of each profile: which link or declaration or parent-child pair settles it, and which WCAG
+/// Works out, once, how HyperPdfLibrary decides each rule of each profile: which link or declaration or parent-child pair settles it, and which WCAG
 /// success criteria it bears on. Reading the rule text and finding its link is the costly part of a report, so a check of a document only
 /// has to read the document and follow the plans.
 /// </summary>
@@ -75,6 +75,26 @@ internal static class StandardsRulePlans
     /// <returns><see langword="true"/> when some rule names the pair.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool TryGetPairId(in StandardsPairKey key, out int id) => PairIds.TryGetValue(key, out id);
+
+    /// <summary>Orders two criterion numbers as numbers, part by part.</summary>
+    /// <param name="x">The first criterion.</param>
+    /// <param name="y">The second criterion.</param>
+    /// <returns>The order.</returns>
+    internal static int CompareNumbers(string x, string y)
+    {
+        var left = x.Split('.');
+        var right = y.Split('.');
+        for (var index = 0; index < Math.Min(left.Length, right.Length); index++)
+        {
+            var order = int.Parse(left[index], CultureInfo.InvariantCulture).CompareTo(int.Parse(right[index], CultureInfo.InvariantCulture));
+            if (order != 0)
+            {
+                return order;
+            }
+        }
+
+        return left.Length.CompareTo(right.Length);
+    }
 
     /// <summary>Reads every rule of every profile to number the parent-child pairs and list the success criteria.</summary>
     /// <returns>The success criteria, in numeric order.</returns>
@@ -210,25 +230,5 @@ internal static class StandardsRulePlans
     {
         var parts = clause.Split('.');
         return parts.Length <= CriterionParts ? clause : string.Join('.', parts, 0, CriterionParts);
-    }
-
-    /// <summary>Orders two criterion numbers as numbers, part by part.</summary>
-    /// <param name="x">The first criterion.</param>
-    /// <param name="y">The second criterion.</param>
-    /// <returns>The order.</returns>
-    private static int CompareNumbers(string x, string y)
-    {
-        var left = x.Split('.');
-        var right = y.Split('.');
-        for (var index = 0; index < Math.Min(left.Length, right.Length); index++)
-        {
-            var order = int.Parse(left[index], CultureInfo.InvariantCulture).CompareTo(int.Parse(right[index], CultureInfo.InvariantCulture));
-            if (order != 0)
-            {
-                return order;
-            }
-        }
-
-        return left.Length.CompareTo(right.Length);
     }
 }

@@ -103,16 +103,7 @@ internal static class SimpleFontLoader
     /// <summary>Chooses the base encoding before /Encoding is read: symbolic fonts start from the font program's own encoding, others from StandardEncoding (ISO 32000-2, 9.6.5.1).</summary>
     /// <param name="facts">The facts.</param>
     /// <returns>The encoding; <see cref="FontEncoding.None"/> for built-in.</returns>
-    private static FontEncoding InitialEncoding(in SimpleFontFacts facts)
-    {
-        var symbolEncoding = facts.SymbolEncoding;
-        if (symbolEncoding != FontEncoding.None)
-        {
-            return facts.IsSymbolic ? symbolEncoding : FontEncoding.Standard;
-        }
-
-        return facts.IsSymbolic ? FontEncoding.None : FontEncoding.Standard;
-    }
+    private static FontEncoding InitialEncoding(in SimpleFontFacts facts) => facts.IsSymbolic ? facts.SymbolEncoding : FontEncoding.Standard;
 
     /// <summary>Determines whether the font is named Symbol, which changes how /Encoding is read.</summary>
     /// <param name="facts">The facts.</param>
@@ -285,6 +276,6 @@ internal static class SimpleFontLoader
     /// <summary>Determines whether the font is bold, from its flags, weight or name.</summary>
     /// <param name="facts">The facts.</param>
     /// <returns><see langword="true"/> when bold.</returns>
-    private static bool IsBold(in SimpleFontFacts facts) => FontStyle.IsBold(facts.Flags, facts.Descriptor.Weight, facts.BaseFont)
-        || (facts.Standard != StandardFont.None && StandardFonts.IsBold(facts.Standard));
+    private static bool IsBold(in SimpleFontFacts facts) =>
+        StandardFonts.IsBold(facts.Standard) || FontStyle.IsBold(facts.Flags, facts.Descriptor.Weight, facts.BaseFont);
 }

@@ -57,7 +57,7 @@ internal static class IsartorResultsFile
     internal static async Task WriteAsync(string path, List<IsartorResult> results, CancellationToken cancellationToken)
     {
         var text = new StringBuilder();
-        _ = text.AppendLine("# HyperPDF PDF/A-1b validator results on the Isartor test suite. Every file is built to break one requirement.");
+        _ = text.AppendLine("# HyperPdfLibrary PDF/A-1b validator results on the Isartor test suite. Every file is built to break one requirement.");
         _ = text.AppendLine($"# files: {results.Count}");
         foreach (var outcome in Enum.GetValues<IsartorOutcome>())
         {

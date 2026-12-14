@@ -7,7 +7,7 @@ using System.Diagnostics;
 namespace HyperPdfLibrary.Conformance;
 
 /// <summary>
-/// The result of checking a document against a PDF/A level. HyperPdf checks most, not all, of the rules veraPDF checks;
+/// The result of checking a document against a PDF/A level. HyperPdfLibrary checks most, not all, of the rules veraPDF checks;
 /// <see cref="Unchecked"/> lists the rest, so a file with no failures may still break a rule this report does not cover.
 /// This is a practical check, not a certification: use veraPDF for that.
 /// </summary>

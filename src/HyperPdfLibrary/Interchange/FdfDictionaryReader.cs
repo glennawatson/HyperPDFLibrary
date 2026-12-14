@@ -15,7 +15,7 @@ internal static partial class FdfDictionaryReader
     /// <param name="data">The data to fill.</param>
     internal static void Read(PdfDictionary fdf, PdfInterchangeData data)
     {
-        var names = fdf.Owner!.Names;
+        var names = fdf.RequireOwner().Names;
         data.FileHref = ReadFileSpec(fdf.Get(KnownName.F), names);
         data.Status = fdf.GetText(names.Intern("Status"));
         data.Encoding = fdf.GetName(KnownName.Encoding) is { IsNone: false } encoding ? names.GetString(encoding) : null;

@@ -48,14 +48,14 @@ internal sealed class CompositionBuilder
         if (node.Role == PdfSemanticRole.Table)
         {
             FlushParagraph();
-            AddTable(new(node, pageIndex, first, last));
+            AddTable(new(node, pageIndex, first, last, _options.MaximumTableColumns));
             return;
         }
 
         FlushTable();
         if (node.Role == PdfSemanticRole.Paragraph)
         {
-            AddParagraph(node, first, last);
+            AddParagraph(node, pageIndex, first, last);
             return;
         }
 
@@ -78,7 +78,10 @@ internal sealed class CompositionBuilder
         var inlines = new List<PdfInline>();
         foreach (var piece in SemanticInline.Read(node))
         {
-            inlines.Add(piece.Uri is { } uri && SemanticInline.IsSafe(uri) ? PdfHyperlink.To(PdfLinkTarget.ToUri(uri), piece.Text) : new PdfRun(piece.Text));
+            // A file may give a link an empty address, which a composition cannot link to.
+            inlines.Add(piece.Uri is { } uri && !string.IsNullOrWhiteSpace(uri) && SemanticInline.IsSafe(uri)
+                ? PdfHyperlink.To(PdfLinkTarget.ToUri(uri), piece.Text)
+                : new PdfRun(piece.Text));
         }
 
         return inlines;
@@ -106,22 +109,23 @@ internal sealed class CompositionBuilder
 
     /// <summary>Adds a paragraph, joining it to the previous page's last paragraph when it goes on from it.</summary>
     /// <param name="node">The paragraph.</param>
+    /// <param name="pageIndex">The page it belongs to.</param>
     /// <param name="first">Whether it is the first block on its page.</param>
     /// <param name="last">Whether it is the last block on its page.</param>
-    private void AddParagraph(PdfSemanticNode node, bool first, bool last)
+    private void AddParagraph(PdfSemanticNode node, int pageIndex, bool first, bool last)
     {
         var inlines = Inlines(node);
         var text = SemanticInline.PlainText(node).TrimEnd();
-        if (first && _paragraph is { } held && held.EndsMidSentence && Math.Abs(held.Left - node.Bounds.Left) <= ContinuationSlack)
+        if (first && _paragraph is { } held && held.PageIndex == pageIndex - 1 && held.EndsMidSentence && Math.Abs(held.Left - node.Bounds.Left) <= ContinuationSlack)
         {
             held.Inlines.Add(new PdfRun(" "));
             held.Inlines.AddRange(inlines);
-            _paragraph = held with { Text = text };
+            _paragraph = held with { Text = text, PageIndex = pageIndex };
         }
         else
         {
             FlushParagraph();
-            _paragraph = new(inlines, node.Bounds.Left, text);
+            _paragraph = new(inlines, node.Bounds.Left, text, pageIndex);
         }
 
         // Only a page's last paragraph can go on over the page end.
@@ -140,7 +144,7 @@ internal sealed class CompositionBuilder
         if (_table is { } held && Continues(held, fragment))
         {
             var skip = 0;
-            while (skip < held.First.Table.HeaderRows && skip < fragment.Table.Rows.Count && fragment.RowKey(skip) == held.First.RowKey(skip))
+            while (skip < held.First.Table.HeaderRows && skip < fragment.Table.Rows.Count && fragment.HasSameRow(held.First, skip))
             {
                 skip++;
             }
@@ -260,7 +264,7 @@ internal sealed class CompositionBuilder
 
             case PdfSemanticRole.Table:
             {
-                var fragment = new TableFragment(node, pageIndex, false, false);
+                var fragment = new TableFragment(node, pageIndex, false, false, _options.MaximumTableColumns);
                 var columns = new PdfGridColumn[Math.Max(fragment.ColumnCount, 1)];
                 Array.Fill(columns, PdfGridColumn.Star(1F));
                 output.Add(new PdfGrid(columns, MakeRows(fragment)) { HeaderRows = fragment.Table.HeaderRows });
@@ -358,7 +362,8 @@ internal sealed class CompositionBuilder
     /// <param name="Inlines">Its inlines.</param>
     /// <param name="Left">Its left edge.</param>
     /// <param name="Text">Its text, to see whether it stops mid-sentence.</param>
-    private sealed record HeldParagraph(List<PdfInline> Inlines, float Left, string Text)
+    /// <param name="PageIndex">The last page this paragraph reached.</param>
+    private sealed record HeldParagraph(List<PdfInline> Inlines, float Left, string Text, int PageIndex)
     {
         /// <summary>The characters that end a sentence, after which a paragraph is not continued on the next page.</summary>
         private const string SentenceEnds = ".!?:;";

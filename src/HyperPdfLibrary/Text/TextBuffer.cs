@@ -55,9 +55,11 @@ internal record struct TextBuffer<T>
     /// <summary>Reserves space for items that the caller must fill.</summary>
     /// <param name="length">The items to add.</param>
     /// <returns>The new writable space.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal Span<T> Append(int length)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
         if (length == 0)
         {
             return [];

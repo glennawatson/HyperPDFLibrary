@@ -38,6 +38,14 @@ internal static class PdfUaFontChecks
     {
         var context = new PdfAValidationContext(document, FontLevel, cancellationToken);
         PdfAFontRules.Check(context);
+        AddFindings(context, findings);
+    }
+
+    /// <summary>Adds each failed font requirement once, even when several PDF/A rules report it.</summary>
+    /// <param name="context">The results of the font rules.</param>
+    /// <param name="findings">Receives the PDF/UA requirements.</param>
+    internal static void AddFindings(PdfAValidationContext context, List<PdfUaFinding> findings)
+    {
         for (var i = 0; i < Rules.Length; i++)
         {
             if (context.FailureOf(Rules[i].Rule) is not null && !FailedEarlier(context, i))

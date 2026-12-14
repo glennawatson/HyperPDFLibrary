@@ -1,6 +1,7 @@
 // Copyright (c) Glenn Watson and Contributors. All rights reserved.
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
+using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Content;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Filters;
@@ -21,7 +22,17 @@ internal static class FontDataDemand
     /// <param name = "cancellationToken">Cancels content inspection.</param>
     /// <returns>The selected font dictionaries.</returns>
     /// <exception cref = "InvalidDataException">The content graph exceeds the traversal limit.</exception>
-    internal static HashSet<PdfDictionary> Collect(PdfPage page, CancellationToken cancellationToken)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static HashSet<PdfDictionary> Collect(PdfPage page, CancellationToken cancellationToken) =>
+        CollectWithinLimit(page, MaxStreams, cancellationToken);
+
+    /// <summary>Collects fonts while limiting the number of distinct nested resource streams.</summary>
+    /// <param name="page">The page being inspected.</param>
+    /// <param name="maximumStreams">The number of nested streams the traversal may inspect.</param>
+    /// <param name="cancellationToken">Cancels traversal.</param>
+    /// <returns>The selected font dictionaries.</returns>
+    /// <exception cref="InvalidDataException">The content graph exceeds the traversal limit.</exception>
+    internal static HashSet<PdfDictionary> CollectWithinLimit(PdfPage page, int maximumStreams, CancellationToken cancellationToken)
     {
         var fonts = new HashSet<PdfDictionary>();
         var queue = new Queue<FontDataContent>();
@@ -30,7 +41,7 @@ internal static class FontDataDemand
         try
         {
             ContentExecution.DecodeContents(page, ref content, cancellationToken);
-            Scan(content.WrittenSpan, page.Dictionary.Owner!.Names, scope, fonts, queue, cancellationToken);
+            Scan(content.WrittenSpan, page.Dictionary.RequireOwner().Names, scope, fonts, queue, cancellationToken);
         }
         finally
         {
@@ -47,13 +58,13 @@ internal static class FontDataDemand
                 continue;
             }
 
-            if (visited.Count > MaxStreams)
+            if (visited.Count > maximumStreams)
             {
                 throw new InvalidDataException("The page has too many nested font resources.");
             }
 
             var bytes = next.Stream.DecodeToArray(cancellationToken);
-            Scan(bytes, page.Dictionary.Owner.Names, next.Resources, fonts, queue, cancellationToken);
+            Scan(bytes, page.Dictionary.RequireOwner().Names, next.Resources, fonts, queue, cancellationToken);
         }
 
         return fonts;
@@ -162,7 +173,7 @@ internal static class FontDataDemand
             return;
         }
 
-        var store = page.Dictionary.Owner!;
+        var store = page.Dictionary.RequireOwner();
         var scope = new FontResourceScope(null, null);
         for (var index = 0; index < annotations.Count; index++)
         {
@@ -189,7 +200,7 @@ internal static class FontDataDemand
     /// <param name = "queue">Receives any Type 3 content.</param>
     private static void AddAppearanceFont(PdfPage page, PdfDictionary annotation, HashSet<PdfDictionary> fonts, Queue<FontDataContent> queue)
     {
-        var store = page.Dictionary.Owner!;
+        var store = page.Dictionary.RequireOwner();
         var form = store.Catalog.GetDictionary(KnownName.AcroForm);
         var appearance = DefaultAppearance.Find(annotation, annotation, form);
         if (appearance.FontName.IsEmpty)

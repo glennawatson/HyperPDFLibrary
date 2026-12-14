@@ -11,10 +11,11 @@ namespace HyperPdfLibrary.Text;
 /// <param name="Length">The number of folded characters in it.</param>
 /// <param name="Map">The rented map from folded index to page text index, or <see langword="null"/> when there is none.</param>
 /// <param name="SourceLength">The length of the page text before folding.</param>
-internal readonly record struct PooledFold(char[] Chars, int Length, int[]? Map, int SourceLength) : IDisposable
+/// <param name="Order">Positions before reordering marks, or null when no marks moved.</param>
+internal readonly record struct PooledFold(char[] Chars, int Length, int[]? Map, int SourceLength, int[]? Order) : IDisposable
 {
     /// <summary>Gets a view of the folded text for searching.</summary>
-    internal FoldedView View => new(Chars.AsSpan(0, Length), Map is null ? default : Map.AsSpan(0, Length), SourceLength);
+    internal FoldedView View => new(Chars.AsSpan(0, Length), Map is null ? default : Map.AsSpan(0, Length), SourceLength, Order);
 
     /// <summary>Returns the buffers to the pool.</summary>
     public void Dispose()

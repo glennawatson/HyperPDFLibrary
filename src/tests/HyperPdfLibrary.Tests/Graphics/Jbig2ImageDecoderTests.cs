@@ -3,10 +3,10 @@
 // See the LICENSE file in the project root for full license information.
 
 using HyperCodecs.Images;
-using HyperPdf.TestAssets;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Graphics.Images;
 using HyperPdfLibrary.Objects;
+using HyperPdfLibrary.TestAssets;
 
 namespace HyperPdfLibrary.Tests.Graphics;
 
@@ -139,7 +139,7 @@ public sealed class Jbig2ImageDecoderTests
     /// <param name="mask">Whether the image is an image mask.</param>
     /// <param name="invert">Whether the /Decode array inverts the samples.</param>
     /// <returns>The image stream.</returns>
-    private static PdfStream Image(Jbig2Sample sample, bool mask, bool invert)
+    internal static PdfStream Image(Jbig2Sample sample, bool mask, bool invert)
     {
         var dictionary = new PdfDictionary(null);
         dictionary.Add(KnownName.Width, PdfValue.FromInteger(sample.Width));
@@ -170,11 +170,23 @@ public sealed class Jbig2ImageDecoderTests
         return new(dictionary, sample.Data);
     }
 
+    /// <summary>Decodes a sample's rows with HyperCodecs alone, in the compatible mode the PDF reader uses.</summary>
+    /// <param name="sample">The sample.</param>
+    /// <param name="cancellationToken">Cancels decoding.</param>
+    /// <returns>The packed rows, 1 for white.</returns>
+    internal static byte[] Rows(Jbig2Sample sample, CancellationToken cancellationToken)
+    {
+        var size = new ImageSize(sample.Width, sample.Height);
+        var rows = new byte[size.BilevelByteCount];
+        Jbig2Images.DecodeEmbeddedBilevel(sample.Data, sample.Globals, size, rows, Jbig2PdfReadMode.Compatible, cancellationToken);
+        return rows;
+    }
+
     /// <summary>Decodes an image stream at half size the way the renderer asks for a scan shown smaller.</summary>
     /// <param name="stream">The image stream.</param>
     /// <param name="cancellationToken">Cancels decoding.</param>
     /// <returns>The reduced image.</returns>
-    private static PdfImageData DecodeReduced(PdfStream stream, CancellationToken cancellationToken)
+    internal static PdfImageData DecodeReduced(PdfStream stream, CancellationToken cancellationToken)
     {
         var header = ImageHeader.FromXObject(stream.Dictionary)!.Value;
         var buffer = default(PooledBuffer);
@@ -198,7 +210,7 @@ public sealed class Jbig2ImageDecoderTests
     /// <param name="pixelBytes">The bytes of one output pixel; the first is checked.</param>
     /// <param name="inverted">Whether the output counts black rather than white.</param>
     /// <returns>Whether every pixel matches.</returns>
-    private static bool ReducedMatches(PdfImageData image, byte[] rows, Jbig2Sample sample, int pixelBytes, bool inverted)
+    internal static bool ReducedMatches(PdfImageData image, byte[] rows, Jbig2Sample sample, int pixelBytes, bool inverted)
     {
         if (image.Width != (sample.Width + 1) / ReductionSide || image.Height != (sample.Height + 1) / ReductionSide)
         {
@@ -241,18 +253,6 @@ public sealed class Jbig2ImageDecoderTests
 
         var expected = (byte)(white * Full / count);
         return inverted ? (byte)(Full - expected) : expected;
-    }
-
-    /// <summary>Decodes a sample's rows with HyperCodecs alone, in the compatible mode the PDF reader uses.</summary>
-    /// <param name="sample">The sample.</param>
-    /// <param name="cancellationToken">Cancels decoding.</param>
-    /// <returns>The packed rows, 1 for white.</returns>
-    private static byte[] Rows(Jbig2Sample sample, CancellationToken cancellationToken)
-    {
-        var size = new ImageSize(sample.Width, sample.Height);
-        var rows = new byte[size.BilevelByteCount];
-        Jbig2Images.DecodeEmbeddedBilevel(sample.Data, sample.Globals, size, rows, Jbig2PdfReadMode.Compatible, cancellationToken);
-        return rows;
     }
 
     /// <summary>Reads one packed bit, most significant first.</summary>

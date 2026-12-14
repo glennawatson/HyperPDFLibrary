@@ -322,7 +322,7 @@ public sealed class PdfTextSearchEditingTests
     /// <summary>Builds a page that draws a form holding one word.</summary>
     /// <param name="content">The page content that draws the form <c>/Fm1</c>.</param>
     /// <returns>The PDF bytes.</returns>
-    private static byte[] FormPage(string content)
+    internal static byte[] FormPage(string content)
     {
         var pdf = new RenderTestPdf(PageObjectSamples.Size, PageObjectSamples.Size) { Content = content };
         var font = pdf.AddObject("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
@@ -335,7 +335,7 @@ public sealed class PdfTextSearchEditingTests
     /// <param name="mapping">The <c>bfchar</c> entry.</param>
     /// <param name="show">The string to show.</param>
     /// <returns>The PDF bytes.</returns>
-    private static byte[] MappedFontPage(string mapping, string show)
+    internal static byte[] MappedFontPage(string mapping, string show)
     {
         var pdf = new RenderTestPdf(PageObjectSamples.Size, PageObjectSamples.Size) { Content = $"BT /F1 12 Tf 10 100 Td {show} Tj ET" };
         var cmap = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap 1 begincodespacerange <00> <FF> endcodespacerange "

@@ -16,8 +16,8 @@ namespace HyperPdfLibrary.Export;
 /// <summary>
 /// Draws what the content interpreter shows as PostScript level 3: paths, strokes, clips, glyph outlines, images and axial and
 /// radial gradients. PostScript has no transparency, so a translucent colour is lightened towards white, and a blend mode, soft
-/// mask or group alpha is not applied; those count as approximated. Tiling patterns, mesh shadings and text used as a clip count
-/// as skipped.
+/// mask or group alpha is not applied. Those and text clipping count as approximations. Tiling patterns and mesh
+/// shadings count as skipped.
 /// </summary>
 /// <param name="writer">The PostScript writer the page is written with.</param>
 [DebuggerDisplay("PostScriptContentDevice: {Skipped} skipped, {Approximated} approximated")]
@@ -38,8 +38,8 @@ internal sealed class PostScriptContentDevice(PostScriptWriter writer) : IConten
     /// <summary>The first render mode that also adds the text to the clip.</summary>
     private const int FirstClipMode = 4;
 
-    /// <summary>The render modes that draw nothing: 3 and 7.</summary>
-    private const int HiddenModes = 0x88;
+    /// <summary>The invisible text render mode, which neither paints nor clips.</summary>
+    private const int InvisibleMode = 3;
 
     /// <inheritdoc/>
     public bool RetainsPaths => false;
@@ -130,7 +130,7 @@ internal sealed class PostScriptContentDevice(PostScriptWriter writer) : IConten
     public void DrawGlyph(in GlyphEvent glyph, ref GraphicsState state)
     {
         var mode = state.RenderMode;
-        if (IsMode(HiddenModes, mode) || glyph.Font.GetOutline(glyph.Code) is not { Commands.IsEmpty: false } outline)
+        if (mode == InvisibleMode || glyph.Font.GetOutline(glyph.Code) is not { Commands.IsEmpty: false } outline)
         {
             return;
         }
@@ -140,13 +140,16 @@ internal sealed class PostScriptContentDevice(PostScriptWriter writer) : IConten
             Approximated++;
         }
 
-        NoteTransparency(ref state, state.FillAlpha);
-        if (IsMode(FillModes, mode) && !state.Fill.PaintsNothing)
+        var fills = IsMode(FillModes, mode) && !state.Fill.PaintsNothing;
+        var strokes = IsMode(StrokeModes, mode) && !state.Stroke.PaintsNothing;
+        NoteGlyphTransparency(ref state, fills, strokes);
+
+        if (fills)
         {
             FillGlyph(outline, glyph.GlyphMatrix, ref state);
         }
 
-        if (IsMode(StrokeModes, mode) && !state.Stroke.PaintsNothing)
+        if (strokes)
         {
             StrokeGlyph(outline, glyph.GlyphMatrix, ref state);
         }
@@ -217,6 +220,18 @@ internal sealed class PostScriptContentDevice(PostScriptWriter writer) : IConten
         if (state.SoftMask is not null || state.BlendMode != PdfBlendMode.Normal || alpha < 1)
         {
             Approximated++;
+        }
+    }
+
+    /// <summary>Counts at most one transparency approximation for the paints a glyph actually uses.</summary>
+    /// <param name="state">The active paint settings.</param>
+    /// <param name="fills">Whether the glyph paints its interior.</param>
+    /// <param name="strokes">Whether the glyph paints its outline.</param>
+    private void NoteGlyphTransparency(ref GraphicsState state, bool fills, bool strokes)
+    {
+        if (fills || strokes)
+        {
+            NoteTransparency(ref state, Math.Min(fills ? state.FillAlpha : 1, strokes ? state.StrokeAlpha : 1));
         }
     }
 

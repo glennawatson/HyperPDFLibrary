@@ -229,6 +229,14 @@ public sealed class PdfFontSource
     /// <returns>The advance in thousandths of an em.</returns>
     public float GetAdvance(int glyph) => GetDesignAdvance(glyph) * Thousand / _facts.UnitsPerEm;
 
+    /// <summary>
+    /// Gets the face as a font file of its own: the file itself for a single font, or the face copied out of a collection
+    /// (<c>.ttc</c>), so it can be parsed or embedded on its own.
+    /// </summary>
+    /// <returns>The font file's bytes; for a single font, the array the source was opened from.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public byte[] GetStandaloneFontFile() => _font.ToStandalone();
+
     /// <summary>Gets the CID that shows each glyph when the whole font is embedded as an OpenType file: the glyph number, or for a CID-keyed font the CID its charset gives.</summary>
     /// <returns>The CID of each glyph; <see langword="null"/> when the font has no CFF outlines.</returns>
     internal int[]? GetWholeFontCids()

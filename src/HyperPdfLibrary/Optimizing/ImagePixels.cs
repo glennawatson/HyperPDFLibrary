@@ -56,7 +56,7 @@ internal static class ImagePixels
         }
 
         var target = pixels.GetSpan(pixelCount * RgbxBytes);
-        var done = WidenVectors(samples, target, pixelCount);
+        var done = WidenVectors(samples, target, pixelCount, Vector128.IsHardwareAccelerated);
         for (var i = done; i < pixelCount; i++)
         {
             var source = samples.Slice(i * RgbBytes, RgbBytes);
@@ -84,7 +84,7 @@ internal static class ImagePixels
         }
 
         var target = samples.GetSpan(pixelCount * RgbBytes);
-        var done = NarrowVectors(pixels, target, pixelCount);
+        var done = NarrowVectors(pixels, target, pixelCount, Vector128.IsHardwareAccelerated);
         for (var i = done; i < pixelCount; i++)
         {
             var source = pixels.Slice(i * RgbxBytes, RgbBytes);
@@ -101,10 +101,11 @@ internal static class ImagePixels
     /// <param name="samples">The RGB samples.</param>
     /// <param name="target">Receives the RGBX pixels.</param>
     /// <param name="pixelCount">The pixels to convert.</param>
+    /// <param name="accelerated">Whether the host accelerates 128-bit vector operations.</param>
     /// <returns>The pixels converted; the caller converts the rest.</returns>
-    internal static int WidenVectors(ReadOnlySpan<byte> samples, Span<byte> target, int pixelCount)
+    internal static int WidenVectors(ReadOnlySpan<byte> samples, Span<byte> target, int pixelCount, bool accelerated)
     {
-        if (!Vector128.IsHardwareAccelerated)
+        if (!accelerated)
         {
             return 0;
         }
@@ -131,10 +132,11 @@ internal static class ImagePixels
     /// <param name="pixels">The RGBX pixels.</param>
     /// <param name="target">Receives the RGB samples.</param>
     /// <param name="pixelCount">The pixels to convert.</param>
+    /// <param name="accelerated">Whether the host accelerates 128-bit vector operations.</param>
     /// <returns>The pixels converted; the caller converts the rest.</returns>
-    internal static int NarrowVectors(ReadOnlySpan<byte> pixels, Span<byte> target, int pixelCount)
+    internal static int NarrowVectors(ReadOnlySpan<byte> pixels, Span<byte> target, int pixelCount, bool accelerated)
     {
-        if (!Vector128.IsHardwareAccelerated)
+        if (!accelerated)
         {
             return 0;
         }
@@ -273,6 +275,33 @@ internal static class ImagePixels
         }
     }
 
+    /// <summary>Resizes pixels with the host's resampler.</summary>
+    /// <param name="codec">The host image codec.</param>
+    /// <param name="source">The source pixels.</param>
+    /// <param name="size">Their dimensions and layout.</param>
+    /// <param name="targetWidth">The target width.</param>
+    /// <param name="targetHeight">The target height.</param>
+    /// <param name="output">Receives the target pixels.</param>
+    /// <returns>True when the host resampled the pixels.</returns>
+    internal static bool HostResample(IPdfImageCodec codec, ReadOnlySpan<byte> source, PixelSize size, int targetWidth, int targetHeight, ref PooledBuffer output)
+    {
+        var bytes = PixelBytes(size.Components);
+        if (size.Width == targetWidth && size.Height == targetHeight)
+        {
+            output.Write(source[..(size.Width * size.Height * bytes)]);
+            return true;
+        }
+
+        var length = checked(targetWidth * targetHeight * bytes);
+        if (!codec.Resample(source, Layout(size), targetWidth, targetHeight, output.GetSpan(length)))
+        {
+            return false;
+        }
+
+        output.Advance(length);
+        return true;
+    }
+
     /// <summary>Copies 8-bit component planes into pixels: grey as is, three planes interleaved to RGBX.</summary>
     /// <param name="planes">The planes, one after another.</param>
     /// <param name="components">One for grey, three for RGB.</param>
@@ -300,33 +329,6 @@ internal static class ImagePixels
         }
 
         pixels.Advance(pixelCount * RgbxBytes);
-    }
-
-    /// <summary>Resizes pixels with the host's resampler.</summary>
-    /// <param name="codec">The host image codec.</param>
-    /// <param name="source">The source pixels.</param>
-    /// <param name="size">Their dimensions and layout.</param>
-    /// <param name="targetWidth">The target width.</param>
-    /// <param name="targetHeight">The target height.</param>
-    /// <param name="output">Receives the target pixels.</param>
-    /// <returns>True when the host resampled the pixels.</returns>
-    private static bool HostResample(IPdfImageCodec codec, ReadOnlySpan<byte> source, PixelSize size, int targetWidth, int targetHeight, ref PooledBuffer output)
-    {
-        var bytes = PixelBytes(size.Components);
-        if (size.Width == targetWidth && size.Height == targetHeight)
-        {
-            output.Write(source[..(size.Width * size.Height * bytes)]);
-            return true;
-        }
-
-        var length = checked(targetWidth * targetHeight * bytes);
-        if (!codec.Resample(source, Layout(size), targetWidth, targetHeight, output.GetSpan(length)))
-        {
-            return false;
-        }
-
-        output.Advance(length);
-        return true;
     }
 
     /// <summary>Describes the optimizer's gray or RGBX pixels.</summary>

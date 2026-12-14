@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.IO;
@@ -39,7 +40,8 @@ internal sealed class TaggerState : IDisposable
     private TaggerState(ReusableSlots<TaggerState> idle) => _idle = idle;
 
     /// <summary>Gets the working copy.</summary>
-    internal PdfDocument Document { get; private set; } = null!;
+    [AllowNull]
+    internal PdfDocument Document { get => Required.Value(field); private set; }
 
     /// <summary>Gets what the layout inference may use: the document's repeating margins and the host's hooks.</summary>
     internal PdfLayoutInference Inference { get; private set; }
@@ -48,7 +50,8 @@ internal sealed class TaggerState : IDisposable
     internal List<int> Scratch { get; } = [];
 
     /// <summary>Gets the document or registered service's compression owner.</summary>
-    internal ScratchPools ScratchPools { get; private set; } = null!;
+    [AllowNull]
+    internal ScratchPools ScratchPools { get => Required.Value(field); private set; }
 
     /// <summary>Gets the token that stops the pass.</summary>
     internal CancellationToken CancellationToken { get; private set; }
@@ -85,9 +88,9 @@ internal sealed class TaggerState : IDisposable
         _parentCount = 0;
         NextKey = 0;
         Figures = 0;
-        Document = null!;
+        Document = null;
         Inference = default;
-        ScratchPools = null!;
+        ScratchPools = null;
         CancellationToken = default;
         Scratch.Clear();
         if (Scratch.Capacity > MaxKeptGlyphs)

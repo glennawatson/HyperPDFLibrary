@@ -37,7 +37,7 @@ internal static class PdfTagListNumbering
             throw new ArgumentException("List numbering requires an L structure element.", nameof(options));
         }
 
-        if (numbering >= PdfListNumbering.Unordered && !IsPdf20(sink))
+        if (numbering >= PdfListNumbering.Unordered && PdfTagAttributes.OutputVersion(sink) != PdfHeaderVersion.Pdf20)
         {
             throw new ArgumentException("This list numbering scheme requires PDF 2.0 output.", nameof(options));
         }
@@ -68,30 +68,6 @@ internal static class PdfTagListNumbering
         PdfListNumbering.LowerAlpha => "LowerAlpha"u8,
         _ => UnorderedName(numbering),
     };
-
-    /// <summary>Checks the output version independently of the element's namespace.</summary>
-    /// <param name="sink">The output document.</param>
-    /// <returns>Whether its header or catalog permits PDF 2.0 attributes.</returns>
-    private static bool IsPdf20(IPdfObjectSink sink)
-    {
-        if (sink is PdfDocumentBuilder builder)
-        {
-            return builder.Version == PdfHeaderVersion.Pdf20;
-        }
-
-        if (sink.Owner is not { } store)
-        {
-            return false;
-        }
-
-        if (store.Version == "2.0")
-        {
-            return true;
-        }
-
-        var version = store.Catalog.Get(store.Names.Intern("Version"u8));
-        return version.Kind == PdfKind.Name && store.Names.NameEquals(version.AsName(), "2.0"u8);
-    }
 
     /// <summary>Returns the fixed standard spelling of an unordered or description scheme.</summary>
     /// <param name="numbering">The validated scheme.</param>

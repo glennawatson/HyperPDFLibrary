@@ -28,7 +28,7 @@ internal sealed class ChunkBuilder
     private readonly List<PdfChunkLink> _links = [];
 
     /// <summary>The headings over the current place, outermost first.</summary>
-    private readonly List<string> _headings = [];
+    private readonly List<Heading> _headings = [];
 
     /// <summary>The chunks made and not yet taken.</summary>
     private readonly List<PdfTextChunk> _ready = [];
@@ -54,9 +54,26 @@ internal sealed class ChunkBuilder
         var start = 0;
         while (start < text.Length)
         {
-            var end = FindCut(text, start, _options.MaximumCharacters);
+            var separator = start == 0 && _text.Length > 0 ? BlockSeparator : string.Empty;
+            if (text.Length - start > _options.MaximumCharacters - _text.Length - separator.Length && _fresh > 0)
+            {
+                Flush(true);
+                separator = start == 0 && _text.Length > 0 ? BlockSeparator : string.Empty;
+            }
+
+            var room = _options.MaximumCharacters - _text.Length - separator.Length;
+            if (room <= 0)
+            {
+                // Tiny chunks cannot always hold the overlap, a block separator and a new character.
+                Reset(string.Empty, [], []);
+                separator = string.Empty;
+                room = _options.MaximumCharacters;
+            }
+
+            var end = FindCut(text, start, room);
             var piece = text[start..end];
             var links = unit.Links.FindAll(l => piece.Contains(l.Text, StringComparison.Ordinal));
+            _ = _text.Append(separator);
             AddPiece(new(piece, ChunkUnit.Clip(unit.Citations, start, end), links));
             start = end;
         }
@@ -72,13 +89,16 @@ internal sealed class ChunkBuilder
             Flush(false);
         }
 
-        while (_headings.Count >= level)
+        while (_headings.Count > 0 && _headings[^1].Level >= level)
         {
             _headings.RemoveAt(_headings.Count - 1);
         }
 
-        _headings.Add(text);
-        _chunkHeadings = _fresh == 0 ? [.. _headings] : _chunkHeadings;
+        _headings.Add(new(level, text));
+        if (_fresh == 0)
+        {
+            _chunkHeadings = HeadingTexts();
+        }
     }
 
     /// <summary>Finishes the chunk being built.</summary>
@@ -110,20 +130,10 @@ internal sealed class ChunkBuilder
         return space > start ? space + 1 : start + maximum;
     }
 
-    /// <summary>Adds text no longer than a chunk, starting a new chunk when it does not fit.</summary>
+    /// <summary>Appends text that fits the current chunk, translating its citation offsets.</summary>
     /// <param name="piece">The text.</param>
     private void AddPiece(ChunkUnit piece)
     {
-        if (_text.Length > 0 && _text.Length + BlockSeparator.Length + piece.Text.Length > _options.MaximumCharacters)
-        {
-            Flush(true);
-        }
-
-        if (_text.Length > 0)
-        {
-            _ = _text.Append(BlockSeparator);
-        }
-
         var offset = _text.Length;
         _ = _text.Append(piece.Text);
         foreach (var citation in piece.Citations)
@@ -148,14 +158,14 @@ internal sealed class ChunkBuilder
         var text = _text.ToString();
         _ready.Add(new(_index, text, _chunkHeadings, [.. _citations], [.. _links]));
         _index++;
-        _chunkHeadings = [.. _headings];
+        _chunkHeadings = HeadingTexts();
         if (!overlap || _options.OverlapCharacters <= 0)
         {
             Reset(string.Empty, [], []);
             return;
         }
 
-        var from = text.Length - _options.OverlapCharacters;
+        var from = Math.Max(0, text.Length - _options.OverlapCharacters);
         var space = text.IndexOf(' ', from);
         from = space >= 0 ? space + 1 : from;
         var tail = text[from..];
@@ -175,4 +185,22 @@ internal sealed class ChunkBuilder
         _links.AddRange(links);
         _fresh = 0;
     }
+
+    /// <summary>Snapshots the current hierarchy for the next chunk.</summary>
+    /// <returns>The heading labels, outermost first.</returns>
+    private string[] HeadingTexts()
+    {
+        var labels = new string[_headings.Count];
+        for (var i = 0; i < labels.Length; i++)
+        {
+            labels[i] = _headings[i].Text;
+        }
+
+        return labels;
+    }
+
+    /// <summary>A heading can follow a shallower heading without all intermediate levels being present.</summary>
+    /// <param name="Level">The heading's actual level.</param>
+    /// <param name="Text">The heading label.</param>
+    private readonly record struct Heading(int Level, string Text);
 }

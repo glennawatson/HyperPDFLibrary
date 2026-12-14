@@ -13,9 +13,6 @@ namespace HyperPdfLibrary.Conformance;
 /// </summary>
 internal static class PdfAFileSpecifications
 {
-    /// <summary>The deepest name tree walked.</summary>
-    private const int MaxTreeDepth = 64;
-
     /// <summary>The objects read between cancellation checks.</summary>
     private const int ObjectsPerCheck = 64;
 
@@ -47,7 +44,7 @@ internal static class PdfAFileSpecifications
         Search(PdfValue.FromDictionary(store.Trailer), -1, found, seen);
         if (context.Document.Catalog.GetDictionary(KnownName.Names)?.GetDictionary(KnownName.EmbeddedFiles) is { } tree)
         {
-            SearchNameTree(store, tree, 0, found);
+            SearchNameTree(store, tree, found);
         }
 
         return found;
@@ -135,32 +132,45 @@ internal static class PdfAFileSpecifications
 
     /// <summary>Adds the dictionary values of an /EmbeddedFiles name tree, which are file specifications with or without /Type.</summary>
     /// <param name="store">The objects.</param>
-    /// <param name="node">The tree node.</param>
-    /// <param name="depth">The node's depth.</param>
+    /// <param name="root">The tree's root.</param>
     /// <param name="found">Receives the file specifications not already found.</param>
-    private static void SearchNameTree(PdfObjectStore store, PdfDictionary node, int depth, List<PdfAFileSpecification> found)
+    private static void SearchNameTree(PdfObjectStore store, PdfDictionary root, List<PdfAFileSpecification> found)
     {
-        if (depth > MaxTreeDepth)
+        // Each node is read once, so a looping tree cannot multiply the work.
+        HashSet<PdfDictionary> seen = [with(ReferenceEqualityComparer.Instance)];
+        var pending = new Stack<PdfDictionary>();
+        pending.Push(root);
+        while (pending.TryPop(out var node))
         {
-            return;
-        }
+            if (!seen.Add(node))
+            {
+                continue;
+            }
 
-        var names = node.GetArray(KnownName.Names);
+            AddValues(store, node.GetArray(KnownName.Names), found);
+            var kids = node.GetArray(KnownName.Kids);
+            for (var i = (kids?.Count ?? 0) - 1; i >= 0; i--)
+            {
+                if (Required.Value(kids).GetDictionary(i) is { } kid)
+                {
+                    pending.Push(kid);
+                }
+            }
+        }
+    }
+
+    /// <summary>Adds the values of a leaf's /Names array that are dictionaries.</summary>
+    /// <param name="store">The objects.</param>
+    /// <param name="names">The array, or <see langword="null"/>.</param>
+    /// <param name="found">Receives the file specifications not already found.</param>
+    private static void AddValues(PdfObjectStore store, PdfArray? names, List<PdfAFileSpecification> found)
+    {
         for (var i = 1; names is not null && i < names.Count; i += PairStep)
         {
             var raw = names.GetRaw(i);
             if (StoreReading.Resolve(store, raw).AsDictionary() is { } specification && !Contains(found, specification))
             {
                 found.Add(new(specification, raw.IsReference ? raw.AsReference().Number : -1));
-            }
-        }
-
-        var kids = node.GetArray(KnownName.Kids);
-        for (var i = 0; kids is not null && i < kids.Count; i++)
-        {
-            if (kids.GetDictionary(i) is { } kid)
-            {
-                SearchNameTree(store, kid, depth + 1, found);
             }
         }
     }

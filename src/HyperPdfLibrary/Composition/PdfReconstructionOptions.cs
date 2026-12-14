@@ -11,8 +11,17 @@ namespace HyperPdfLibrary.Composition;
 [DebuggerDisplay("PdfReconstructionOptions")]
 public sealed record PdfReconstructionOptions
 {
+    /// <summary>The default most columns of a rebuilt table.</summary>
+    private const int DefaultMaximumTableColumns = 1000;
+
     /// <summary>Gets the options with the defaults.</summary>
     public static PdfReconstructionOptions Default { get; } = new();
+
+    /// <summary>
+    /// Gets the most columns a rebuilt table has; cells past it share the last one. The default is 1000. A file may claim spans
+    /// of billions and the columns size arrays, so raise it only for files you trust.
+    /// </summary>
+    public int MaximumTableColumns { get; init; } = DefaultMaximumTableColumns;
 
     /// <summary>
     /// Gets what supplies a block for a figure, such as an image the host extracted or redrew, or <see langword="null"/> to report

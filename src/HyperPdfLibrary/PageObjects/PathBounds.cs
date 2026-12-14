@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.PageObjects;
@@ -29,9 +28,6 @@ internal static class PathBounds
     /// <summary>Four, the discriminant's coefficient.</summary>
     private const float Four = 4F;
 
-    /// <summary>The ratio of the segments that makes a cubic's extremum search stable.</summary>
-    private const float QuadraticEpsilon = 1E-9F;
-
     /// <summary>Measures a path.</summary>
     /// <param name="segments">The path.</param>
     /// <param name="matrix">The matrix from the path's coordinates to user space.</param>
@@ -41,9 +37,10 @@ internal static class PathBounds
     {
         var box = default(Extent);
         var current = Vector2.Zero;
+        var start = Vector2.Zero;
         foreach (var segment in segments)
         {
-            current = AddSegment(ref box, segment, matrix, current);
+            current = AddSegment(ref box, segment, matrix, current, ref start);
         }
 
         if (!box.Any)
@@ -51,28 +48,31 @@ internal static class PathBounds
             return default;
         }
 
-        var spread = strokeWidth > 0 ? strokeWidth * Half * Scale(matrix) : 0;
-        return new(box.MinX - spread, box.MinY - spread, box.MaxX + spread, box.MaxY + spread);
+        var radius = Math.Max(0, strokeWidth) * Half;
+        var spreadX = radius * float.Hypot(matrix.M11, matrix.M21);
+        var spreadY = radius * float.Hypot(matrix.M12, matrix.M22);
+        return new(box.MinX - spreadX, box.MinY - spreadY, box.MaxX + spreadX, box.MaxY + spreadY);
     }
-
-    /// <summary>Gets the average scale of a matrix.</summary>
-    /// <param name="matrix">The matrix.</param>
-    /// <returns>The square root of the absolute determinant.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static float Scale(Matrix3x2 matrix) => MathF.Sqrt(MathF.Abs(matrix.GetDeterminant()));
 
     /// <summary>Adds one segment's points to the extent.</summary>
     /// <param name="box">The extent.</param>
     /// <param name="segment">The segment.</param>
     /// <param name="matrix">The matrix.</param>
     /// <param name="current">The current point, in path coordinates.</param>
+    /// <param name="start">The start of the current subpath, used by the close operator.</param>
     /// <returns>The new current point.</returns>
-    private static Vector2 AddSegment(ref Extent box, in PdfPathSegment segment, Matrix3x2 matrix, Vector2 current)
+    private static Vector2 AddSegment(ref Extent box, in PdfPathSegment segment, Matrix3x2 matrix, Vector2 current, ref Vector2 start)
     {
         var first = new Vector2(segment.X1, segment.Y1);
         switch (segment.Kind)
         {
-            case PdfPathSegmentKind.MoveTo or PdfPathSegmentKind.LineTo:
+            case PdfPathSegmentKind.MoveTo:
+            {
+                start = first;
+                goto case PdfPathSegmentKind.LineTo;
+            }
+
+            case PdfPathSegmentKind.LineTo:
             {
                 box.Add(Vector2.Transform(first, matrix));
                 return first;
@@ -87,8 +87,14 @@ internal static class PathBounds
 
             case PdfPathSegmentKind.Rectangle:
             {
+                start = first;
                 AddRectangle(ref box, segment, matrix);
                 return first;
+            }
+
+            case PdfPathSegmentKind.Close:
+            {
+                return start;
             }
 
             default:
@@ -156,16 +162,16 @@ internal static class PathBounds
     /// <param name="p3">The end coordinate.</param>
     /// <param name="roots">Receives up to two parameters.</param>
     /// <returns>The number of parameters found.</returns>
-    private static int TurningPoints(float p0, float p1, float p2, float p3, Span<float> roots)
+    private static int TurningPoints(double p0, double p1, double p2, double p3, Span<float> roots)
     {
         // The derivative divided by three is a t^2 + b t + c.
         var a = -p0 + (Three * p1) - (Three * p2) + p3;
         var b = Two * (p0 - (Two * p1) + p2);
         var c = p1 - p0;
         var count = 0;
-        if (MathF.Abs(a) < QuadraticEpsilon)
+        if (a is 0)
         {
-            if (MathF.Abs(b) >= QuadraticEpsilon)
+            if (b is not 0)
             {
                 count = Keep(-c / b, roots, count);
             }
@@ -179,7 +185,7 @@ internal static class PathBounds
             return 0;
         }
 
-        var root = MathF.Sqrt(discriminant);
+        var root = Math.Sqrt(discriminant);
         count = Keep((-b + root) / (Two * a), roots, count);
         return Keep((-b - root) / (Two * a), roots, count);
     }
@@ -189,14 +195,14 @@ internal static class PathBounds
     /// <param name="roots">The kept parameters.</param>
     /// <param name="count">The number kept so far.</param>
     /// <returns>The new count.</returns>
-    private static int Keep(float t, Span<float> roots, int count)
+    private static int Keep(double t, Span<float> roots, int count)
     {
-        if (!(t > 0 && t < 1) || count >= roots.Length)
+        if (!(t > 0 && t < 1))
         {
             return count;
         }
 
-        roots[count] = t;
+        roots[count] = (float)t;
         return count + 1;
     }
 

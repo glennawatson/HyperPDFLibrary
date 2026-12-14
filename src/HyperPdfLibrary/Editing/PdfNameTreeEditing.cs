@@ -89,6 +89,35 @@ internal static class PdfNameTreeEditing
         return entries;
     }
 
+    /// <summary>Writes a replacement set of entries, recalculating the limits of every affected node.</summary>
+    /// <param name="edits">The transaction's dictionary edits.</param>
+    /// <param name="tree">The catalog name-tree key.</param>
+    /// <param name="entries">The complete set of entries to keep.</param>
+    /// <param name="cancellationToken">Cancels writing the new tree.</param>
+    internal static void ReplaceEntries(PdfObjectEdits edits, PdfName tree, List<NameTreeEntry> entries, CancellationToken cancellationToken)
+    {
+        var root = GetRoot(edits, tree, out var raw);
+        var oldKids = PdfTreeEditing.CollectKidIds(edits.Store, root);
+        PdfTreeEditing.SortAndDeduplicate(entries, false, cancellationToken);
+        foreach (var kid in oldKids)
+        {
+            edits.Delete(kid);
+        }
+
+        var rootId = raw.IsReference ? raw.AsReference() : default;
+        if (entries.Count == 0)
+        {
+            RemoveTree(edits, tree, rootId);
+            return;
+        }
+
+        var builtId = PdfTreeEditing.Build(edits, entries, false, rootId, cancellationToken);
+        if (builtId != rootId)
+        {
+            edits.Names().Set(tree, PdfValue.FromReference(builtId));
+        }
+    }
+
     /// <summary>Finds the root dictionary of a tree.</summary>
     /// <param name="edits">The edits.</param>
     /// <param name="tree">The key of the tree in <c>/Names</c>.</param>
@@ -111,10 +140,7 @@ internal static class PdfNameTreeEditing
     {
         // The readers see the store, so write the pending changes before reading the tree.
         edits.Flush();
-        var root = GetRoot(edits, tree, out var raw);
-        var entries = new List<NameTreeEntry>();
-        NameTree.EnumerateRaw(root, entries);
-        var oldKids = PdfTreeEditing.CollectKidIds(edits.Store, root);
+        var entries = Read(edits, tree);
         var found = true;
         if (removed is { } name)
         {
@@ -122,25 +148,7 @@ internal static class PdfNameTreeEditing
         }
 
         entries.AddRange(added);
-        PdfTreeEditing.SortAndDeduplicate(entries, false, cancellationToken);
-        foreach (var kid in oldKids)
-        {
-            edits.Delete(kid);
-        }
-
-        var rootId = raw.IsReference ? raw.AsReference() : default;
-        if (entries.Count == 0)
-        {
-            RemoveTree(edits, tree, rootId);
-            return found;
-        }
-
-        var builtId = PdfTreeEditing.Build(edits, entries, false, rootId, cancellationToken);
-        if (!raw.IsReference || builtId != rootId)
-        {
-            edits.Names().Set(tree, PdfValue.FromReference(builtId));
-        }
-
+        ReplaceEntries(edits, tree, entries, cancellationToken);
         return found;
     }
 
@@ -174,7 +182,9 @@ internal static class PdfNameTreeEditing
     /// <param name="rootId">The root.</param>
     private static void DropIfEmpty(PdfObjectEdits edits, PdfName tree, PdfObjectId rootId)
     {
-        if (edits.Peek(rootId) is { } root && !root.ContainsKey(KnownName.Kids) && (root.GetRaw(KnownName.Names).AsArray()?.Count ?? 0) == 0)
+        // A removal leaves the root either a branch with /Kids or a leaf with a direct /Names array.
+        var root = edits.RequirePeek(rootId);
+        if (!root.ContainsKey(KnownName.Kids) && root.GetRaw(KnownName.Names).RequireArray().Count == 0)
         {
             RemoveTree(edits, tree, rootId);
         }

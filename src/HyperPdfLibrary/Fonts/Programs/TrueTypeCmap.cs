@@ -69,7 +69,7 @@ internal static class TrueTypeCmap
     /// <param name="table">The subtable offset.</param>
     /// <returns><see langword="true"/> when supported.</returns>
     internal static bool IsSupported(ReadOnlySpan<byte> data, int table) =>
-        table >= 0 && table < data.Length && FontBytes.U16(data, table) is ByteFormat or SegmentFormat or TrimmedFormat or CoverageFormat or ManyToOneFormat;
+        table >= 0 && table <= data.Length - FontBytes.U16Size && FontBytes.U16(data, table) is ByteFormat or SegmentFormat or TrimmedFormat or CoverageFormat or ManyToOneFormat;
 
     /// <summary>Looks up a code.</summary>
     /// <param name="data">The font data.</param>

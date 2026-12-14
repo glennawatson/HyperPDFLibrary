@@ -104,7 +104,7 @@ internal static class PdfAGraphicsObjects
     {
         if (group.Kind == PdfKind.Dictionary)
         {
-            walk.Context.Require(!group.AsDictionary()!.IsName(KnownName.S, KnownName.Transparency), PdfARule.TransparencyGroupPdfA1, where);
+            walk.Context.Require(!group.RequireDictionary().IsName(KnownName.S, KnownName.Transparency), PdfARule.TransparencyGroupPdfA1, where);
         }
     }
 

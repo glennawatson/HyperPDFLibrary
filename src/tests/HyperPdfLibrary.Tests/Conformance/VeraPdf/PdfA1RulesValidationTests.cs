@@ -7,7 +7,7 @@ using HyperPdfLibrary.Conformance;
 namespace HyperPdfLibrary.Tests.Conformance.VeraPdf;
 
 /// <summary>
-/// The independent PDF/A-1 validator veraPDF gives the same verdict as HyperPdf on each hand-built PDF/A-1b case for
+/// The independent PDF/A-1 validator veraPDF gives the same verdict as HyperPdfLibrary on each hand-built PDF/A-1b case for
 /// the font, transparency, annotation and action rules of the corrigenda.
 /// </summary>
 [NotInParallel(nameof(VeraPdfValidator))]
@@ -16,7 +16,7 @@ public sealed class PdfA1RulesValidationTests
     /// <summary>The veraPDF flavour of PDF/A-1b.</summary>
     private const string Flavour = "1b";
 
-    /// <summary>Each case's rule passes or fails in veraPDF as the case expects, and as HyperPdf finds.</summary>
+    /// <summary>Each case's rule passes or fails in veraPDF as the case expects, and as HyperPdfLibrary finds.</summary>
     /// <param name="cancellationToken">Cancels the validation.</param>
     /// <returns>A task.</returns>
     [Test]

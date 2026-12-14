@@ -45,6 +45,13 @@ internal static class CmsAlgorithms
     /// <summary>The last arc of the SEC 1 schemes that use SHA-512.</summary>
     private const byte Sha512Arc = 3;
 
+    /// <summary>Named curves for which standard and cofactor ECDH have the same shared secret.</summary>
+    private static readonly HashSet<string?> CofactorOneCurves =
+    [
+        "1.2.840.10045.3.1.7", "1.3.132.0.33", "1.3.132.0.34", "1.3.132.0.35", "1.3.132.0.10",
+        "1.3.36.3.3.2.8.1.1.7", "1.3.36.3.3.2.8.1.1.11", "1.3.36.3.3.2.8.1.1.13",
+    ];
+
     /// <summary>Gets the key length of an AES-CBC content cipher (RFC 3565).</summary>
     /// <param name="oid">The algorithm OID's contents.</param>
     /// <returns>The key length in bytes, or zero when the cipher is not AES-CBC.</returns>
@@ -89,9 +96,7 @@ internal static class CmsAlgorithms
     /// <summary>Determines whether a named curve has cofactor 1, so cofactor and standard ECDH agree.</summary>
     /// <param name="curve">The recipient key's curve.</param>
     /// <returns><see langword="true"/> for the NIST prime curves, secp256k1 and the brainpool r1 curves.</returns>
-    internal static bool IsCofactorOne(ECCurve curve) => curve.IsNamed && curve.Oid.Value is
-        "1.2.840.10045.3.1.7" or "1.3.132.0.33" or "1.3.132.0.34" or "1.3.132.0.35" or "1.3.132.0.10"
-        or "1.3.36.3.3.2.8.1.1.7" or "1.3.36.3.3.2.8.1.1.11" or "1.3.36.3.3.2.8.1.1.13";
+    internal static bool IsCofactorOne(ECCurve curve) => curve.IsNamed && CofactorOneCurves.Contains(curve.Oid.Value);
 
     /// <summary>Gets the hash a SEC 1 key agreement scheme's last arc names.</summary>
     /// <param name="arc">The last arc.</param>

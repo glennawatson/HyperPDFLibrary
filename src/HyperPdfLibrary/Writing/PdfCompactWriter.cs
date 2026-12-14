@@ -42,18 +42,6 @@ public static class PdfCompactWriter
     /// <summary>The new number of the catalog, the first object reached from the trailer.</summary>
     private const int CatalogNumber = 1;
 
-    /// <summary>The version written when the document has none.</summary>
-    private const string DefaultVersion = "1.4";
-
-    /// <summary>The minor version object streams need, in PDF 1.x.</summary>
-    private const int ObjectStreamMinor = 5;
-
-    /// <summary>The position of the minor digit in a version such as "1.4".</summary>
-    private const int MinorDigit = 2;
-
-    /// <summary>Gets the version written when object streams need a newer one.</summary>
-    private static ReadOnlySpan<byte> ObjectStreamVersion => "1.5"u8;
-
     /// <summary>Saves the document into a new array.</summary>
     /// <param name="store">The document.</param>
     /// <param name="options">The layout.</param>
@@ -113,21 +101,32 @@ public static class PdfCompactWriter
     /// <param name="destination">The stream.</param>
     /// <param name="report">Receives the check of the document's PDF/A claim, or <see langword="null"/>.</param>
     /// <exception cref="ArgumentNullException">An argument other than <paramref name="report"/> is <see langword="null"/>.</exception>
-    /// <exception cref="PdfException">The document is signed, or a value cannot be written.</exception>
+    /// <exception cref="PdfException">
+    /// The document is signed, a value cannot be written, or a security requirement stopped the save, which
+    /// <see cref="PdfSaveReport.Failure"/> then explains.
+    /// </exception>
     public static void Save(PdfObjectStore store, PdfCompactOptions options, Stream destination, PdfSaveReport? report)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(destination);
-        using var plan = PdfEncryptionPlan.Create(store, options);
-        var writer = CreateWriter(store, options.RemoveEncryption, plan);
         try
         {
-            Write(store, options, plan, ref writer, report, CancellationToken.None);
-            destination.Write(writer.WrittenSpan);
+            using var plan = PdfEncryptionPlan.Create(store, options);
+            var writer = CreateWriter(store, options.RemoveEncryption, plan);
+            try
+            {
+                Write(store, options, plan, ref writer, report, CancellationToken.None);
+                destination.Write(writer.WrittenSpan);
+            }
+            finally
+            {
+                writer.Dispose();
+            }
         }
-        finally
+        catch (PdfException exception)
         {
-            writer.Dispose();
+            PdfSaveReport.NoteFailure(report, exception);
+            throw;
         }
     }
 
@@ -154,40 +153,51 @@ public static class PdfCompactWriter
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>A task that completes when the bytes are written.</returns>
     /// <exception cref="ArgumentNullException">An argument other than <paramref name="report"/> is <see langword="null"/>.</exception>
-    /// <exception cref="PdfException">The document is signed, or a value cannot be written.</exception>
+    /// <exception cref="PdfException">
+    /// The document is signed, a value cannot be written, or a security requirement stopped the save, which
+    /// <see cref="PdfSaveReport.Failure"/> then explains.
+    /// </exception>
     public static async Task SaveAsync(PdfObjectStore store, PdfCompactOptions options, Stream destination, PdfSaveReport? report, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(destination);
-        using var plan = PdfEncryptionPlan.Create(store, options);
-        SignaturePresence.ThrowIfSigned(store);
-        PdfTrapNetworkGuard.Apply(store, true, report, cancellationToken);
-        PdfRequirementsGuard.Apply(store, report, cancellationToken);
-        PdfUaClaimGuard.Apply(store, true, report, cancellationToken);
-        var claimed = PdfAClaimGuard.IsClaimed(store);
-        var file = Build(store, options, plan, out var length, cancellationToken);
         try
         {
-            var outcome = claimed ? await PdfAClaimGuard.CheckOutputAsync(store, file.AsSpan(0, length).ToArray(), cancellationToken).ConfigureAwait(false) : null;
-            report?.Claim = outcome?.Check;
-            if (outcome?.Repaired is { } repaired)
+            using var plan = PdfEncryptionPlan.Create(store, options);
+            SignaturePresence.ThrowIfSigned(store);
+            PdfTrapNetworkGuard.Apply(store, true, report, cancellationToken);
+            PdfRequirementsGuard.Apply(store, report, cancellationToken);
+            PdfUaClaimGuard.Apply(store, true, report, cancellationToken);
+            var claimed = PdfAClaimGuard.IsClaimed(store);
+            var file = Build(store, options, plan, out var length, cancellationToken);
+            try
             {
-                await destination.WriteAsync(repaired, cancellationToken).ConfigureAwait(false);
-                return;
-            }
+                var outcome = claimed ? await PdfAClaimGuard.CheckOutputAsync(store, file.AsSpan(0, length).ToArray(), cancellationToken).ConfigureAwait(false) : null;
+                report?.Claim = outcome?.Check;
+                if (outcome?.Repaired is { } repaired)
+                {
+                    await destination.WriteAsync(repaired, cancellationToken).ConfigureAwait(false);
+                    return;
+                }
 
-            if (outcome is { Check.Removed: true })
+                if (outcome?.Check.Removed == true)
+                {
+                    var rebuilt = Build(store, options, plan, out length, cancellationToken);
+                    ReturnBuffer(file);
+                    file = rebuilt;
+                }
+
+                await destination.WriteAsync(file.AsMemory(0, length), cancellationToken).ConfigureAwait(false);
+            }
+            finally
             {
-                var rebuilt = Build(store, options, plan, out length, cancellationToken);
                 ReturnBuffer(file);
-                file = rebuilt;
             }
-
-            await destination.WriteAsync(file.AsMemory(0, length), cancellationToken).ConfigureAwait(false);
         }
-        finally
+        catch (PdfException exception)
         {
-            ReturnBuffer(file);
+            PdfSaveReport.NoteFailure(report, exception);
+            throw;
         }
     }
 
@@ -216,27 +226,14 @@ public static class PdfCompactWriter
 
     /// <summary>Writes <c>%PDF-x.y</c> and a binary comment.</summary>
     /// <param name="writer">The writer.</param>
-    /// <param name="version">The original version.</param>
-    /// <param name="objectStreams">Whether object streams are written, which need 1.5.</param>
-    internal static void WriteHeader(ref PdfObjectWriter writer, string version, bool objectStreams)
+    /// <param name="version">The resolved version of the file.</param>
+    internal static void WriteHeader(ref PdfObjectWriter writer, PdfVersion version)
     {
         writer.WriteRaw("%PDF-"u8);
-        if (version.Length == 0)
+        foreach (var c in version.ToString())
         {
-            version = DefaultVersion;
-        }
-
-        if (objectStreams && IsBefore15(version))
-        {
-            writer.WriteRaw(ObjectStreamVersion);
-        }
-        else
-        {
-            foreach (var c in version)
-            {
-                // The version holds only digits and a dot.
-                writer.Buffer.WriteByte((byte)c);
-            }
+            // A resolved version formats as digits and a dot.
+            writer.Buffer.WriteByte((byte)c);
         }
 
         writer.WriteRaw("\n"u8);
@@ -373,7 +370,7 @@ public static class PdfCompactWriter
         var keepEncrypt = KeepsOwnEncryption(store, options, plan);
         var seal = keepEncrypt ? PdfMacSeal.Create(store) : null;
         var graph = PdfObjectGraph.CollectForSave(store, keepEncrypt, options.KeepUnreferenced, cancellationToken);
-        WriteHeader(ref writer, PdfVersionRules.Resolve(store, MinimumVersion(options, plan), objectStreams).ToString(), false);
+        WriteHeader(ref writer, PdfVersionRules.Resolve(store, MinimumVersion(options, plan), objectStreams));
         writer.SetRenumbering(graph.Map);
         var encryptNumber = keepEncrypt ? PdfXrefWriter.EncryptNumber(store.Trailer) : 0;
         var streamCount = objectStreams ? PackedStreamCount(graph, encryptNumber, cancellationToken) : 0;
@@ -496,12 +493,6 @@ public static class PdfCompactWriter
     /// <returns><see langword="true"/> when they are written.</returns>
     private static bool UsesObjectStreams(PdfObjectStore store, in PdfCompactOptions options) =>
         options.UseObjectStreams && PdfAClaimReading.ReadPart(store) != PdfAClaim.Part1;
-
-    /// <summary>Determines whether a version is older than 1.5.</summary>
-    /// <param name="version">The version, for example "1.4".</param>
-    /// <returns><see langword="true"/> when it is.</returns>
-    private static bool IsBefore15(string version) =>
-        version[0] < '1' || (version[0] == '1' && (version.Length <= MinorDigit || version[MinorDigit] - '0' < ObjectStreamMinor));
 
     /// <summary>Determines whether an object can go in an object stream.</summary>
     /// <param name="graph">The objects.</param>

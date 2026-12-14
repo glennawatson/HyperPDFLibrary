@@ -88,6 +88,19 @@ internal static class Pdf20ConversionForms
         return changed;
     }
 
+    /// <summary>Determines whether a widget has a normal appearance.</summary>
+    /// <param name="form">The form reader.</param>
+    /// <param name="page">The page index.</param>
+    /// <param name="index">The widget's index on the page.</param>
+    /// <returns><see langword="true"/> when it does.</returns>
+    internal static bool HasAppearance(PdfForm form, int page, int index)
+    {
+        lock (form.Gate)
+        {
+            return PdfFormReading.Resolve(form, page, index) is { } widget && widget.Widget.GetDictionary(KnownName.AP)?.ContainsKey(KnownName.N) == true;
+        }
+    }
+
     /// <summary>Removes the XFA form data, or refuses when the form has no AcroForm fields to fall back on.</summary>
     /// <param name="session">The conversion.</param>
     /// <param name="form">The form copy.</param>
@@ -131,19 +144,6 @@ internal static class Pdf20ConversionForms
         if (missing)
         {
             session.Refuse(FormClause, "Some form fields have no saved appearance, and they could not be drawn, so they would show nothing in the copy.");
-        }
-    }
-
-    /// <summary>Determines whether a widget has a normal appearance.</summary>
-    /// <param name="form">The form reader.</param>
-    /// <param name="page">The page index.</param>
-    /// <param name="index">The widget's index on the page.</param>
-    /// <returns><see langword="true"/> when it does.</returns>
-    private static bool HasAppearance(PdfForm form, int page, int index)
-    {
-        lock (form.Gate)
-        {
-            return PdfFormReading.Resolve(form, page, index) is { } widget && widget.Widget.GetDictionary(KnownName.AP)?.ContainsKey(KnownName.N) == true;
         }
     }
 }

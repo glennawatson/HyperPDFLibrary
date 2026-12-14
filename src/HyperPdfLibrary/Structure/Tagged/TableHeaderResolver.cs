@@ -2,6 +2,8 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using HyperPdfLibrary.Objects;
+
 namespace HyperPdfLibrary.Structure.Tagged;
 
 /// <summary>
@@ -33,7 +35,7 @@ internal static class TableHeaderResolver
         Dictionary<string, PdfSemanticNode>? ids = null;
         foreach (var cell in cells)
         {
-            InferScope(cell, cell.Parent is { } row && headRows.Contains(row));
+            InferScope(cell, headRows.Contains(Required.Value(cell.Parent)));
             if (cell.Element?.ElementId is not { } id)
             {
                 continue;

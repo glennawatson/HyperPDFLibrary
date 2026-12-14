@@ -106,7 +106,7 @@ internal static class SvgValues
         }
 
         value = number * GetUnitScale(span[unitStart..], reference, fontSize);
-        return !float.IsNaN(value);
+        return float.IsFinite(value);
     }
 
     /// <summary>Reads a colour.</summary>
@@ -161,7 +161,7 @@ internal static class SvgValues
             }
 
             var count = ReadNumbers(rest[(open + 1)..close], values);
-            if (!TryCreate(rest[..open].Trim(), values[..count], out var step))
+            if (count < 0 || !TryCreate(rest[..open].Trim(), values[..count], out var step))
             {
                 return false;
             }
@@ -185,7 +185,7 @@ internal static class SvgValues
         }
 
         var reader = new SvgNumberReader(text);
-        while (reader.SkipSeparators() && reader.TryReadNumber(out var number))
+        while (reader.TryReadNumber(out var number))
         {
             numbers.Add(number);
         }
@@ -250,7 +250,7 @@ internal static class SvgValues
         for (var i = 0; i < ShortHex; i++)
         {
             var percent = parts[i].EndsWith('%');
-            if (!float.TryParse(percent ? parts[i][..^1] : parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+            if (!float.TryParse(percent ? parts[i][..^1] : parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var value) || !float.IsFinite(value))
             {
                 return false;
             }
@@ -270,18 +270,23 @@ internal static class SvgValues
     /// <summary>Reads the numbers between a transform's brackets.</summary>
     /// <param name="text">The text.</param>
     /// <param name="values">Receives up to six numbers.</param>
-    /// <returns>The count read.</returns>
+    /// <returns>The count read, or -1 for an invalid or extra argument.</returns>
     private static int ReadNumbers(ReadOnlySpan<char> text, Span<float> values)
     {
         var reader = new SvgNumberReader(text.ToString());
         var count = 0;
-        while (count < values.Length && reader.SkipSeparators() && reader.TryReadNumber(out var value))
+        while (reader.TryReadNumber(out var value))
         {
+            if (count == values.Length)
+            {
+                return -1;
+            }
+
             values[count] = value;
             count++;
         }
 
-        return count;
+        return reader.AtEnd ? count : -1;
     }
 
     /// <summary>Makes the matrix of one transform function.</summary>

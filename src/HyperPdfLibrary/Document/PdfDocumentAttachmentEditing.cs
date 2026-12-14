@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Editing;
 using HyperPdfLibrary.Objects;
 
@@ -26,22 +27,8 @@ public static class PdfDocumentAttachmentEditing
     /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The name is empty or already used, or the MIME type is not valid.</exception>
     /// <exception cref="InvalidOperationException">The document is certified, or claims a PDF/A level that does not allow the file.</exception>
-    public static PdfObjectId AddAttachment(PdfDocument document, PdfAttachmentSpec spec)
-    {
-        ArgumentNullException.ThrowIfNull(document);
-        ArgumentNullException.ThrowIfNull(spec);
-        PdfEditConformance.RequireEmbeddedFilesAllowed(document);
-        var state = new AddState(spec);
-        PdfDocumentEditing.RunObjectEdit(
-            document,
-            "Attach file",
-            PdfChangeKinds.Other,
-            PdfCacheScopes.None,
-            EditDescription,
-            state,
-            (edits, run) => run.Id = PdfAttachmentEditing.Add(edits, document, run.Spec, CancellationToken.None));
-        return state.Id;
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static PdfObjectId AddAttachment(PdfDocument document, PdfAttachmentSpec spec) => AddEmbeddedFile(document, spec, CancellationToken.None);
 
     /// <summary>Embeds a file.</summary>
     /// <param name="document">The document.</param>
@@ -51,7 +38,7 @@ public static class PdfDocumentAttachmentEditing
     public static async ValueTask<PdfObjectId> AddAttachmentAsync(PdfDocument document, PdfAttachmentSpec spec, CancellationToken cancellationToken)
     {
         await PrefetchAsync(document, cancellationToken).ConfigureAwait(false);
-        return AddAttachment(document, spec);
+        return AddEmbeddedFile(document, spec, cancellationToken);
     }
 
     /// <summary>Removes an embedded file. Its objects are deleted unless an annotation or an associated files list still uses the file.</summary>
@@ -60,21 +47,8 @@ public static class PdfDocumentAttachmentEditing
     /// <returns><see langword="true"/> when the document had the attachment.</returns>
     /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">The document is certified and does not allow the change.</exception>
-    public static bool RemoveAttachment(PdfDocument document, string key)
-    {
-        ArgumentNullException.ThrowIfNull(document);
-        ArgumentNullException.ThrowIfNull(key);
-        var state = new KeyState(key, null);
-        PdfDocumentEditing.RunObjectEdit(
-            document,
-            "Remove attached file",
-            PdfChangeKinds.Other,
-            PdfCacheScopes.None,
-            EditDescription,
-            state,
-            (edits, run) => run.Done = PdfAttachmentEditing.Remove(edits, document, run.Key, CancellationToken.None));
-        return state.Done;
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool RemoveAttachment(PdfDocument document, string key) => RemoveEmbeddedFile(document, key, CancellationToken.None);
 
     /// <summary>Removes an embedded file.</summary>
     /// <param name="document">The document.</param>
@@ -84,7 +58,7 @@ public static class PdfDocumentAttachmentEditing
     public static async ValueTask<bool> RemoveAttachmentAsync(PdfDocument document, string key, CancellationToken cancellationToken)
     {
         await PrefetchAsync(document, cancellationToken).ConfigureAwait(false);
-        return RemoveAttachment(document, key);
+        return RemoveEmbeddedFile(document, key, cancellationToken);
     }
 
     /// <summary>Changes an embedded file's description, MIME type, relationship, dates, bytes or name. Changing the bytes works out the size and checksum again.</summary>
@@ -95,22 +69,8 @@ public static class PdfDocumentAttachmentEditing
     /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The new name is empty or already used, or the MIME type is not valid.</exception>
     /// <exception cref="InvalidOperationException">The document is certified, or the attachment is stored inside the name tree.</exception>
-    public static bool UpdateAttachment(PdfDocument document, string key, PdfAttachmentChange change)
-    {
-        ArgumentNullException.ThrowIfNull(document);
-        ArgumentNullException.ThrowIfNull(key);
-        ArgumentNullException.ThrowIfNull(change);
-        var state = new KeyState(key, change);
-        PdfDocumentEditing.RunObjectEdit(
-            document,
-            "Change attached file",
-            PdfChangeKinds.Other,
-            PdfCacheScopes.None,
-            EditDescription,
-            state,
-            (edits, run) => run.Done = PdfAttachmentEditing.Update(edits, document, run.Key, run.Change!, CancellationToken.None));
-        return state.Done;
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool UpdateAttachment(PdfDocument document, string key, PdfAttachmentChange change) => UpdateEmbeddedFile(document, key, change, CancellationToken.None);
 
     /// <summary>Changes an embedded file.</summary>
     /// <param name="document">The document.</param>
@@ -121,7 +81,79 @@ public static class PdfDocumentAttachmentEditing
     public static async ValueTask<bool> UpdateAttachmentAsync(PdfDocument document, string key, PdfAttachmentChange change, CancellationToken cancellationToken)
     {
         await PrefetchAsync(document, cancellationToken).ConfigureAwait(false);
-        return UpdateAttachment(document, key, change);
+        return UpdateEmbeddedFile(document, key, change, cancellationToken);
+    }
+
+    /// <summary>Embeds a file and checks for cancellation before publishing the name tree.</summary>
+    /// <param name="document">The document.</param>
+    /// <param name="spec">The file.</param>
+    /// <param name="cancellationToken">Cancels the edit.</param>
+    /// <returns>The new file specification's object.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    private static PdfObjectId AddEmbeddedFile(PdfDocument document, PdfAttachmentSpec spec, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(spec);
+        cancellationToken.ThrowIfCancellationRequested();
+        PdfEditConformance.RequireEmbeddedFilesAllowed(document);
+        var state = new AddState(spec);
+        PdfDocumentEditing.RunObjectEdit(
+            document,
+            "Attach file",
+            PdfChangeKinds.Other,
+            PdfCacheScopes.None,
+            EditDescription,
+            state,
+            (edits, run) => run.Id = PdfAttachmentEditing.Add(edits, document, run.Spec, cancellationToken));
+        return state.Id;
+    }
+
+    /// <summary>Removes a file while observing the caller's cancellation token.</summary>
+    /// <param name="document">The document.</param>
+    /// <param name="key">The attachment's name tree key.</param>
+    /// <param name="cancellationToken">Cancels the edit.</param>
+    /// <returns>Whether the document had the attachment.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    private static bool RemoveEmbeddedFile(PdfDocument document, string key, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(key);
+        cancellationToken.ThrowIfCancellationRequested();
+        var state = new KeyState(key, null);
+        PdfDocumentEditing.RunObjectEdit(
+            document,
+            "Remove attached file",
+            PdfChangeKinds.Other,
+            PdfCacheScopes.None,
+            EditDescription,
+            state,
+            (edits, run) => run.Done = PdfAttachmentEditing.Remove(edits, document, run.Key, cancellationToken));
+        return state.Done;
+    }
+
+    /// <summary>Changes a file's properties or bytes while observing the caller's cancellation token.</summary>
+    /// <param name="document">The document.</param>
+    /// <param name="key">The attachment's name tree key.</param>
+    /// <param name="change">The changes.</param>
+    /// <param name="cancellationToken">Cancels the edit.</param>
+    /// <returns>Whether the document had the attachment.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    private static bool UpdateEmbeddedFile(PdfDocument document, string key, PdfAttachmentChange change, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(change);
+        cancellationToken.ThrowIfCancellationRequested();
+        var state = new KeyState(key, change);
+        PdfDocumentEditing.RunObjectEdit(
+            document,
+            "Change attached file",
+            PdfChangeKinds.Other,
+            PdfCacheScopes.None,
+            EditDescription,
+            state,
+            (edits, run) => run.Done = PdfAttachmentEditing.Update(edits, document, run.Key, Required.Value(run.Change), cancellationToken));
+        return state.Done;
     }
 
     /// <summary>Loads the name tree an edit will read.</summary>

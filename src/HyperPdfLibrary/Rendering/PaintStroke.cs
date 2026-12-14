@@ -51,7 +51,7 @@ internal readonly record struct PaintStroke(float Width, DashLengths Dashes, int
         var count = Math.Min(dashes?.Count ?? 0, MaxDashes);
         for (var i = 0; i < count; i++)
         {
-            lengths[i] = dashes!.GetSingle(i);
+            lengths[i] = Required.Value(dashes).GetSingle(i);
         }
 
         return new(ReadWidth(style, border), lengths, count);

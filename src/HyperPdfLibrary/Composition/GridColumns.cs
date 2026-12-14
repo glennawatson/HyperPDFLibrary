@@ -19,8 +19,9 @@ internal static class GridColumns
             throw new ArgumentException("A grid needs at least one column.", nameof(columns));
         }
 
-        var fixedSum = 0F;
-        var starSum = 0F;
+        // Sums of finite column weights can exceed the range of a float even when every resulting width fits.
+        var fixedSum = 0D;
+        var starSum = 0D;
         foreach (var column in columns)
         {
             if (column.Value <= 0F || !float.IsFinite(column.Value))
@@ -38,12 +39,12 @@ internal static class GridColumns
             }
         }
 
-        var shrink = starSum == 0F && fixedSum > available ? available / fixedSum : 1F;
-        var free = MathF.Max(0F, available - fixedSum);
+        var shrink = starSum == 0D && fixedSum > available ? available / fixedSum : 1D;
+        var free = Math.Max(0D, available - fixedSum);
         var widths = new float[columns.Count];
         for (var i = 0; i < widths.Length; i++)
         {
-            widths[i] = columns[i].Kind == PdfColumnWidthKind.Fixed ? columns[i].Value * shrink : free * columns[i].Value / starSum;
+            widths[i] = (float)(columns[i].Kind == PdfColumnWidthKind.Fixed ? columns[i].Value * shrink : free * columns[i].Value / starSum);
         }
 
         return widths;

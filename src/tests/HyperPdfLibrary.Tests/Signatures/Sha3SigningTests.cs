@@ -3,17 +3,15 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Security.Cryptography.X509Certificates;
-using HyperPdf.Core.Signatures;
-using HyperPdf.Core.Signatures.Signing;
-using HyperPdf.TestAssets;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Signatures;
+using HyperPdfLibrary.TestAssets;
 
 namespace HyperPdfLibrary.Tests.Signatures;
 
 /// <summary>
-/// Tests for the viewer's signer with SHA-3 and SHAKE256 digests: each variant reopens and validates, and the file
+/// Tests for signing with SHA-3 and SHAKE256 digests: each variant reopens and validates, and the file
 /// records the ISO/TS 32001 developer extension and PDF 2.0 (ISO/TS 32001:2022, clause 4; ISO 32000-2, 7.12).
 /// </summary>
 public sealed class Sha3SigningTests
@@ -36,20 +34,19 @@ public sealed class Sha3SigningTests
     /// <summary>The ISO_ entries after adding to a file that already records another ISO extension.</summary>
     private const int IsoEntries = 2;
 
-    /// <summary>Each digest signs, reopens and validates in the library and the viewer, with the extension recorded.</summary>
-    /// <param name="digest">The digest.</param>
-    /// <param name="expected">The digest the library reads back.</param>
+    /// <summary>Each digest signs, reopens and validates, with the extension recorded.</summary>
+    /// <param name="digest">The digest, which the library reads back.</param>
     /// <returns>A task.</returns>
     [Test]
-    [Arguments(SigningDigest.Sha3_256, PdfDigestMethod.Sha3_256)]
-    [Arguments(SigningDigest.Sha3_384, PdfDigestMethod.Sha3_384)]
-    [Arguments(SigningDigest.Sha3_512, PdfDigestMethod.Sha3_512)]
-    [Arguments(SigningDigest.Shake256, PdfDigestMethod.Shake256)]
-    public async Task EachDigestSignsAndValidates(SigningDigest digest, PdfDigestMethod expected)
+    [Arguments(PdfDigestMethod.Sha3_256)]
+    [Arguments(PdfDigestMethod.Sha3_384)]
+    [Arguments(PdfDigestMethod.Sha3_512)]
+    [Arguments(PdfDigestMethod.Shake256)]
+    public async Task EachDigestSignsAndValidates(PdfDigestMethod digest)
     {
-        Sha3SignatureValidationTests.RequireDigest(expected);
+        Sha3SignatureValidationTests.RequireDigest(digest);
         using var ecdsa = ShakeTestSigner.CreateEcdsaCertificate(EcdsaSigner);
-        var certificate = digest == SigningDigest.Shake256 ? ecdsa : SignatureFixtures.Signer;
+        var certificate = digest == PdfDigestMethod.Shake256 ? ecdsa : SignatureFixtures.Signer;
         var file = Sign(SignatureFixtures.Blank(), certificate, digest);
         var report = SignatureFixtures.Validate(file, certificate)[0];
 
@@ -58,11 +55,10 @@ public sealed class Sha3SigningTests
             await Assert.That(report.Cms.Status).IsEqualTo(PdfCmsStatus.Checked);
             await Assert.That(report.DigestValid).IsTrue();
             await Assert.That(report.SignatureValid).IsTrue();
-            await Assert.That(report.Cms.Digest).IsEqualTo(expected);
+            await Assert.That(report.Cms.Digest).IsEqualTo(digest);
             await Assert.That(report.CoversWholeDocument).IsTrue();
             await Assert.That(IsoLevels(file)).IsEquivalentTo(ExpectedLevels(digest));
             await Assert.That(CatalogVersion(file)).IsEqualTo("2.0");
-            await Assert.That(SignatureFixtures.ViewerCheck(file, certificate).Integrity).IsEqualTo(SignatureIntegrity.Intact);
         }
     }
 
@@ -97,8 +93,8 @@ public sealed class Sha3SigningTests
     {
         Sha3SignatureValidationTests.RequireDigest(PdfDigestMethod.Shake256);
         using var ecdsa = ShakeTestSigner.CreateEcdsaCertificate(EcdsaSigner);
-        var first = Sign(SignatureFixtures.Blank(), ecdsa, SigningDigest.Shake256);
-        var second = Sign(first, SignatureFixtures.Signer, SigningDigest.Sha3_256);
+        var first = Sign(SignatureFixtures.Blank(), ecdsa, PdfDigestMethod.Shake256);
+        var second = Sign(first, SignatureFixtures.Signer, PdfDigestMethod.Sha3_256);
         using var document = PdfDocumentReader.Open(second, null);
         var reports = PdfDocumentSignatureValidation.ValidateSignatures(document, new() { TrustedRoots = [ecdsa, SignatureFixtures.Signer] });
 
@@ -117,7 +113,7 @@ public sealed class Sha3SigningTests
             "<< /Type /Catalog /Pages 2 0 R /Extensions << /ADBE << /BaseVersion /1.7 /ExtensionLevel 3 >> /ISO_ << /BaseVersion /2.0 /ExtensionLevel 32004 >> >> >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>");
-        var file = Sign(source, SignatureFixtures.Signer, SigningDigest.Sha3_256);
+        var file = Sign(source, SignatureFixtures.Signer, PdfDigestMethod.Sha3_256);
         using var document = PdfDocumentReader.Open(file, null);
         var extensions = document.Catalog.GetDictionary(KnownName.Extensions)!;
         var adobe = extensions.GetDictionary(document.Objects.Names.Intern("ADBE"u8));
@@ -133,7 +129,7 @@ public sealed class Sha3SigningTests
     [Test]
     public async Task Sha256AddsNoExtension()
     {
-        var file = Sign(SignatureFixtures.Blank(), SignatureFixtures.Signer, SigningDigest.Sha256);
+        var file = Sign(SignatureFixtures.Blank(), SignatureFixtures.Signer, PdfDigestMethod.Sha256);
 
         await Assert.That(IsoLevels(file).Length).IsEqualTo(0);
         await Assert.That(CatalogVersion(file)).IsEqualTo(string.Empty);
@@ -146,7 +142,7 @@ public sealed class Sha3SigningTests
     public async Task ShakeWithRsaIsRefused()
     {
         Sha3SignatureValidationTests.RequireDigest(PdfDigestMethod.Shake256);
-        var exception = Assert.Throws<HyperPdfLibrary.Signing.PdfSigningRefusedException>(static () => Sign(SignatureFixtures.Blank(), SignatureFixtures.Signer, SigningDigest.Shake256));
+        var exception = Assert.Throws<HyperPdfLibrary.Signing.PdfSigningRefusedException>(static () => Sign(SignatureFixtures.Blank(), SignatureFixtures.Signer, PdfDigestMethod.Shake256));
 
         await Assert.That(exception!.Message).Contains("elliptic-curve");
     }
@@ -191,12 +187,12 @@ public sealed class Sha3SigningTests
     /// <param name="certificate">The signer.</param>
     /// <param name="digest">The digest.</param>
     /// <returns>The signed file.</returns>
-    private static byte[] Sign(byte[] source, X509Certificate2 certificate, SigningDigest digest) =>
+    private static byte[] Sign(byte[] source, X509Certificate2 certificate, PdfDigestMethod digest) =>
         HyperPdfLibrary.Tests.Signing.SigningFixtures.SignWithDigest(source, certificate, digest);
 
     /// <summary>Gets the extension levels a file signed with a digest records: SHAKE256 needs an elliptic-curve signer.</summary>
     /// <param name="digest">The digest.</param>
     /// <returns>The levels.</returns>
-    private static int[] ExpectedLevels(SigningDigest digest) =>
-        digest == SigningDigest.Shake256 ? [HashExtensionLevel, CurveExtensionLevel] : [HashExtensionLevel];
+    private static int[] ExpectedLevels(PdfDigestMethod digest) =>
+        digest == PdfDigestMethod.Shake256 ? [HashExtensionLevel, CurveExtensionLevel] : [HashExtensionLevel];
 }

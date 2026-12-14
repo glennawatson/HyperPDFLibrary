@@ -358,42 +358,41 @@ public static class PdfDocumentStructureEditing
     private static PdfStructureElement? PreviousSibling(PdfDocument document, PdfStructureElement element)
     {
         PdfStructureElement? previous = null;
-        if (element.Parent is { } parent)
+        foreach (var sibling in Siblings(document, element))
         {
-            foreach (var kid in parent.Kids)
-            {
-                if (kid.Element is not { } child)
-                {
-                    continue;
-                }
-
-                if (child.Id.Number == element.Id.Number)
-                {
-                    return previous;
-                }
-
-                previous = child;
-            }
-
-            return null;
-        }
-
-        if (PdfDocumentTagged.GetStructureTree(document) is not { } tree)
-        {
-            return null;
-        }
-
-        foreach (var root in tree.Roots)
-        {
-            if (root.Id.Number == element.Id.Number)
+            if (sibling.Id.Number == element.Id.Number)
             {
                 return previous;
             }
 
-            previous = root;
+            previous = sibling;
         }
 
+        // The element is from another document, or from before an edit took its group away.
         return null;
+    }
+
+    /// <summary>Lists the elements of the group an element is in.</summary>
+    /// <param name="document">The document.</param>
+    /// <param name="element">The element.</param>
+    /// <returns>The elements, in reading order.</returns>
+    private static IReadOnlyList<PdfStructureElement> Siblings(PdfDocument document, PdfStructureElement element)
+    {
+        if (element.Parent is not { } parent)
+        {
+            return PdfDocumentTagged.GetStructureTree(document)?.Roots ?? [];
+        }
+
+        var siblings = new List<PdfStructureElement>(parent.Kids.Count);
+        foreach (var kid in parent.Kids)
+        {
+            if (kid.Element is { } child)
+            {
+                siblings.Add(child);
+            }
+        }
+
+        return siblings;
     }
 
     /// <summary>Loads the structure tree root an edit reads.</summary>

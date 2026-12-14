@@ -25,9 +25,9 @@ internal static class PdfRequirementText
         return outcome switch
         {
             PdfRequirementOutcome.Met => $"{title}: supported.",
-            PdfRequirementOutcome.PartlySupported => $"{title}: HyperPDF supports only part of this. {capability.Note}{Penalty(requirement)}",
-            PdfRequirementOutcome.VersionNotSupported => $"{title}: the file asks for version {requirement.Version?.Text}, which HyperPDF does not provide.{Penalty(requirement)}",
-            _ => $"{title}: HyperPDF does not support this. {capability.Note}{Penalty(requirement)}",
+            PdfRequirementOutcome.PartlySupported => $"{title}: this program supports only part of this. {capability.Note}{Penalty(requirement)}",
+            PdfRequirementOutcome.VersionNotSupported => $"{title}: the file asks for version {requirement.Version?.Text}, which this program does not provide.{Penalty(requirement)}",
+            _ => $"{title}: this program does not support this. {capability.Note}{Penalty(requirement)}",
         };
     }
 
@@ -35,7 +35,7 @@ internal static class PdfRequirementText
     /// <param name="requirement">The requirement.</param>
     /// <returns>The message.</returns>
     internal static string Unknown(PdfRequirement requirement) =>
-        $"The file lists a requirement named {requirement.Type}, which HyperPDF does not know, so it cannot check it.{Penalty(requirement)}";
+        $"The file lists a requirement named {requirement.Type}, which this program does not know, so it cannot check it.{Penalty(requirement)}";
 
     /// <summary>Summarizes the results for the user.</summary>
     /// <param name="results">The results.</param>
@@ -50,8 +50,8 @@ internal static class PdfRequirementText
 
         var names = Names(results);
         return decision == PdfRequirementDecision.Critical
-            ? $"This file says it needs features HyperPDF cannot provide: {names}. It cannot look or work as its author meant."
-            : $"This file uses features HyperPDF does not fully support: {names}. HyperPDF shows what it can and leaves out the rest.";
+            ? $"This file says it needs features this program cannot provide: {names}. It cannot look or work as its author meant."
+            : $"This file uses features this program does not fully support: {names}. It shows what it can and leaves out the rest.";
     }
 
     /// <summary>Names the features of the unmet requirements.</summary>

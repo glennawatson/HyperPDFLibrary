@@ -111,8 +111,13 @@ internal static class PdfStructureEditor
 
         var copy = kids.Clone();
         var index = IndexOfElement(copy, element.Id.Number);
-        var target = Math.Clamp(index + offset, 0, copy.Count - 1);
-        if (index < 0 || target == index)
+        if (index < 0)
+        {
+            return false;
+        }
+
+        var target = (int)Math.Clamp((long)index + offset, 0, copy.Count - 1);
+        if (target == index)
         {
             return false;
         }
@@ -149,8 +154,8 @@ internal static class PdfStructureEditor
         var parentValue = ParentReference(edits, element.Parent);
         foreach (var kid in element.Kids)
         {
-            RequireFit(edits, kid.Element!, StructureContainment.NameOf(kid.Element!) ?? kid.Element!.RawType, element.Parent, false);
-            if (edits.Edit(kid.Element!.Id) is not { } editableKid)
+            RequireFit(edits, Required.Value(kid.Element), StructureContainment.NameOf(Required.Value(kid.Element)) ?? Required.Value(kid.Element).RawType, element.Parent, false);
+            if (edits.Edit(Required.Value(kid.Element).Id) is not { } editableKid)
             {
                 throw new InvalidOperationException("A child tag is written directly inside this one, so it was not removed.");
             }
@@ -201,7 +206,7 @@ internal static class PdfStructureEditor
     /// <param name="element">The element.</param>
     /// <returns>The namespace; <see langword="null"/> never, because a file below PDF 2.0 gets the PDF 1.7 namespace.</returns>
     internal static string NamespaceFor(string version, PdfStructureElement element) =>
-        element.Namespace ?? (version.StartsWith('2') ? PdfStructureTypes.Pdf20Namespace : PdfStructureTypes.Pdf17Namespace);
+        element.Namespace ?? (version.AsSpan().StartsWith("2") ? PdfStructureTypes.Pdf20Namespace : PdfStructureTypes.Pdf17Namespace);
 
     /// <summary>Gets the key that holds a text entry.</summary>
     /// <param name="field">The entry.</param>
@@ -372,7 +377,7 @@ internal static class PdfStructureEditor
         }
 
         holder.Set(KnownName.K, PdfValue.FromArray(kids));
-        edits.Edit(element.Id)!.Set(KnownName.P, parentValue);
+        edits.RequireEdit(element.Id).Set(KnownName.P, parentValue);
     }
 
     /// <summary>Replaces one kid of a parent with the given kids, in place.</summary>
@@ -404,7 +409,7 @@ internal static class PdfStructureEditor
 
         for (var i = 0; i < replacement.Count; i++)
         {
-            kids.Insert(index + i, PdfValue.FromReference(replacement[i].Element!.Id));
+            kids.Insert(index + i, PdfValue.FromReference(Required.Value(replacement[i].Element).Id));
         }
 
         parent.Set(KnownName.K, PdfValue.FromArray(kids));

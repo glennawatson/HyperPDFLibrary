@@ -34,13 +34,14 @@ internal static class PdfAFileIdentifiers
         context.Require(layout.LineEnds, PdfARule.XrefLineEnds, where);
         context.Require(layout.SubsectionSpacing, PdfARule.XrefSubsectionHeader, where);
         context.Require(!layout.HasStream, PdfARule.XrefStreamForbidden, where);
-        if (layout.First is not { } first || layout.Last is not { } last)
+        if (layout.Sections.Count == 0)
         {
             return;
         }
 
+        var last = Required.Value(layout.Last);
         var linearized = !ReferenceEquals(layout.Sections[0], last) && IsLinearized(scan);
-        var firstId = first.Identifier;
+        var firstId = Required.Value(layout.First).Identifier;
         var lastId = last.Identifier;
         context.Require(linearized ? firstId is not null : lastId is not null, PdfARule.FileIdentifierPdfA1, where);
         context.Require((linearized ? firstId : lastId) is { Length: > 0 }, PdfARule.FileIdentifier, where);

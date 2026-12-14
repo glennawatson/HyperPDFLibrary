@@ -6,6 +6,7 @@ using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Creation;
 
@@ -63,6 +64,9 @@ internal ref struct FlowRun
     /// <summary>Cancels the layout.</summary>
     private readonly CancellationToken _cancellationToken;
 
+    /// <summary>The pages of this flow, shared with its header and footer jobs, or <see langword="null"/> without a page template.</summary>
+    private readonly FlowSection? _section;
+
     /// <summary>The wrapped lines of the block being written, reused for every block.</summary>
     private PooledLines _lines;
 
@@ -86,9 +90,6 @@ internal ref struct FlowRun
 
     /// <summary>The cached rich table grid built during keep-with-next lookahead, or <see langword="null"/>.</summary>
     private RichTableGrid? _cachedRichGrid;
-
-    /// <summary>The pages of this flow, shared with its header and footer jobs, or <see langword="null"/> without a page template.</summary>
-    private FlowSection? _section;
 
     /// <summary>The open page's number in the document, from 1.</summary>
     private int _documentPage;
@@ -1065,7 +1066,7 @@ internal ref struct FlowRun
     /// <param name="template">The page template.</param>
     private void DrawTemplateOverlay(PdfPageTemplate template)
     {
-        var section = _section!;
+        var section = Required.Value(_section);
         if (template.GetHeader(_pages, _documentPage) is { } header)
         {
             PageBandWriter.Place(ref _canvas, _creator, new(default, header, _options, true, _documentPage, _pages, section));

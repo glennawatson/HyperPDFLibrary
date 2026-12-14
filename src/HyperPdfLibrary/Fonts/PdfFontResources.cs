@@ -37,6 +37,9 @@ internal sealed class PdfFontResources
         _handler = handler;
     }
 
+    /// <summary>Gets the directory containing this service's generated font resources.</summary>
+    internal string CacheDirectory { get; init; } = FontDataResources.DirectoryPath;
+
     /// <summary>Gets the parsed bundled faces.</summary>
     internal BundledFaceState Faces
     {

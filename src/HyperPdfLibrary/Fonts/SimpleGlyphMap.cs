@@ -39,7 +39,7 @@ internal sealed class SimpleGlyphMap
     {
         foreach (var glyph in Glyphs)
         {
-            if (glyph != 0)
+            if (glyph > 0)
             {
                 return true;
             }

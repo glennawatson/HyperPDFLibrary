@@ -4,7 +4,6 @@
 
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
-using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Editing;
@@ -59,7 +58,7 @@ internal sealed class PdfParentTree
         _root = root;
         _rootId = rootId;
         _treeValue = root.GetRaw(KnownName.ParentTree);
-        _nextKey = root.GetInt32(KnownName.ParentTreeNextKey, 0);
+        _nextKey = checked((int)Math.Max(0L, root.Get(KnownName.ParentTreeNextKey).AsInteger()));
     }
 
     /// <summary>Reads the parent tree of a tagged document.</summary>
@@ -74,16 +73,7 @@ internal sealed class PdfParentTree
         }
 
         var tree = new PdfParentTree(transaction, store, root, store.Catalog.GetRaw(KnownName.StructTreeRoot).AsReference());
-        var entries = new List<NameTreeEntry>();
-        NameTree.EnumerateNumbersRaw(root.GetDictionary(KnownName.ParentTree), entries);
-        foreach (var (key, value) in entries)
-        {
-            var number = (int)key.AsInteger();
-            tree._entries[number] = value;
-            tree._nextKey = Math.Max(tree._nextKey, number + 1);
-        }
-
-        tree.CollectNodes(tree._treeValue, 0);
+        tree.ReadNodes();
         return tree;
     }
 
@@ -140,7 +130,7 @@ internal sealed class PdfParentTree
     internal int TakeKey()
     {
         var key = _nextKey;
-        _nextKey++;
+        _nextKey = checked(key + 1);
         return key;
     }
 
@@ -216,25 +206,50 @@ internal sealed class PdfParentTree
         }
     }
 
-    /// <summary>Remembers the objects of the old tree's nodes below its root.</summary>
-    /// <param name="node">The node as stored.</param>
-    /// <param name="depth">The nesting depth.</param>
-    private void CollectNodes(PdfValue node, int depth)
+    /// <summary>Reads each distinct node once, preserving all leaf entries and never deleting the root through a back reference.</summary>
+    private void ReadNodes()
     {
-        if (depth > PdfLimits.MaxPageTreeDepth || StoreReading.Resolve(_store, node).AsDictionary()?.GetArray(KnownName.Kids) is not { } kids)
+        var pending = new Stack<PdfValue>();
+        var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
+        pending.Push(_treeValue);
+        while (pending.TryPop(out var raw))
         {
-            return;
-        }
+            if (StoreReading.Resolve(_store, raw).AsDictionary() is not { } node || !seen.Add(node))
+            {
+                continue;
+            }
 
-        for (var i = 0; i < kids.Count; i++)
-        {
-            var raw = kids.GetRaw(i);
-            if (raw.IsReference)
+            if (raw.IsReference && raw.AsReference() != _treeValue.AsReference())
             {
                 _oldNodes.Add(raw.AsReference());
             }
 
-            CollectNodes(raw, depth + 1);
+            ReadPairs(node.GetArray(KnownName.Nums));
+            if (node.GetArray(KnownName.Kids) is { } kids)
+            {
+                for (var i = kids.Count - 1; i >= 0; i--)
+                {
+                    pending.Push(kids.GetRaw(i));
+                }
+            }
+        }
+    }
+
+    /// <summary>Reads complete integer-keyed pairs without resolving the references they hold.</summary>
+    /// <param name="pairs">The leaf's numbers.</param>
+    private void ReadPairs(PdfArray? pairs)
+    {
+        for (var i = 0; pairs is not null && i + 1 < pairs.Count; i += PairLength)
+        {
+            var key = pairs.Get(i);
+            if (key.Kind != PdfKind.Integer)
+            {
+                continue;
+            }
+
+            var number = checked((int)key.AsInteger());
+            _entries[number] = pairs.GetRaw(i + 1);
+            _nextKey = Math.Max(_nextKey, checked(number + 1));
         }
     }
 

@@ -195,16 +195,12 @@ internal sealed class RichLineAccumulator
             _pendingSpace = null;
         }
 
-        if (wordWidth <= maxWidth - _currentWidth)
+        // A line that still holds text was found above to have room; only a word on a line of its own can be too wide.
+        if (_current.Count > 0 || wordWidth <= maxWidth)
         {
             var wordSegment = new StyledSegment(text, start, end - start, wordWidth, font, size, color);
             AppendSegment(in wordSegment);
             return;
-        }
-
-        if (_current.Count > 0)
-        {
-            FlushLine(forceEmpty: false);
         }
 
         BreakOverlongWord(text, start, end, font, size, color, maxWidth);
@@ -266,11 +262,6 @@ internal sealed class RichLineAccumulator
             chunkEnd = next;
             chunkWidth = width;
             offset = next;
-        }
-
-        if (chunkEnd <= chunkStart)
-        {
-            return;
         }
 
         var tail = new StyledSegment(text, chunkStart, chunkEnd - chunkStart, chunkWidth, font, size, color);

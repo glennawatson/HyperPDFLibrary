@@ -4,11 +4,11 @@
 
 using System.Text;
 using CsCheck;
-using HyperPdf.TestAssets;
 using HyperPdfLibrary.Annotations;
 using HyperPdfLibrary.Creation;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Objects;
+using HyperPdfLibrary.TestAssets;
 using HyperPdfLibrary.Tests.Robustness;
 using HyperPdfLibrary.Writing;
 
@@ -120,7 +120,18 @@ public sealed class DocumentFuzzTests
                 {
                     // The first save may repair what the damage broke, such as a page with no /Resources, so the property is
                     // that it keeps every page and that saving what it wrote changes nothing more.
-                    using var first = StoreOpening.Open(PdfCompactWriter.Save(store, PdfCompactOptions.Default), RobustnessSeeds.OwnerPassword);
+                    byte[] saved;
+                    try
+                    {
+                        saved = PdfCompactWriter.Save(store, PdfCompactOptions.Default);
+                    }
+                    catch (PdfException exception) when (exception.Error == PdfError.Security && exception.Message.Contains("/KDFSalt", StringComparison.Ordinal))
+                    {
+                        // Damage cut the salt short, so the integrity protection the document asks for cannot be written.
+                        return;
+                    }
+
+                    using var first = StoreOpening.Open(saved, RobustnessSeeds.OwnerPassword);
                     using var second = StoreOpening.Open(PdfCompactWriter.Save(first, PdfCompactOptions.Default), RobustnessSeeds.OwnerPassword);
                     if (first.WasRepaired || second.WasRepaired)
                     {

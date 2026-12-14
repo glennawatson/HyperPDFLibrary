@@ -172,22 +172,6 @@ internal static class PdfAConversionActions
             return true;
         }
 
-        var type = session.Store.Names.GetString(action.GetName(KnownName.S));
-        return type == "Named"
-            ? session.Store.Names.GetString(action.GetName(KnownName.N)) is "NextPage" or "PrevPage" or "FirstPage" or "LastPage"
-            : IsAllowedType(session, type);
+        return PdfAActionRules.Allows(session, action);
     }
-
-    /// <summary>Determines whether the level allows an action type (ISO 19005-1 §6.6.1; ISO 19005-2 §6.5.1; ISO 19005-4:2020 §6.6.1).</summary>
-    /// <param name="session">The conversion.</param>
-    /// <param name="type">The action's /S.</param>
-    /// <returns><see langword="true"/> when it does.</returns>
-    private static bool IsAllowedType(PdfAConversionSession session, string type) => type switch
-    {
-        "GoTo" or "GoToR" or "Thread" or "URI" or "SubmitForm" => true,
-        "GoToE" => session.Part > PdfAClaim.Part1,
-        "JavaScript" or "RichMediaExecute" or "GoToDp" => session.Part == PdfAClaim.Part4,
-        "SetOCGState" or "GoTo3DView" => session.Level == PdfALevel.PdfA4E,
-        _ => false,
-    };
 }

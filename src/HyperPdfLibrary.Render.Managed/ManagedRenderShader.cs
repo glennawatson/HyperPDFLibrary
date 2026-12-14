@@ -5,6 +5,7 @@
 using System.Diagnostics;
 using System.Numerics;
 using HyperPdfLibrary.Drawing;
+using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Render.Managed.Raster;
 
 namespace HyperPdfLibrary.Render.Managed;
@@ -52,13 +53,13 @@ internal sealed record ManagedRenderShader(
     private uint[]? _highRamp;
 
     /// <summary>Gets the premultiplied colours along a gradient, from its start to its end. Empty for an image pattern.</summary>
-    internal uint[] Ramp => Volatile.Read(ref _ramp) ?? Interlocked.CompareExchange(ref _ramp, BuildRamp(), null) ?? Volatile.Read(ref _ramp)!;
+    internal uint[] Ramp => Volatile.Read(ref _ramp) ?? Interlocked.CompareExchange(ref _ramp, BuildRamp(), null) ?? Required.Value(Volatile.Read(ref _ramp));
 
     /// <summary>Gets the ramp rounded down more often than the plain ramp.</summary>
-    internal uint[] LowRamp => Volatile.Read(ref _lowRamp) ?? Interlocked.CompareExchange(ref _lowRamp, BuildRamp(OrderedDither.Low), null) ?? Volatile.Read(ref _lowRamp)!;
+    internal uint[] LowRamp => Volatile.Read(ref _lowRamp) ?? Interlocked.CompareExchange(ref _lowRamp, BuildRamp(OrderedDither.Low), null) ?? Required.Value(Volatile.Read(ref _lowRamp));
 
     /// <summary>Gets the ramp rounded up more often than the plain ramp.</summary>
-    internal uint[] HighRamp => Volatile.Read(ref _highRamp) ?? Interlocked.CompareExchange(ref _highRamp, BuildRamp(OrderedDither.High), null) ?? Volatile.Read(ref _highRamp)!;
+    internal uint[] HighRamp => Volatile.Read(ref _highRamp) ?? Interlocked.CompareExchange(ref _highRamp, BuildRamp(OrderedDither.High), null) ?? Required.Value(Volatile.Read(ref _highRamp));
 
     /// <summary>Gets the premultiplied colour painted before the start of a gradient: its first stop, which is clear when the gradient is not extended.</summary>
     internal uint Before => Colors.Length > 0 ? Mix(Colors[0], Colors[0], 0F) : 0;
@@ -71,6 +72,12 @@ internal sealed record ManagedRenderShader(
 
     /// <summary>Gets the matrix from an image pattern's pixels to the space the shader is used in.</summary>
     internal Matrix3x2 ImageMatrix { get; init; }
+
+    /// <summary>Gets the tiling mode for the image's vertical coordinate.</summary>
+    internal PdfShaderTileMode VerticalMode { get; init; }
+
+    /// <summary>Gets whether image samples interpolate between pixel centres.</summary>
+    internal bool Linear { get; init; }
 
     /// <inheritdoc/>
     public void Dispose()

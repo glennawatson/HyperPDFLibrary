@@ -4,6 +4,7 @@
 
 using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Drawing;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Fonts.Embedding;
 
@@ -89,9 +90,9 @@ public static class PdfBundledFonts
     /// <returns>The ordered list of bundled fallback font sources.</returns>
     internal static IReadOnlyList<PdfFontSource> OpenDefaultFallbacks(PdfFontResources resources) =>
     [
-        Open(resources, PdfBundledFontFamily.Symbol, false, false).Source!,
-        Open(resources, PdfBundledFontFamily.Dingbats, false, false).Source!,
-        Open(resources, PdfBundledFontFamily.Emoji, false, false).Source!,
+        Required.Value(Open(resources, PdfBundledFontFamily.Symbol, false, false).Source),
+        Required.Value(Open(resources, PdfBundledFontFamily.Dingbats, false, false).Source),
+        Required.Value(Open(resources, PdfBundledFontFamily.Emoji, false, false).Source),
     ];
 
     /// <summary>Opens an embedded font using explicitly owned resources.</summary>
@@ -111,6 +112,12 @@ public static class PdfBundledFonts
         return Volatile.Read(ref resources.Faces.Opened[slot]) ?? Create(resources, internalFamily, bold, italic, slot);
     }
 
+    /// <summary>Opens a decoded font resource or explains why it is unavailable.</summary>
+    /// <param name="program">The resource bytes, or null when decoding failed.</param>
+    /// <returns>The open result.</returns>
+    internal static PdfFontOpenResult OpenProgram(byte[]? program) =>
+        program is null ? new(null, "The font embedded in the library is damaged.") : PdfFontSource.Open(program);
+
     /// <summary>Opens a face and publishes it.</summary>
     /// <param name="resources">The owning resources.</param>
     /// <param name="family">The family.</param>
@@ -121,9 +128,7 @@ public static class PdfBundledFonts
     private static PdfFontOpenResult Create(PdfFontResources resources, BundledFamily family, bool bold, bool italic, int slot)
     {
         var program = BundledFaces.Program(resources, family, bold, italic);
-        var result = program is null
-            ? new PdfFontOpenResult(null, "The font embedded in the library is damaged.")
-            : PdfFontSource.Open(program);
+        var result = OpenProgram(program);
         return Interlocked.CompareExchange(ref resources.Faces.Opened[slot], result, null) ?? result;
     }
 }

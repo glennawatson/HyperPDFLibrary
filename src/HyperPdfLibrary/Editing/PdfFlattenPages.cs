@@ -31,7 +31,7 @@ internal static class PdfFlattenPages
         }
 
         var copy = PdfDocumentPageOperations.CloneForEdit(session.Transaction, page);
-        var changed = hasAnnotations && FlattenAnnotations(session, page, annotations!, copy);
+        var changed = hasAnnotations && FlattenAnnotations(session, page, Required.Value(annotations), copy);
         if (bake)
         {
             PdfFlattenRotation.Bake(session, page, copy);
@@ -187,11 +187,8 @@ internal static class PdfFlattenPages
     /// <param name="entry">The entry.</param>
     private static void Release(PdfFlattenSession session, in PdfFlattenEntry entry)
     {
-        if (entry.Annotation is not { } annotation)
-        {
-            return;
-        }
-
+        // Only an annotation that could be read leaves the page; anything else in the list is kept.
+        var annotation = Required.Value(entry.Annotation);
         if (entry.Raw.IsReference)
         {
             var id = entry.Raw.AsReference();
@@ -279,7 +276,7 @@ internal static class PdfFlattenPages
         {
             if (entry.Decision.Action == PdfFlattenAction.Remove)
             {
-                _ = session.Structure?.Release(page.Index, page, entry.Annotation!, entry.Raw.AsReference(), false);
+                _ = session.Structure?.Release(page.Index, page, Required.Value(entry.Annotation), entry.Raw.AsReference(), false);
             }
         }
 
@@ -304,8 +301,8 @@ internal static class PdfFlattenPages
     /// <returns>The drawing.</returns>
     private static PdfFlattenDraw CreateDraw(PdfFlattenSession session, PdfPage page, in PdfFlattenEntry entry)
     {
-        var annotation = entry.Annotation!;
-        var appearance = entry.Appearance!;
+        var annotation = Required.Value(entry.Annotation);
+        var appearance = Required.Value(entry.Appearance);
         var marking = PdfFlattenMarking.None;
         if (session.Structure is { } structure)
         {
@@ -314,8 +311,10 @@ internal static class PdfFlattenPages
 
         var primary = appearance.Primary;
         var overlay = appearance.Overlay;
-        if (NeedsUpright(annotation, page) && annotation.TryGetRectangle(KnownName.Rect, out var rect))
+        if (NeedsUpright(annotation, page))
         {
+            // An appearance is only resolved for an annotation that has a rectangle.
+            _ = annotation.TryGetRectangle(KnownName.Rect, out var rect);
             primary = primary with { Mapping = Upright(primary.Mapping, rect, page.Rotation) };
             overlay = overlay is { } over ? over with { Mapping = Upright(over.Mapping, rect, page.Rotation) } : null;
         }
@@ -384,7 +383,7 @@ internal static class PdfFlattenPages
     /// <returns>The entry for the page's /Annots.</returns>
     private static PdfValue Unlink(PdfFlattenSession session, in PdfFlattenEntry entry)
     {
-        var copy = entry.Annotation!.Clone();
+        var copy = Required.Value(entry.Annotation).Clone();
         _ = copy.Remove(KnownName.IRT);
         _ = copy.Remove(KnownName.RT);
         if (!entry.Raw.IsReference)

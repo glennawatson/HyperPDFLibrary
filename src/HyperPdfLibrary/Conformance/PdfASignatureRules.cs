@@ -2,7 +2,6 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using HyperPdfLibrary.Objects;
@@ -29,8 +28,7 @@ internal static class PdfASignatureRules
     {
         var context = scan.Context;
         var names = scan.Store.Names;
-        var catalog = context.Document.Catalog;
-        var permissions = catalog.GetDictionary(KnownName.Perms);
+        var permissions = context.Document.Catalog.GetDictionary(KnownName.Perms);
         if (permissions is not null)
         {
             var ur3 = names.Intern("UR3"u8);
@@ -39,13 +37,11 @@ internal static class PdfASignatureRules
         }
 
         var hasDocMdp = permissions is not null && !permissions.GetRaw(KnownName.DocMDP).IsNull;
-        var fields = catalog.GetDictionary(KnownName.AcroForm)?.GetArray(KnownName.Fields);
-        for (var i = 0; fields is not null && i < fields.Count; i++)
+
+        // The field list visits each field once, however the tree loops.
+        foreach (var field in PdfAFormFields.Read(context))
         {
-            if (fields.GetDictionary(i) is { } field)
-            {
-                CheckField(scan, layout, field, hasDocMdp, 0);
-            }
+            CheckField(scan, layout, field, hasDocMdp);
         }
     }
 
@@ -68,31 +64,16 @@ internal static class PdfASignatureRules
         return true;
     }
 
-    /// <summary>Checks a field's signature and its child fields.</summary>
+    /// <summary>Checks a field's signature.</summary>
     /// <param name="scan">The pass.</param>
     /// <param name="layout">The cross-reference sections.</param>
     /// <param name="field">The field.</param>
     /// <param name="hasDocMdp">Whether the permissions hold /DocMDP.</param>
-    /// <param name="depth">The field's depth.</param>
-    private static void CheckField(PdfAFileScan scan, PdfAXrefLayout layout, PdfDictionary field, bool hasDocMdp, int depth)
+    private static void CheckField(PdfAFileScan scan, PdfAXrefLayout layout, PdfDictionary field, bool hasDocMdp)
     {
-        if (depth > MaxFieldDepth)
-        {
-            return;
-        }
-
         if (IsSignatureField(field) && field.GetRaw(KnownName.V) is var reference && StoreReading.Resolve(scan.Store, reference) is { Kind: PdfKind.Dictionary } value)
         {
-            CheckSignature(scan, layout, value.AsDictionary()!, reference, hasDocMdp);
-        }
-
-        var kids = field.GetArray(KnownName.Kids);
-        for (var i = 0; kids is not null && i < kids.Count; i++)
-        {
-            if (kids.GetDictionary(i) is { } kid && !kid.GetRaw(KnownName.T).IsNull)
-            {
-                CheckField(scan, layout, kid, hasDocMdp, depth + 1);
-            }
+            CheckSignature(scan, layout, value.RequireDictionary(), reference, hasDocMdp);
         }
     }
 
@@ -168,7 +149,7 @@ internal static class PdfASignatureRules
             signers = cms.SignerInfos.Count;
             certificates = cms.Certificates.Count;
         }
-        catch (Exception ex) when (ex is CryptographicException or AsnContentException)
+        catch (CryptographicException)
         {
             // veraPDF reads a container it cannot parse as one with no signers and no certificates.
         }

@@ -31,7 +31,7 @@ public sealed class PdfFormObject : PdfPageObject
     public PdfName Name { get; internal init; }
 
     /// <summary>Gets the form stream.</summary>
-    public PdfStream Stream { get; internal init; } = null!;
+    public PdfStream Stream { get => Required.Value(field); internal init; }
 
     /// <summary>Gets the form's /Matrix, mapping form space to the space of the content that paints it.</summary>
     public Matrix3x2 FormMatrix { get; internal init; } = Matrix3x2.Identity;
@@ -40,14 +40,27 @@ public sealed class PdfFormObject : PdfPageObject
     public PdfRectangle? BoundingBox { get; internal init; }
 
     /// <inheritdoc/>
-    public override bool IsModified => base.IsModified || (_content is { } __pageContentState1677 ? (bool?)PdfPageContentEditing.IsModified(__pageContentState1677) : null) == true;
+    public override bool IsModified => base.IsModified || (ReadContent is { } content && PdfPageContentEditing.IsModified(content));
 
     /// <summary>Gets the form's content if it has been read.</summary>
-    internal PdfPageContent? ReadContent => _content;
+    internal PdfPageContent? ReadContent => Volatile.Read(ref _content);
 
     /// <summary>Reads the form's content into objects, once.</summary>
     /// <returns>The content; its objects carry matrices that include this form's matrix and the painting content's matrix.</returns>
     /// <exception cref="InvalidOperationException">The object is not part of a content that was read from a document.</exception>
-    public PdfPageContent GetContent() =>
-        _content ??= PdfPageContentReader.ReadForm(Owner ?? throw new InvalidOperationException("The form object has no owner."), this);
+    public PdfPageContent GetContent()
+    {
+        if (ReadContent is { } content)
+        {
+            return content;
+        }
+
+        var owner = Owner ?? throw new InvalidOperationException("The form object has no owner.");
+        return PublishContent(PdfPageContentReader.ReadForm(owner, this));
+    }
+
+    /// <summary>Publishes one editable content instance even when readers finish parsing concurrently.</summary>
+    /// <param name="parsed">The newly parsed content.</param>
+    /// <returns>The content shared by every caller.</returns>
+    internal PdfPageContent PublishContent(PdfPageContent parsed) => Interlocked.CompareExchange(ref _content, parsed, null) ?? parsed;
 }

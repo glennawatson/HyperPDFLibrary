@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Editing;
 using HyperPdfLibrary.Objects;
@@ -23,15 +24,15 @@ internal static class FormStructureTree
     /// <returns>The key.</returns>
     internal static int NextKey(PdfDictionary root)
     {
-        var next = root.GetInt32(KnownName.ParentTreeNextKey, 0);
+        var next = Math.Max(0L, root.Get(KnownName.ParentTreeNextKey).AsInteger());
         var entries = new List<NameTreeEntry>();
         NameTree.EnumerateNumbers(root.GetDictionary(KnownName.ParentTree), entries);
         foreach (var entry in entries)
         {
-            next = (int)Math.Max(next, entry.Key.AsInteger() + 1);
+            next = Math.Max(next, checked(entry.Key.AsInteger() + 1));
         }
 
-        return next;
+        return checked((int)next);
     }
 
     /// <summary>Finds the element new <c>Form</c> elements go under: the document element when the tree has exactly one, otherwise the root.</summary>
@@ -54,7 +55,7 @@ internal static class FormStructureTree
     /// <param name="store">The document's objects.</param>
     /// <param name="target">The dictionary being rewritten; changed unless its <c>/K</c> is an array object of its own.</param>
     /// <param name="kids">The kids to add.</param>
-    internal static void AppendKids(PdfEditTransaction transaction, PdfObjectStore store, PdfDictionary target, List<PdfValue> kids)
+    internal static void AppendKids(PdfEditTransaction transaction, PdfObjectStore store, PdfDictionary target, IReadOnlyList<PdfValue> kids)
     {
         var raw = target.GetRaw(KnownName.K);
         var existing = StoreReading.Resolve(store, raw).AsArray();
@@ -118,39 +119,9 @@ internal static class FormStructureTree
     /// <param name="keys">The keys to remove.</param>
     /// <param name="depth">The nesting depth.</param>
     /// <returns>The value the parent should hold; the same value when it did not change.</returns>
-    internal static PdfValue RemoveEntries(PdfEditTransaction transaction, PdfObjectStore store, PdfValue node, HashSet<int> keys, int depth)
-    {
-        if (depth >= PdfLimits.MaxNesting || StoreReading.Resolve(store, node).AsDictionary() is not { } dictionary)
-        {
-            return node;
-        }
-
-        PdfDictionary? changed = null;
-        if (dictionary.GetArray(KnownName.Nums) is { } numbers && FilterPairs(store, numbers, keys) is { } filtered)
-        {
-            changed = dictionary.Clone();
-            changed.Set(KnownName.Nums, PdfValue.FromArray(filtered));
-            SetLimits(store, changed, filtered);
-        }
-        else if (dictionary.GetArray(KnownName.Kids) is { } kids && RewriteKids(transaction, store, kids, keys, depth) is { } rewritten)
-        {
-            changed = dictionary.Clone();
-            changed.Set(KnownName.Kids, PdfValue.FromArray(rewritten));
-        }
-
-        if (changed is null)
-        {
-            return node;
-        }
-
-        if (!node.IsReference)
-        {
-            return PdfValue.FromDictionary(changed);
-        }
-
-        transaction.Replace(node.AsReference(), PdfValue.FromDictionary(changed));
-        return node;
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static PdfValue RemoveEntries(PdfEditTransaction transaction, PdfObjectStore store, PdfValue node, HashSet<int> keys, int depth) =>
+        RemoveEntries(new(transaction, store, keys, []), node, depth);
 
     /// <summary>Removes the kids of an element that refer to some objects, or the element itself from its parent.</summary>
     /// <param name="store">The document's objects.</param>
@@ -282,20 +253,67 @@ internal static class FormStructureTree
         node.Set(KnownName.Limits, PdfValue.FromArray(new(store, [numbers.Get(0), numbers.Get(numbers.Count - PairLength)])));
     }
 
+    /// <summary>Takes entries out of one node of a number tree. Each indirect node is read once.</summary>
+    /// <param name="removal">The removal in progress.</param>
+    /// <param name="node">The node as its parent holds it.</param>
+    /// <param name="depth">The nesting depth.</param>
+    /// <returns>The value the parent should hold; the same value when it did not change.</returns>
+    private static PdfValue RemoveEntries(ParentTreeRemoval removal, PdfValue node, int depth)
+    {
+        if (ReadUnvisited(removal, node, depth) is not { } dictionary)
+        {
+            return node;
+        }
+
+        PdfDictionary? changed = null;
+        if (dictionary.GetArray(KnownName.Nums) is { } numbers && FilterPairs(removal.Store, numbers, removal.Keys) is { } filtered)
+        {
+            changed = dictionary.Clone();
+            changed.Set(KnownName.Nums, PdfValue.FromArray(filtered));
+            SetLimits(removal.Store, changed, filtered);
+        }
+        else if (dictionary.GetArray(KnownName.Kids) is { } kids && RewriteKids(removal, kids, depth) is { } rewritten)
+        {
+            changed = dictionary.Clone();
+            changed.Set(KnownName.Kids, PdfValue.FromArray(rewritten));
+        }
+
+        if (changed is null)
+        {
+            return node;
+        }
+
+        if (!node.IsReference)
+        {
+            return PdfValue.FromDictionary(changed);
+        }
+
+        removal.Transaction.Replace(node.AsReference(), PdfValue.FromDictionary(changed));
+        return node;
+    }
+
+    /// <summary>Reads a node that is not too deep and has not been read before.</summary>
+    /// <param name="removal">The removal in progress.</param>
+    /// <param name="node">The node as its parent holds it.</param>
+    /// <param name="depth">The nesting depth.</param>
+    /// <returns>The node, or <see langword="null"/> when it is not read.</returns>
+    private static PdfDictionary? ReadUnvisited(ParentTreeRemoval removal, PdfValue node, int depth) =>
+        depth >= PdfLimits.MaxNesting || (node.IsReference && !removal.Visited.Add(node.AsReference().Number))
+            ? null
+            : StoreReading.Resolve(removal.Store, node).AsDictionary();
+
     /// <summary>Takes entries out of the child nodes of a number tree node.</summary>
-    /// <param name="transaction">The transaction.</param>
-    /// <param name="store">The document's objects.</param>
+    /// <param name="removal">The removal in progress.</param>
     /// <param name="kids">The node's kids.</param>
-    /// <param name="keys">The keys to remove.</param>
     /// <param name="depth">The node's nesting depth.</param>
     /// <returns>The new kids array; <see langword="null"/> when no kid value changed (indirect kids change in place).</returns>
-    private static PdfArray? RewriteKids(PdfEditTransaction transaction, PdfObjectStore store, PdfArray kids, HashSet<int> keys, int depth)
+    private static PdfArray? RewriteKids(ParentTreeRemoval removal, PdfArray kids, int depth)
     {
         PdfArray? rewritten = null;
         for (var i = 0; i < kids.Count; i++)
         {
             var kid = kids.GetRaw(i);
-            var next = RemoveEntries(transaction, store, kid, keys, depth + 1);
+            var next = RemoveEntries(removal, kid, depth + 1);
             if (next.Equals(kid))
             {
                 continue;
@@ -319,4 +337,11 @@ internal static class FormStructureTree
     /// <param name="Value">The value.</param>
     [DebuggerDisplay("ParentEntry: {Key}")]
     internal readonly record struct ParentEntry(int Key, PdfValue Value);
+
+    /// <summary>One removal of parent tree entries.</summary>
+    /// <param name="Transaction">The transaction.</param>
+    /// <param name="Store">The document's objects.</param>
+    /// <param name="Keys">The keys to remove.</param>
+    /// <param name="Visited">The indirect nodes read so far.</param>
+    private sealed record ParentTreeRemoval(PdfEditTransaction Transaction, PdfObjectStore Store, HashSet<int> Keys, HashSet<int> Visited);
 }

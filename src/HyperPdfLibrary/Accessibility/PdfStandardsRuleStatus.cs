@@ -4,18 +4,18 @@
 
 namespace HyperPdfLibrary.Accessibility;
 
-/// <summary>What HyperPdf can say about one rule of a profile for one document.</summary>
+/// <summary>What HyperPdfLibrary can say about one rule of a profile for one document.</summary>
 public enum PdfStandardsRuleStatus
 {
-    /// <summary>HyperPdf checks the rule and the document meets it.</summary>
+    /// <summary>HyperPdfLibrary checks the rule and the document meets it.</summary>
     Passed = 0,
 
-    /// <summary>HyperPdf checks the rule and the document breaks it.</summary>
+    /// <summary>HyperPdfLibrary checks the rule and the document breaks it.</summary>
     Failed = 1,
 
-    /// <summary>The rule needs a person to judge it; HyperPdf does not decide it.</summary>
+    /// <summary>The rule needs a person to judge it; HyperPdfLibrary does not decide it.</summary>
     NeedsHumanReview = 2,
 
-    /// <summary>HyperPdf has no check for the rule, so it says nothing about it. This is never a pass.</summary>
+    /// <summary>HyperPdfLibrary has no check for the rule, so it says nothing about it. This is never a pass.</summary>
     NotChecked = 3,
 }

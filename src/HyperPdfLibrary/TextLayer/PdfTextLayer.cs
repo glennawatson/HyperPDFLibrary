@@ -76,7 +76,12 @@ public static class PdfTextLayer
         try
         {
             var written = WriteWords(ref builder, page.UserTransform, words, fonts, numbers, used, codes);
-            return written > 0 && PdfTextLayerPage.Install(store, page, fonts, numbers, used, builder.WrittenSpan) ? written : 0;
+            if (written > 0)
+            {
+                PdfTextLayerPage.Install(store, page, fonts, numbers, used, builder.WrittenSpan);
+            }
+
+            return written;
         }
         finally
         {

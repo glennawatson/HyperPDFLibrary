@@ -49,7 +49,7 @@ internal sealed class PatternColorSpace : PdfColorSpace
     {
         if (Underlying is null)
         {
-            ConvertRowScalar(samples, bgra, pixelCount);
+            base.ConvertRowCore(samples, bgra, pixelCount);
             return;
         }
 

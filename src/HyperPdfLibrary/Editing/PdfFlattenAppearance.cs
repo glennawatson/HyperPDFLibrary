@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Numerics;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Forms;
 using HyperPdfLibrary.Objects;
@@ -30,7 +31,7 @@ internal sealed record PdfFlattenAppearance(PdfFlattenForm Primary, PdfFlattenFo
     internal static PdfFlattenAppearance? Resolve(PdfFlattenSession session, PdfPage page, PdfArray annotations, int index, out PdfFlattenSkipReason reason)
     {
         reason = PdfFlattenSkipReason.NoAppearance;
-        var annotation = annotations.GetDictionary(index)!;
+        var annotation = annotations.RequireDictionary(index);
         if (!annotation.TryGetRectangle(KnownName.Rect, out var rect) || rect.IsEmpty)
         {
             reason = PdfFlattenSkipReason.UnusableAppearance;
@@ -48,6 +49,26 @@ internal sealed record PdfFlattenAppearance(PdfFlattenForm Primary, PdfFlattenFo
         return stream is null && annotation.GetDictionary(KnownName.AP)?.Get(KnownName.N).AsDictionary() is not null
             ? null
             : Generate(session, page, annotation, widget, rect, out reason);
+    }
+
+    /// <summary>Checks both parts of a generated appearance before reserving either drawing.</summary>
+    /// <param name="session">The flatten operation.</param>
+    /// <param name="drawing">The generated form and optional overlay.</param>
+    /// <param name="reason">Why the drawing could not be placed.</param>
+    /// <returns>The two placed forms, or null if either one has unusable geometry.</returns>
+    internal static PdfFlattenAppearance? PlaceGenerated(PdfFlattenSession session, in GeneratedAppearance drawing, out PdfFlattenSkipReason reason)
+    {
+        reason = PdfFlattenSkipReason.UnusableAppearance;
+        var overlayMapping = Matrix3x2.Identity;
+        if (!TryMap(drawing.Form, drawing.Rect, out var primaryMapping) || (drawing.Overlay is { } over && !TryMap(over, drawing.Rect, out overlayMapping)))
+        {
+            return null;
+        }
+
+        var primary = StoreForm(session, drawing.Form, primaryMapping);
+        PdfFlattenForm? overlay = drawing.Overlay is { } stream ? StoreForm(session, stream, overlayMapping) : null;
+        session.AppearancesDrawn++;
+        return new(primary, overlay, true);
     }
 
     /// <summary>Determines whether a form field is drawn again although it has an appearance.</summary>
@@ -74,9 +95,7 @@ internal sealed record PdfFlattenAppearance(PdfFlattenForm Primary, PdfFlattenFo
     private static PdfFlattenAppearance? FromStream(PdfFlattenSession session, bool isWidget, PdfRectangle rect, PdfValue raw, PdfStream stream, out PdfFlattenSkipReason reason)
     {
         reason = PdfFlattenSkipReason.UnusableAppearance;
-        return raw.IsReference && PageRecorder.TryMapAppearance(stream.Dictionary, rect, out var mapping)
-            ? new(new(Repair(session, isWidget, raw, stream), mapping), null, false)
-            : null;
+        return raw.IsReference && TryMap(stream, rect, out var mapping) ? new(new(Repair(session, isWidget, raw, stream), mapping), null, false) : null;
     }
 
     /// <summary>Draws an appearance for an annotation that has none.</summary>
@@ -102,21 +121,7 @@ internal sealed record PdfFlattenAppearance(PdfFlattenForm Primary, PdfFlattenFo
             return null;
         }
 
-        if (AnnotationAppearances.Generate(new(session.RenderCache, page, annotation)) is not { } generated)
-        {
-            return null;
-        }
-
-        var primary = Place(session, generated.Form, generated.Rect);
-        var overlay = generated.Overlay is { } over ? Place(session, over, generated.Rect) : null;
-        if (primary is null)
-        {
-            reason = PdfFlattenSkipReason.UnusableAppearance;
-            return null;
-        }
-
-        session.AppearancesDrawn++;
-        return new(primary.Value, overlay, true);
+        return AnnotationAppearances.Generate(new(session.RenderCache, page, annotation)) is { } generated ? PlaceGenerated(session, generated, out reason) : null;
     }
 
     /// <summary>Draws the appearance of a form field from its value.</summary>
@@ -147,15 +152,7 @@ internal sealed record PdfFlattenAppearance(PdfFlattenForm Primary, PdfFlattenFo
             CancellationToken = session.CancellationToken,
         };
         var stream = widget.IsButton ? FormButtonAppearance.CreateButton(context, IsOn(store.Names, widget)) : PdfFormEditing.CreateAppearance(context);
-        var placed = Place(session, stream, rect);
-        if (placed is null)
-        {
-            reason = PdfFlattenSkipReason.UnusableAppearance;
-            return null;
-        }
-
-        session.AppearancesDrawn++;
-        return new(placed.Value, null, true);
+        return PlaceGenerated(session, new(stream, null, rect), out reason);
     }
 
     /// <summary>Determines whether a check box or radio button without appearances is switched on.</summary>
@@ -174,15 +171,30 @@ internal sealed record PdfFlattenAppearance(PdfFlattenForm Primary, PdfFlattenFo
         return value.Length > 0 && !string.Equals(value, FormValues.OffState, StringComparison.Ordinal);
     }
 
-    /// <summary>Adds a drawn appearance to the document and fits it to a rectangle.</summary>
+    /// <summary>Checks that the form can paint a nonempty area before replacing a control with it.</summary>
+    /// <param name="stream">The appearance.</param>
+    /// <param name="rect">The rectangle it occupies.</param>
+    /// <param name="mapping">The placement.</param>
+    /// <returns>Whether the bounding box is present and nonempty.</returns>
+    private static bool TryMap(PdfStream stream, PdfRectangle rect, out Matrix3x2 mapping)
+    {
+        // The viewer tolerates empty boxes. Flattening would permanently discard the control for an invisible drawing.
+        if (!PageRecorder.TryMapAppearance(stream.Dictionary, rect, out mapping))
+        {
+            return false;
+        }
+
+        _ = stream.Dictionary.TryGetRectangle(KnownName.BBox, out var box);
+        return !box.IsEmpty;
+    }
+
+    /// <summary>Adds an already placed form to the transaction.</summary>
     /// <param name="session">The flatten.</param>
     /// <param name="stream">The appearance.</param>
-    /// <param name="rect">The rectangle.</param>
-    /// <returns>The form, or <see langword="null"/> when the appearance has no usable box.</returns>
-    private static PdfFlattenForm? Place(PdfFlattenSession session, PdfStream stream, PdfRectangle rect) =>
-        PageRecorder.TryMapAppearance(stream.Dictionary, rect, out var mapping)
-            ? new(PdfValue.FromReference(session.Transaction.Add(PdfValue.FromStream(stream))), mapping)
-            : null;
+    /// <param name="mapping">The placement in user space.</param>
+    /// <returns>The stored form.</returns>
+    private static PdfFlattenForm StoreForm(PdfFlattenSession session, PdfStream stream, Matrix3x2 mapping) =>
+        new(PdfValue.FromReference(session.Transaction.Add(PdfValue.FromStream(stream))), mapping);
 
     /// <summary>
     /// Makes an appearance stream drawable by a page: it gets the form type it must have, and a form field's appearance
@@ -203,8 +215,8 @@ internal sealed record PdfFlattenAppearance(PdfFlattenForm Primary, PdfFlattenFo
             return raw;
         }
 
-        var number = raw.AsReference().Number;
-        if (session.Repaired.TryGetValue(number, out var done))
+        var key = new PdfFlattenSession.AppearanceRepairKey(raw.AsReference(), !defaults.IsNull);
+        if (session.Repaired.TryGetValue(key, out var done))
         {
             return done;
         }
@@ -222,7 +234,7 @@ internal sealed record PdfFlattenAppearance(PdfFlattenForm Primary, PdfFlattenFo
         }
 
         var repaired = PdfValue.FromReference(session.Transaction.Add(PdfValue.FromStream(new(copy, stream.CopyRawData()))));
-        session.Repaired[number] = repaired;
+        session.Repaired[key] = repaired;
         return repaired;
     }
 }

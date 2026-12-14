@@ -2,134 +2,112 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using HyperPdfLibrary.Syntax;
+
 namespace HyperPdfLibrary.Conformance;
 
-/// <summary>
-/// Finds bfrange entries in a CMap whose start and end codes differ in more than the last byte, or run backwards, which the
-/// CMap format does not allow (Adobe Technical Note #5014, 7.2).
-/// </summary>
+/// <summary>Detects ToUnicode ranges whose endpoints differ outside the final byte or run backwards (Adobe Technical Note 5014, 7.2).</summary>
 internal static class PdfAConversionBfRanges
 {
-    /// <summary>The number of bits in a hex digit.</summary>
-    private const int NibbleBits = 4;
+    /// <summary>The two hex digits of the final source byte.</summary>
+    private const int ByteDigits = 2;
 
-    /// <summary>The mask for the low four bits of a hex digit character, which hold the value of a digit or of a letter's offset.</summary>
-    private const int LowNibble = 0xF;
-
-    /// <summary>The shift that is one for a letter and zero for a digit.</summary>
-    private const int LetterBit = 6;
-
-    /// <summary>The amount a letter's low nibble is short of its value: A is 1 in its low nibble but 10 as a digit.</summary>
-    private const int LetterOffset = 9;
-
-    /// <summary>The number of bits in a byte, which the last byte of a range may vary.</summary>
-    private const int ByteBits = NibbleBits + NibbleBits;
-
-    /// <summary>Gets the keyword that opens a range block.</summary>
-    private static ReadOnlySpan<byte> Begin => "beginbfrange"u8;
-
-    /// <summary>Gets the keyword that closes a range block.</summary>
-    private static ReadOnlySpan<byte> End => "endbfrange"u8;
-
-    /// <summary>Determines whether a CMap has a range that crosses a 256-code block.</summary>
-    /// <param name="cmap">The CMap bytes.</param>
-    /// <returns><see langword="true"/> when it does.</returns>
+    /// <summary>Checks source ranges, ignoring comments, string contents and destination arrays.</summary>
+    /// <param name="cmap">The ToUnicode CMap.</param>
+    /// <returns>Whether an actual range cannot be represented within a single block of 256 codes.</returns>
     internal static bool HasCrossingRange(ReadOnlySpan<byte> cmap)
     {
-        var rest = cmap;
-        while (rest.IndexOf(Begin) is var start and >= 0)
+        var lexer = new PdfLexer(cmap);
+        var inRanges = false;
+        while (lexer.Next() is var kind && kind != PdfTokenKind.EndOfData)
         {
-            rest = rest[(start + Begin.Length)..];
-            var end = rest.IndexOf(End);
-            var block = end < 0 ? rest : rest[..end];
-            if (HasCrossingRangeIn(block))
+            if (kind == PdfTokenKind.Keyword)
             {
-                return true;
+                inRanges = lexer.Lexeme.SequenceEqual("beginbfrange"u8);
             }
+            else if (inRanges && kind == PdfTokenKind.HexString)
+            {
+                var first = lexer.Lexeme;
+                if (lexer.Peek() != PdfTokenKind.HexString)
+                {
+                    continue;
+                }
 
-            rest = end < 0 ? [] : rest[end..];
+                _ = lexer.Next();
+                if (Crosses(first, lexer.Lexeme))
+                {
+                    return true;
+                }
+
+                SkipDestination(ref lexer);
+            }
         }
 
         return false;
     }
 
-    /// <summary>Checks the entries of one range block: start code, end code, then a destination string or array.</summary>
-    /// <param name="block">The block's bytes.</param>
-    /// <returns><see langword="true"/> when an entry crosses a block.</returns>
-    private static bool HasCrossingRangeIn(ReadOnlySpan<byte> block)
+    /// <summary>Compares hex digits without assuming the code fits in a machine integer.</summary>
+    /// <param name="first">The lower source code.</param>
+    /// <param name="last">The upper source code.</param>
+    /// <returns>Whether the codes have different lengths, prefixes, or descending values.</returns>
+    private static bool Crosses(ReadOnlySpan<byte> first, ReadOnlySpan<byte> last)
     {
-        var position = 0;
-        while (NextCode(block, ref position, out var startValue, out var startDigits) && NextCode(block, ref position, out var endValue, out var endDigits))
+        var digits = 0;
+        var difference = -1;
+        while (TryDigit(ref first, out var low))
         {
-            if (startDigits != endDigits || (startValue >> ByteBits) != (endValue >> ByteBits) || endValue < startValue)
+            if (!TryDigit(ref last, out var high) || (difference < 0 && high < low))
             {
                 return true;
             }
 
-            SkipDestination(block, ref position);
-        }
-
-        return false;
-    }
-
-    /// <summary>Reads the next hex code.</summary>
-    /// <param name="block">The block.</param>
-    /// <param name="position">The read position.</param>
-    /// <param name="value">The code.</param>
-    /// <param name="digits">The number of hex digits.</param>
-    /// <returns><see langword="true"/> when a code was read.</returns>
-    private static bool NextCode(ReadOnlySpan<byte> block, ref int position, out long value, out int digits)
-    {
-        value = 0;
-        digits = 0;
-        var open = block[position..].IndexOf((byte)'<');
-        if (open < 0)
-        {
-            return false;
-        }
-
-        position += open + 1;
-        while (position < block.Length && block[position] != (byte)'>')
-        {
-            var digit = HexValue(block[position]);
-            position++;
-            if (digit < 0)
+            if (difference < 0 && high != low)
             {
-                continue;
+                difference = digits;
             }
 
-            value = (value << NibbleBits) | (uint)digit;
             digits++;
         }
 
-        position = Math.Min(block.Length, position + 1);
-        return true;
+        return TryDigit(ref last, out _) || (difference >= 0 && digits - difference > ByteDigits);
     }
 
-    /// <summary>Skips a destination: a hex string, or an array of them.</summary>
-    /// <param name="block">The block.</param>
-    /// <param name="position">The read position.</param>
-    private static void SkipDestination(ReadOnlySpan<byte> block, ref int position)
+    /// <summary>Advances past whitespace and other non-digits as the lenient reader does.</summary>
+    /// <param name="bytes">The bytes still to scan.</param>
+    /// <param name="value">The next hexadecimal digit, or zero at the end.</param>
+    /// <returns>Whether a digit was found.</returns>
+    private static bool TryDigit(ref ReadOnlySpan<byte> bytes, out int value)
     {
-        var rest = block[position..];
-        var array = rest.IndexOf((byte)'[');
-        var hex = rest.IndexOf((byte)'<');
-        if (array >= 0 && (hex < 0 || array < hex))
+        while (!bytes.IsEmpty)
         {
-            var close = rest.IndexOf((byte)']');
-            position = close < 0 ? block.Length : position + close + 1;
-            return;
+            var current = bytes[0];
+            bytes = bytes[1..];
+            value = PdfASyntaxCharacters.HexValue(current);
+            if (value >= 0)
+            {
+                return true;
+            }
         }
 
-        _ = NextCode(block, ref position, out _, out _);
+        value = 0;
+        return false;
     }
 
-    /// <summary>Reads a hex digit.</summary>
-    /// <param name="value">The byte.</param>
-    /// <returns>Its value, or -1 when it is not a hex digit.</returns>
-    private static int HexValue(byte value)
+    /// <summary>Consumes only the destination, so the next range or block remains available.</summary>
+    /// <param name="lexer">The reader after the second source code.</param>
+    private static void SkipDestination(ref PdfLexer lexer)
     {
-        var digit = (char)value;
-        return char.IsAsciiHexDigit(digit) ? (digit & LowNibble) + ((digit >> LetterBit) * LetterOffset) : -1;
+        if (lexer.Peek() == PdfTokenKind.HexString)
+        {
+            _ = lexer.Next();
+        }
+        else if (lexer.Peek() == PdfTokenKind.ArrayStart)
+        {
+            _ = lexer.Next();
+            while (lexer.Next() is not (PdfTokenKind.ArrayEnd or PdfTokenKind.EndOfData))
+            {
+                // A destination sequence provides Unicode strings, not source codes.
+            }
+        }
     }
 }

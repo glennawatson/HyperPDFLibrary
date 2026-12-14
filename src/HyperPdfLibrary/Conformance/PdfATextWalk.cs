@@ -83,6 +83,30 @@ internal static class PdfATextWalk
         }
     }
 
+    /// <summary>Finds a named resource in the stream's own resources, then the page's.</summary>
+    /// <param name="state">The walk.</param>
+    /// <param name="frame">The stream's state.</param>
+    /// <param name="category">The resource category.</param>
+    /// <param name="name">The resource name.</param>
+    /// <returns>The resolved resource, or null.</returns>
+    internal static PdfValue FindResource(PdfATextWalkState state, PdfATextFrame frame, KnownName category, PdfName name)
+    {
+        var own = frame.Resources?.GetDictionary(category)?.Get(name) ?? default;
+        return own.IsNull ? state.PageResources?.GetDictionary(category)?.Get(name) ?? default : own;
+    }
+
+    /// <summary>Applies the <c>/Font</c> entry of a graphics state parameter dictionary.</summary>
+    /// <param name="state">The walk.</param>
+    /// <param name="frame">The stream's state.</param>
+    /// <param name="parameters">The resolved dictionary.</param>
+    internal static void ApplyGraphicsState(PdfATextWalkState state, PdfATextFrame frame, PdfValue parameters)
+    {
+        if (parameters.AsDictionary()?.GetArray(KnownName.Font) is { Count: > 0 } font && PdfAFontLookup.FromValue(state, font.GetRaw(0)) is { } use)
+        {
+            frame.Graphics = frame.Graphics with { Font = use };
+        }
+    }
+
     /// <summary>Reads a page's content, joining an array of streams into one stream as the standard requires.</summary>
     /// <param name="state">The walk.</param>
     /// <param name="page">The page.</param>
@@ -145,7 +169,8 @@ internal static class PdfATextWalk
     {
         for (var i = 0; annotations is not null && i < annotations.Count; i++)
         {
-            if (annotations.Get(i).Kind != PdfKind.Dictionary || annotations.GetDictionary(i)?.GetDictionary(KnownName.AP) is not { } appearances)
+            var annotation = annotations.Get(i);
+            if (annotation.Kind != PdfKind.Dictionary || annotation.RequireDictionary().GetDictionary(KnownName.AP) is not { } appearances)
             {
                 continue;
             }
@@ -277,30 +302,6 @@ internal static class PdfATextWalk
             {
                 break;
             }
-        }
-    }
-
-    /// <summary>Finds a named resource in the stream's own resources, then the page's.</summary>
-    /// <param name="state">The walk.</param>
-    /// <param name="frame">The stream's state.</param>
-    /// <param name="category">The resource category.</param>
-    /// <param name="name">The resource name.</param>
-    /// <returns>The resolved resource, or null.</returns>
-    private static PdfValue FindResource(PdfATextWalkState state, PdfATextFrame frame, KnownName category, PdfName name)
-    {
-        var own = frame.Resources?.GetDictionary(category)?.Get(name) ?? default;
-        return own.IsNull ? state.PageResources?.GetDictionary(category)?.Get(name) ?? default : own;
-    }
-
-    /// <summary>Applies the <c>/Font</c> entry of a graphics state parameter dictionary.</summary>
-    /// <param name="state">The walk.</param>
-    /// <param name="frame">The stream's state.</param>
-    /// <param name="parameters">The resolved dictionary.</param>
-    private static void ApplyGraphicsState(PdfATextWalkState state, PdfATextFrame frame, PdfValue parameters)
-    {
-        if (parameters.AsDictionary()?.GetArray(KnownName.Font) is { Count: > 0 } font && PdfAFontLookup.FromValue(state, font.GetRaw(0)) is { } use)
-        {
-            frame.Graphics = frame.Graphics with { Font = use };
         }
     }
 

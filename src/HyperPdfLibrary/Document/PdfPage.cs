@@ -134,7 +134,7 @@ public sealed class PdfPage
     public Matrix3x2 PhysicalViewerTransform => ViewerTransform * Matrix3x2.CreateScale(UserUnit);
 
     /// <summary>Gets the transform from physical viewer space back to user space.</summary>
-    public Matrix3x2 PhysicalUserTransform => Invert(PhysicalViewerTransform);
+    public Matrix3x2 PhysicalUserTransform => Matrix3x2.CreateScale(1 / UserUnit) * UserTransform;
 
     /// <summary>Gets one of the page's five boundaries as readers use it: clipped to the media box, with the defaults of ISO 32000-2 14.11.2.1.</summary>
     /// <param name="box">Which boundary.</param>
@@ -220,7 +220,7 @@ public sealed class PdfPage
         return turns * QuarterTurn;
     }
 
-    /// <summary>Reads <c>/UserUnit</c>, ignoring a value that is not a finite positive number no larger than <see cref="MaxUserUnit"/>.</summary>
+    /// <summary>Reads a positive <c>/UserUnit</c> up to <see cref="MaxUserUnit"/> whose inverse fits the page transform.</summary>
     /// <param name="dictionary">The page dictionary.</param>
     /// <returns>The user unit, or 1.</returns>
     internal static float ReadUserUnit(PdfDictionary dictionary)
@@ -232,7 +232,7 @@ public sealed class PdfPage
         }
 
         var unit = (float)value.AsNumber();
-        return float.IsFinite(unit) && unit > 0 && unit <= MaxUserUnit ? unit : 1;
+        return unit is > 0 and <= MaxUserUnit && float.IsFinite(1 / unit) ? unit : 1;
     }
 
     /// <summary>Reads a box, ignoring malformed, empty, non-finite or absurdly large ones.</summary>
@@ -247,8 +247,6 @@ public sealed class PdfPage
     /// <returns><see langword="true"/> when usable.</returns>
     internal static bool IsUsableBox(in PdfRectangle box) =>
         !box.IsEmpty
-        && float.IsFinite(box.Width)
-        && float.IsFinite(box.Height)
         && box.Width < MaxBoxExtent
         && box.Height < MaxBoxExtent
         && MathF.Abs(box.Left) < MaxBoxExtent

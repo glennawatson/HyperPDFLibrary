@@ -160,14 +160,14 @@ internal static class CffCharsets
     /// <param name="program">The program, used to name glyphs.</param>
     /// <returns>The glyph of each code, -1 when unmapped.</returns>
     /// <exception cref="PdfException">The parsed range exceeds the available data or its numeric width.</exception>
-    internal static short[] ReadEncoding(ReadOnlySpan<byte> data, int offset, CffProgram program)
+    internal static int[] ReadEncoding(ReadOnlySpan<byte> data, int offset, CffProgram program)
     {
         if (offset < 0 || (offset > ExpertEncodingId && offset >= data.Length))
         {
             throw new PdfException(PdfError.Format, "The CFF encoding offset exceeds its data.");
         }
 
-        var encoding = new short[FontEncodings.CodeCount];
+        var encoding = new int[FontEncodings.CodeCount];
         encoding.AsSpan().Fill(FontProgram.NotFound);
         if (offset is StandardEncodingId or ExpertEncodingId)
         {
@@ -240,7 +240,8 @@ internal static class CffCharsets
             position += longCounts ? LongRangeSize : ShortRangeSize;
             for (var i = 0; i <= left && glyph < charset.Length; i++)
             {
-                charset[glyph] = (ushort)(first + i);
+                var sid = first + i;
+                charset[glyph] = sid <= ushort.MaxValue ? (ushort)sid : (ushort)0;
                 glyph++;
             }
         }
@@ -272,14 +273,14 @@ internal static class CffCharsets
     /// <param name="encoding">The table to fill.</param>
     /// <param name="kind">The predefined encoding.</param>
     /// <param name="program">The program, used to name glyphs.</param>
-    private static void FillPredefinedEncoding(Span<short> encoding, FontEncoding kind, CffProgram program)
+    private static void FillPredefinedEncoding(Span<int> encoding, FontEncoding kind, CffProgram program)
     {
         for (var glyph = 1; glyph < program.GlyphCount; glyph++)
         {
             var code = FontEncodings.GetCode(kind, program.GetGlyphName(glyph));
             if (code >= 0 && encoding[code] < 0)
             {
-                encoding[code] = (short)glyph;
+                encoding[code] = glyph;
             }
         }
     }
@@ -290,12 +291,12 @@ internal static class CffCharsets
     /// <param name="encoding">The table to fill.</param>
     /// <param name="glyphCount">The number of glyphs.</param>
     /// <returns>The offset after the list.</returns>
-    private static int FillCodeList(ReadOnlySpan<byte> data, int position, Span<short> encoding, int glyphCount)
+    private static int FillCodeList(ReadOnlySpan<byte> data, int position, Span<int> encoding, int glyphCount)
     {
         var count = FontBytes.U8(data, position);
         for (var i = 0; i < count && i + 1 < glyphCount; i++)
         {
-            encoding[FontBytes.U8(data, position + 1 + i)] = (short)(i + 1);
+            encoding[FontBytes.U8(data, position + 1 + i)] = i + 1;
         }
 
         return position + 1 + count;
@@ -307,7 +308,7 @@ internal static class CffCharsets
     /// <param name="encoding">The table to fill.</param>
     /// <param name="glyphCount">The number of glyphs.</param>
     /// <returns>The offset after the ranges.</returns>
-    private static int FillCodeRanges(ReadOnlySpan<byte> data, int position, Span<short> encoding, int glyphCount)
+    private static int FillCodeRanges(ReadOnlySpan<byte> data, int position, Span<int> encoding, int glyphCount)
     {
         var count = FontBytes.U8(data, position);
         var glyph = 1;
@@ -318,7 +319,7 @@ internal static class CffCharsets
             var left = FontBytes.U8(data, at + 1);
             for (var code = first; code <= first + left && code < encoding.Length && glyph < glyphCount; code++)
             {
-                encoding[code] = (short)glyph;
+                encoding[code] = glyph;
                 glyph++;
             }
         }
@@ -331,7 +332,7 @@ internal static class CffCharsets
     /// <param name="position">The offset of the supplement count.</param>
     /// <param name="encoding">The table to fill.</param>
     /// <param name="program">The program, used to find glyphs by SID.</param>
-    private static void FillSupplements(ReadOnlySpan<byte> data, int position, Span<short> encoding, CffProgram program)
+    private static void FillSupplements(ReadOnlySpan<byte> data, int position, Span<int> encoding, CffProgram program)
     {
         var count = FontBytes.U8(data, position);
         for (var i = 0; i < count; i++)
@@ -341,7 +342,7 @@ internal static class CffCharsets
             var glyph = program.GetGlyphBySid(FontBytes.U16(data, at + 1));
             if (glyph > 0)
             {
-                encoding[code] = (short)glyph;
+                encoding[code] = glyph;
             }
         }
     }

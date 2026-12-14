@@ -9,17 +9,23 @@ using HyperPdfLibrary.Writing;
 
 namespace HyperPdfLibrary.Forms;
 
-/// <summary>Writes the order of form widgets in a page's annotation array.</summary>
-internal static class PdfFormTabOrderEditing
+/// <summary>
+/// Writes the order of form widgets in a page's annotation array, which is the order a reader tabs through the fields when
+/// the page's /Tabs entry asks for it.
+/// </summary>
+public static class PdfFormTabOrderEditing
 {
     /// <summary>Reorders the widgets without moving the other annotations.</summary>
     /// <param name="document">The document.</param>
     /// <param name="pageIndex">The zero-based page.</param>
     /// <param name="widgets">The previous annotation indexes of all widgets in the new order.</param>
     /// <param name="cancellationToken">Cancels the edit.</param>
-    /// <returns>A reason the edit was declined, or null.</returns>
-    internal static string? Set(PdfDocument document, int pageIndex, int[] widgets, CancellationToken cancellationToken)
+    /// <returns>A reason the edit was declined, or <see langword="null"/> when the order was written.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="document"/> or <paramref name="widgets"/> is <see langword="null"/>.</exception>
+    public static string? Set(PdfDocument document, int pageIndex, int[] widgets, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(widgets);
         if ((uint)pageIndex >= (uint)document.PageCount)
         {
             return "That page is no longer in the document.";

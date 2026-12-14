@@ -32,11 +32,6 @@ internal sealed class LayoutResolution
     /// <summary>Gets the height of the content of each balanced column region, by the region's number.</summary>
     internal Dictionary<int, float> Regions { get; } = [];
 
-    /// <summary>Gets the number of pages of a section.</summary>
-    /// <param name="section">The section's place, counted from 1.</param>
-    /// <returns>The pages, or zero when the pass did not reach the section.</returns>
-    internal int GetSectionPageCount(int section) => section >= 1 && section <= SectionPageCounts.Count ? SectionPageCounts[section - 1] : 0;
-
     /// <summary>Determines whether another pass found the same values as this one.</summary>
     /// <param name="other">The other pass's values.</param>
     /// <returns><see langword="true"/> when a further pass would lay the document out the same way.</returns>

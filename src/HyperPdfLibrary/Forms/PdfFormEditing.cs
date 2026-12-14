@@ -312,7 +312,7 @@ public static class PdfFormEditing
         }
 
         var maxLength = PdfFormReading.ReadMaxLength(widget.Field);
-        var limited = maxLength > 0 && text.Length > maxLength ? text[..maxLength] : text;
+        var limited = text[..FormFieldArguments.PrefixLength(text, maxLength)];
         field.Set(KnownName.V, PdfFormEditing.ToPdfString(form, field, KnownName.V, limited));
         PdfFormEditing.WriteRichValue(form, field, widget, limited);
     }
@@ -461,7 +461,7 @@ public static class PdfFormEditing
 
         var id = StoreEditing.Add(form.Document.Objects, PdfValue.FromStream(stream), PdfCacheScopes.None);
         _ = form.Drawn.Add(id.Number);
-        var appearance = widget.GetDictionary(KnownName.AP)?.Clone() ?? new PdfDictionary(form.Document.Objects);
+        var appearance = widget.GetDictionary(KnownName.AP) is { } existing ? existing.Clone() : new PdfDictionary(form.Document.Objects);
         appearance.Set(KnownName.N, PdfValue.FromReference(id));
         widget.Set(KnownName.AP, PdfValue.FromDictionary(appearance));
     }
@@ -536,7 +536,7 @@ public static class PdfFormEditing
     internal static bool StateIs(PdfValue state, PdfName name, PdfNameTable names) => state.Kind switch
     {
         PdfKind.Name => state.AsName().Equals(name),
-        PdfKind.String => string.Equals(FieldAttributes.ReadState(state, names), names.GetString(name), StringComparison.Ordinal),
+        PdfKind.String => names.NameEquals(name, state.AsStringBytes()),
         _ => false,
     };
 
@@ -587,14 +587,9 @@ public static class PdfFormEditing
         var names = form.Document.Objects.Names;
         if (FieldAttributes.Find(original, KnownName.Opt).AsArray() is not null)
         {
-            if (isChecked)
-            {
-                Span<byte> digits = stackalloc byte[MaxDigits];
-                _ = position.TryFormat(digits, out var written, default, System.Globalization.CultureInfo.InvariantCulture);
-                field.Set(KnownName.V, PdfValue.FromName(names.Intern(digits[..written])));
-            }
-
-            return;
+            Span<byte> digits = stackalloc byte[MaxDigits];
+            _ = position.TryFormat(digits, out var written, default, System.Globalization.CultureInfo.InvariantCulture);
+            export = names.Intern(digits[..written]);
         }
 
         if (isChecked)

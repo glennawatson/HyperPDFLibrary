@@ -17,6 +17,7 @@ internal static class PdfAFontStreams
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     internal static bool TryDecode(PdfStream stream, CancellationToken cancellationToken, out byte[] data)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         try
         {
             data = stream.DecodeToArray(cancellationToken);

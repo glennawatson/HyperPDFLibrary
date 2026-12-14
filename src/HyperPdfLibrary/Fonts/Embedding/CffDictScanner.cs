@@ -73,11 +73,16 @@ internal static class CffDictScanner
             position++;
             if (b == Escape)
             {
-                op = (Escape << EscapeShift) | FontBytes.U8(dict, position);
+                if (position == dict.Length)
+                {
+                    break;
+                }
+
+                op = (Escape << EscapeShift) | dict[position];
                 position++;
             }
 
-            entries.Add(new(op, start, Math.Min(position, dict.Length)));
+            entries.Add(new(op, start, position));
             start = position;
         }
 

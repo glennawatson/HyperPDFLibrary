@@ -249,13 +249,13 @@ public sealed class PdfPageResources
     {
         if (Find(category, id) is var found and >= 0)
         {
-            return _entries![found].Name;
+            return Required.Value(_entries)[found].Name;
         }
 
         var number = 1;
         for (var e = 0; e < _count; e++)
         {
-            number += _entries![e].Category == category ? 1 : 0;
+            number += Required.Value(_entries)[e].Category == category ? 1 : 0;
         }
 
         var name = GetName(category, number);
@@ -276,7 +276,8 @@ public sealed class PdfPageResources
 
         for (var e = 0; e < _count; e++)
         {
-            if (_entries![e].Category == category && _entries[e].Id == id)
+            var entries = Required.Value(_entries);
+            if (entries[e].Category == category && entries[e].Id == id)
             {
                 return e;
             }
@@ -313,7 +314,8 @@ public sealed class PdfPageResources
         _index = [with(_count * GrowthFactor)];
         for (var e = 0; e < _count; e++)
         {
-            _index.Add(new(_entries![e].Category, _entries[e].Id), e);
+            var entry = Required.Value(_entries)[e];
+            _index.Add(new(entry.Category, entry.Id), e);
         }
     }
 

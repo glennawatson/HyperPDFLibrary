@@ -31,7 +31,7 @@ internal static class PdfAMarkedText
             {
                 var properties = Properties(state, frame, ref reader);
                 var actualText = HasActualText(properties);
-                state.PrivateUseActualText |= actualText && PdfAPrivateUse.Contains(properties!.GetText(KnownName.ActualText));
+                state.PrivateUseActualText |= actualText && PdfAPrivateUse.Contains(Required.Value(properties).GetText(KnownName.ActualText));
                 var mcid = properties?.Get(KnownName.MCID) is { Kind: PdfKind.Integer } id ? (int)id.AsInteger() : frame.Mcid;
                 frame.Marked.Push(new(frame.HasActualText || actualText || ElementHasActualText(state, frame, mcid), mcid));
                 return true;

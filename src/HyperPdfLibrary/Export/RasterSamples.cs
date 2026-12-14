@@ -7,6 +7,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using HyperCodecs.Images;
 using HyperPdfLibrary.Creation;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Export;
 
@@ -87,12 +88,13 @@ internal sealed record RasterSamples(int Width, int Height, int Channels, byte[]
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
-        var length = checked(width * height * RgbaChannels);
-        if (premultiplied.Length < length)
+        var pixels = (long)width * height;
+        if (pixels > premultiplied.Length / RgbaChannels)
         {
             throw new ArgumentException("The pixels do not fill the image.", nameof(premultiplied));
         }
 
+        var length = (int)pixels * RgbaChannels;
         var straight = new byte[length];
         for (var i = 0; i < length; i += RgbaChannels)
         {
@@ -181,8 +183,8 @@ internal sealed record RasterSamples(int Width, int Height, int Channels, byte[]
     private static byte[] Share(PdfRasterImage image, int channels)
     {
         var length = image.Width * image.Height * channels;
-        return MemoryMarshal.TryGetArray(image.Pixels, out var segment) && segment.Offset == 0 && segment.Array!.Length == length
-            ? segment.Array
+        return MemoryMarshal.TryGetArray(image.Pixels, out var segment) && segment.Offset == 0 && Required.Value(segment.Array) is var array && array.Length == length
+            ? array
             : Copy(image, channels);
     }
 
@@ -228,14 +230,9 @@ internal sealed record RasterSamples(int Width, int Height, int Channels, byte[]
 
     /// <summary>Divides a premultiplied sample by its alpha.</summary>
     /// <param name="value">The premultiplied sample.</param>
-    /// <param name="alpha">The alpha.</param>
+    /// <param name="alpha">The partial alpha. The caller handles clear and opaque pixels without division.</param>
     /// <returns>The straight sample.</returns>
-    private static byte Divide(byte value, byte alpha) => alpha switch
-    {
-        0 => 0,
-        Full => value,
-        _ => (byte)Math.Min(Full, ((value * Full) + (alpha / Halve)) / alpha),
-    };
+    private static byte Divide(byte value, byte alpha) => (byte)Math.Min(Full, ((value * Full) + (alpha / Halve)) / alpha);
 
     /// <summary>Places a sample over white.</summary>
     /// <param name="value">The straight sample.</param>

@@ -133,7 +133,7 @@ internal static class CffWriting
     /// <summary>Chooses the smallest offset size for an INDEX whose data takes some bytes.</summary>
     /// <param name="total">The data's length plus one.</param>
     /// <returns>One to four.</returns>
-    private static int OffsetSize(int total) => total switch
+    internal static int OffsetSize(int total) => total switch
     {
         <= MaxOneByte => 1,
         <= MaxTwoBytes => TwoByteOffsets,

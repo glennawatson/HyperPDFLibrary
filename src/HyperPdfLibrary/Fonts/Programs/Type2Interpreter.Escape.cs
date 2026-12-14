@@ -67,9 +67,6 @@ internal ref partial struct Type2Interpreter
     /// <summary>The hflex1 operator.</summary>
     private const int OpHFlex1 = 36;
 
-    /// <summary>The flex1 operator.</summary>
-    private const int OpFlex1 = 37;
-
     /// <summary>The value random returns; any value in (0, 1] is allowed, and a fixed one keeps output stable.</summary>
     private const float RandomValue = 0.5F;
 
@@ -374,17 +371,23 @@ internal ref partial struct Type2Interpreter
     private void Flex<TSink>(int op, ref TSink sink)
         where TSink : IGlyphOutlineSink, allows ref struct
     {
+        ReadOnlySpan<byte> required = [HFlexArguments, FlexArguments, HFlex1Arguments, Flex1Arguments];
+        if (_count < required[op - OpHFlex])
+        {
+            return;
+        }
+
         var startY = _y;
         switch (op)
         {
-            case OpFlex when _count >= FlexArguments:
+            case OpFlex:
             {
                 RelativeCurve(0, ref sink);
                 RelativeCurve(CurveArguments, ref sink);
                 break;
             }
 
-            case OpHFlex when _count >= HFlexArguments:
+            case OpHFlex:
             {
                 var x1 = _x + _stack[0];
                 var x2 = x1 + _stack[1];
@@ -397,20 +400,15 @@ internal ref partial struct Type2Interpreter
                 break;
             }
 
-            case OpHFlex1 when _count >= HFlex1Arguments:
+            case OpHFlex1:
             {
                 HFlex1(startY, ref sink);
                 break;
             }
 
-            case OpFlex1 when _count >= Flex1Arguments:
-            {
-                Flex1(ref sink);
-                break;
-            }
-
             default:
             {
+                Flex1(ref sink);
                 break;
             }
         }

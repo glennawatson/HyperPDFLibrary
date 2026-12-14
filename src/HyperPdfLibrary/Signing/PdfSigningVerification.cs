@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Diagnostics.CodeAnalysis;
 using HyperPdfLibrary.Conformance;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Signatures;
@@ -56,62 +57,6 @@ internal static class PdfSigningVerification
         }
     }
 
-    /// <summary>Opens the finished file, unless it is encrypted.</summary>
-    /// <param name="file">The file.</param>
-    /// <param name="notes">Receives what the user should know.</param>
-    /// <param name="written">Receives the document.</param>
-    /// <returns><see langword="true"/> when the file was opened.</returns>
-    private static bool TryOpen(byte[] file, ref List<string>? notes, out PdfDocument written)
-    {
-        try
-        {
-            written = PdfDocumentReader.Open(file, null);
-            return true;
-        }
-        catch (PdfException exception) when (exception.Error is PdfError.Password or PdfError.Certificate)
-        {
-            (notes ??= []).Add("The file is encrypted, so it was not read back to check what was added.");
-            written = null!;
-            return false;
-        }
-    }
-
-    /// <summary>Checks the new signature's byte range, digest and signature value.</summary>
-    /// <param name="written">The finished file.</param>
-    /// <param name="plan">The plan.</param>
-    /// <exception cref="PdfException">The signature does not check out.</exception>
-    private static void CheckSignature(PdfDocument written, PdfSigningPlan plan)
-    {
-        var reports = PdfDocumentSignatureValidation.ValidateSignatures(written, ReadBackOptions);
-        PdfSignatureValidationReport? found = null;
-        foreach (var report in reports)
-        {
-            if (string.Equals(report.Signature.FieldName, plan.FieldName, StringComparison.Ordinal))
-            {
-                found = report;
-            }
-        }
-
-        if (found is null || !found.ByteRange.IsValid || !found.DigestValid || !found.SignatureValid)
-        {
-            throw new PdfException(PdfError.Format, "The signature that was just written did not check out when the file was read back, so the file was not signed.");
-        }
-    }
-
-    /// <summary>Names the first few failed rules for a message.</summary>
-    /// <param name="failed">The failed rules.</param>
-    /// <returns>The rules, separated by semicolons.</returns>
-    private static string NameRules(PdfARuleResult[] failed)
-    {
-        var parts = new List<string>(MaxRulesNamed);
-        for (var i = 0; i < failed.Length && i < MaxRulesNamed; i++)
-        {
-            parts.Add($"{failed[i].Clause}: {failed[i].Description}");
-        }
-
-        return string.Join("; ", parts);
-    }
-
     /// <summary>Checks that an update left the file's PDF/A claim intact.</summary>
     /// <param name="written">The finished file.</param>
     /// <param name="plan">The plan of the signature the update adds, or <see langword="null"/> for an update that holds none.</param>
@@ -120,7 +65,7 @@ internal static class PdfSigningVerification
     /// <param name="updateStart">Where the update starts.</param>
     /// <param name="notes">Receives what the user should know.</param>
     /// <exception cref="PdfSigningRefusedException">The update broke the claim.</exception>
-    private static void CheckClaim(PdfDocument written, PdfSigningPlan? plan, string what, byte[] file, int updateStart, ref List<string>? notes)
+    internal static void CheckClaim(PdfDocument written, PdfSigningPlan? plan, string what, byte[] file, int updateStart, ref List<string>? notes)
     {
         if (PdfAValidator.ClaimedLevel(written) is not { } level)
         {
@@ -143,5 +88,61 @@ internal static class PdfSigningVerification
         }
 
         (notes ??= []).Add($"The file already did not meet the {level} level it claims, and still does not ({named}).");
+    }
+
+    /// <summary>Checks the new signature's byte range, digest and signature value.</summary>
+    /// <param name="written">The finished file.</param>
+    /// <param name="plan">The plan.</param>
+    /// <exception cref="PdfException">The signature does not check out.</exception>
+    internal static void CheckSignature(PdfDocument written, PdfSigningPlan plan)
+    {
+        var reports = PdfDocumentSignatureValidation.ValidateSignatures(written, ReadBackOptions);
+        PdfSignatureValidationReport? found = null;
+        foreach (var report in reports)
+        {
+            if (string.Equals(report.Signature.FieldName, plan.FieldName, StringComparison.Ordinal))
+            {
+                found = report;
+            }
+        }
+
+        if (found is null || !found.ByteRange.IsValid || !found.DigestValid || !found.SignatureValid)
+        {
+            throw new PdfException(PdfError.Format, "The signature that was just written did not check out when the file was read back, so the file was not signed.");
+        }
+    }
+
+    /// <summary>Opens the finished file, unless it is encrypted.</summary>
+    /// <param name="file">The file.</param>
+    /// <param name="notes">Receives what the user should know.</param>
+    /// <param name="written">Receives the document.</param>
+    /// <returns><see langword="true"/> when the file was opened.</returns>
+    private static bool TryOpen(byte[] file, ref List<string>? notes, [NotNullWhen(true)] out PdfDocument? written)
+    {
+        try
+        {
+            written = PdfDocumentReader.Open(file, null);
+            return true;
+        }
+        catch (PdfException exception) when (exception.Error is PdfError.Password or PdfError.Certificate)
+        {
+            (notes ??= []).Add("The file is encrypted, so it was not read back to check what was added.");
+            written = null;
+            return false;
+        }
+    }
+
+    /// <summary>Names the first few failed rules for a message.</summary>
+    /// <param name="failed">The failed rules.</param>
+    /// <returns>The rules, separated by semicolons.</returns>
+    private static string NameRules(PdfARuleResult[] failed)
+    {
+        var parts = new List<string>(MaxRulesNamed);
+        for (var i = 0; i < failed.Length && i < MaxRulesNamed; i++)
+        {
+            parts.Add($"{failed[i].Clause}: {failed[i].Description}");
+        }
+
+        return string.Join("; ", parts);
     }
 }

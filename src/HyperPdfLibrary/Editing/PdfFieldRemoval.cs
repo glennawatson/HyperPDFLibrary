@@ -86,6 +86,12 @@ internal static class PdfFieldRemoval
         /// <summary>The object numbers of the fields removed.</summary>
         private readonly HashSet<int> _removedFields = [];
 
+        /// <summary>The object numbers already walked. A damaged file may list an object twice or loop back to it.</summary>
+        private readonly HashSet<int> _walked = [];
+
+        /// <summary>The object numbers that left the form.</summary>
+        private readonly HashSet<int> _dropped = [];
+
         /// <summary>Gets the number of fields removed.</summary>
         internal int FieldsRemoved { get; private set; }
 
@@ -105,19 +111,14 @@ internal static class PdfFieldRemoval
                     continue;
                 }
 
-                if (raw.IsReference && widgets.Contains(raw.AsReference().Number))
+                // Each object is walked once, so a loop or a repeat cannot multiply the work.
+                if (raw.IsReference && !_walked.Add(raw.AsReference().Number))
                 {
-                    Drop(raw, node);
+                    KeepRepeat(kept, raw);
                     continue;
                 }
 
-                if (node.GetArray(KnownName.Kids) is { Count: > 0 } kids)
-                {
-                    PruneNode(kept, raw, node, kids, depth);
-                    continue;
-                }
-
-                kept.Add(raw);
+                PruneEntry(kept, raw, node, depth);
             }
 
             return kept;
@@ -138,6 +139,38 @@ internal static class PdfFieldRemoval
             }
 
             return kept;
+        }
+
+        /// <summary>Keeps a repeated entry unless the object it names has left the form.</summary>
+        /// <param name="kept">The entries that stay.</param>
+        /// <param name="raw">The entry.</param>
+        private void KeepRepeat(PdfArray kept, PdfValue raw)
+        {
+            if (!_dropped.Contains(raw.AsReference().Number))
+            {
+                kept.Add(raw);
+            }
+        }
+
+        /// <summary>Removes a widget, prunes a field with kids, or keeps the entry.</summary>
+        /// <param name="kept">The entries that stay.</param>
+        /// <param name="raw">The entry as the array holds it.</param>
+        /// <param name="node">The dictionary.</param>
+        /// <param name="depth">The nesting depth.</param>
+        private void PruneEntry(PdfArray kept, PdfValue raw, PdfDictionary node, int depth)
+        {
+            if (raw.IsReference && widgets.Contains(raw.AsReference().Number))
+            {
+                Drop(raw, node);
+            }
+            else if (node.GetArray(KnownName.Kids) is { Count: > 0 } kids)
+            {
+                PruneNode(kept, raw, node, kids, depth);
+            }
+            else
+            {
+                kept.Add(raw);
+            }
         }
 
         /// <summary>Prunes a field's kids and keeps, changes or drops the field.</summary>
@@ -185,6 +218,7 @@ internal static class PdfFieldRemoval
             }
 
             var id = raw.AsReference();
+            _ = _dropped.Add(id.Number);
             removedObjects.Add(id);
             if (!node.ContainsKey(KnownName.T) && !node.ContainsKey(KnownName.FT))
             {

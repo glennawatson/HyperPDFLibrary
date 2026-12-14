@@ -9,7 +9,7 @@ using HyperPdfLibrary.Objects;
 namespace HyperPdfLibrary.Writing;
 
 /// <summary>
-/// Keeps trap networks true when a document is saved (ISO 32000-2 §14.11.6.2). HyperPDF cannot make traps, so a network
+/// Keeps trap networks true when a document is saved (ISO 32000-2 §14.11.6.2). HyperPdfLibrary cannot make traps, so a network
 /// that no longer matches its page, or whose match cannot be checked, is removed from the document before writing; one
 /// that still matches but has the wrong flags, position or appearance state is fixed. The changes are one undoable edit
 /// and are listed in <see cref="PdfSaveReport.TrapNetworks"/>. A save that writes the whole file checks every page; an
@@ -82,36 +82,23 @@ internal static class PdfTrapNetworkGuard
     {
         var changes = new PdfTrapNetworkChange[needed];
         var transaction = PdfGuardTransactions.JoinOrBegin(store, Label, out var owned);
-        try
-        {
-            transaction.AddKinds(PdfChangeKinds.Annotations);
-            var count = 0;
-            for (var i = 0; i < checks.Length; i++)
-            {
-                if (checks[i].Problems == PdfTrapNetworkProblems.None)
-                {
-                    continue;
-                }
 
-                changes[count] = new(pages[i].PageIndex, PdfTrapNetworkFix.Apply(transaction, pages[i], checks[i]), checks[i].Problems);
-                count++;
-            }
-        }
-        catch
+        // A transaction this pass began rolls back on the way out unless it was committed.
+        using var own = owned ? transaction : null;
+        transaction.AddKinds(PdfChangeKinds.Annotations);
+        var count = 0;
+        for (var i = 0; i < checks.Length; i++)
         {
-            if (owned)
+            if (checks[i].Problems == PdfTrapNetworkProblems.None)
             {
-                transaction.Rollback();
+                continue;
             }
 
-            throw;
+            changes[count] = new(pages[i].PageIndex, PdfTrapNetworkFix.Apply(transaction, pages[i], checks[i]), checks[i].Problems);
+            count++;
         }
 
-        if (owned)
-        {
-            transaction.Commit();
-        }
-
+        own?.Commit();
         return changes;
     }
 }

@@ -75,24 +75,8 @@ public static class PdfDocumentSigning
         var identity = PdfSignerIdentity.From(signer);
         var planned = PdfSigningEngine.PlanOrThrow(document, options, identity);
         var capacity = PdfSigningEngine.Capacity(identity, options, PdfSigningMac.IsNeeded(document.Objects));
-        var needed = 0;
         using var workspace = PdfSigningWorkspace.Open(document);
-        for (var attempt = 1; attempt <= PdfSigningEngine.MaxAttempts; attempt++)
-        {
-            var prepared = BuildPrepared(workspace, planned, identity, options, capacity, CancellationToken.None);
-            var attributes = PdfSigningEngine.Attributes(prepared, identity);
-            var signature = signer.Sign(attributes.SignedAttributes, planned.Plan.Digest);
-            var container = Assemble(prepared, attributes, signature, [], CancellationToken.None);
-            if (PdfSigningEngine.TryFinish(prepared, container, attempt, out needed, CancellationToken.None) is { } result)
-            {
-                return result;
-            }
-
-            prepared.Mac?.Wipe();
-            capacity = PdfSigningEngine.Grow(needed, options.Headroom);
-        }
-
-        throw PdfSigningEngine.NoRoom(needed, capacity);
+        return SignWithin(workspace, planned, options, signer, capacity);
     }
 
     /// <summary>Signs a document and returns the signed file.</summary>
@@ -114,25 +98,8 @@ public static class PdfDocumentSigning
         var planned = PdfSigningEngine.PlanOrThrow(document, options, identity);
         await PdfSigningEngine.PrefetchAsync(document, cancellationToken).ConfigureAwait(false);
         var capacity = PdfSigningEngine.Capacity(identity, options, PdfSigningMac.IsNeeded(document.Objects));
-        var needed = 0;
         using var workspace = PdfSigningWorkspace.Open(document);
-        for (var attempt = 1; attempt <= PdfSigningEngine.MaxAttempts; attempt++)
-        {
-            var prepared = BuildPrepared(workspace, planned, identity, options, capacity, cancellationToken);
-            var attributes = PdfSigningEngine.Attributes(prepared, identity);
-            var signature = await provider.SignAsync(attributes.SignedAttributes, planned.Plan.Digest, cancellationToken).ConfigureAwait(false);
-            var token = await PdfSigningEngine.StampAsync(options.Timestamp, options.TimestampDigest, signature, cancellationToken).ConfigureAwait(false);
-            var container = Assemble(prepared, attributes, signature, token, cancellationToken);
-            if (PdfSigningEngine.TryFinish(prepared, container, attempt, out needed, cancellationToken) is { } result)
-            {
-                return result;
-            }
-
-            prepared.Mac?.Wipe();
-            capacity = PdfSigningEngine.Grow(needed, options.Headroom);
-        }
-
-        throw PdfSigningEngine.NoRoom(needed, capacity);
+        return await SignWithinAsync(workspace, planned, options, provider, capacity, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -276,6 +243,119 @@ public static class PdfDocumentSigning
         return await PdfValidationDataCollector.CollectAsync(document, source, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Signs with an in-process certificate, building the file again with more room when the signature does not fit.</summary>
+    /// <param name="workspace">The private copy of the document.</param>
+    /// <param name="planned">The plan.</param>
+    /// <param name="options">The options.</param>
+    /// <param name="signer">The signer.</param>
+    /// <param name="capacity">The room to reserve on the first attempt.</param>
+    /// <returns>The signed file.</returns>
+    /// <exception cref="PdfException">The signature never fits, or does not check out.</exception>
+    internal static PdfSigningResult SignWithin(
+        PdfSigningWorkspace workspace,
+        PdfSigningPlanResult planned,
+        PdfSigningOptions options,
+        PdfCertificateSigner signer,
+        int capacity)
+    {
+        var identity = PdfSignerIdentity.From(signer);
+        var attempt = 0;
+        while (true)
+        {
+            attempt++;
+            var prepared = BuildPrepared(workspace, planned, identity, options, capacity, CancellationToken.None);
+            using var keys = prepared.Mac;
+            var attributes = PdfSigningEngine.Attributes(prepared, identity);
+            var signature = signer.Sign(attributes.SignedAttributes, planned.Plan.Digest);
+            var container = Assemble(prepared, attributes, signature, [], CancellationToken.None);
+            if (PdfSigningEngine.TryFinish(prepared, container, attempt, out var needed, CancellationToken.None) is { } result)
+            {
+                return result;
+            }
+
+            capacity = PdfSigningEngine.RetryCapacity(needed, capacity, options.Headroom, attempt);
+        }
+    }
+
+    /// <summary>Signs with a provider, building the file again with more room when the signature does not fit.</summary>
+    /// <param name="workspace">The private copy of the document.</param>
+    /// <param name="planned">The plan.</param>
+    /// <param name="options">The options.</param>
+    /// <param name="provider">Makes the signature value.</param>
+    /// <param name="capacity">The room to reserve on the first attempt.</param>
+    /// <param name="cancellationToken">Cancels the signing.</param>
+    /// <returns>The signed file.</returns>
+    /// <exception cref="PdfException">The signature never fits, or does not check out.</exception>
+    internal static async ValueTask<PdfSigningResult> SignWithinAsync(
+        PdfSigningWorkspace workspace,
+        PdfSigningPlanResult planned,
+        PdfSigningOptions options,
+        IPdfSignatureProvider provider,
+        int capacity,
+        CancellationToken cancellationToken)
+    {
+        var identity = PdfSignerIdentity.From(provider);
+        var attempt = 0;
+        while (true)
+        {
+            attempt++;
+            var prepared = BuildPrepared(workspace, planned, identity, options, capacity, cancellationToken);
+            using var keys = prepared.Mac;
+            var attributes = PdfSigningEngine.Attributes(prepared, identity);
+            var signature = await provider.SignAsync(attributes.SignedAttributes, planned.Plan.Digest, cancellationToken).ConfigureAwait(false);
+            var token = await PdfSigningEngine.StampAsync(options.Timestamp, options.TimestampDigest, signature, cancellationToken).ConfigureAwait(false);
+            var container = Assemble(prepared, attributes, signature, token, cancellationToken);
+            if (PdfSigningEngine.TryFinish(prepared, container, attempt, out var needed, cancellationToken) is { } result)
+            {
+                return result;
+            }
+
+            capacity = PdfSigningEngine.RetryCapacity(needed, capacity, options.Headroom, attempt);
+        }
+    }
+
+    /// <summary>Writes a container into a pending signature's file.</summary>
+    /// <param name="pending">The pending signature.</param>
+    /// <param name="container">The container.</param>
+    /// <param name="cancellationToken">Cancels before contents are written.</param>
+    /// <returns>The result.</returns>
+    /// <exception cref="PdfException">The container does not fit the room reserved.</exception>
+    internal static PdfSigningResult FinishPending(PdfPendingSignature pending, byte[] container, CancellationToken cancellationToken)
+    {
+        // Only one completion writes into the file, and a result is handed out once, because it is the file's own array.
+        // Writing checks the token again, so a cancellation that arrives here releases the claim.
+        pending.Claim();
+        PdfSigningResult? result;
+        int needed;
+        try
+        {
+            result = PdfSigningEngine.TryFinish(pending.Work, container, pending.Attempts, out needed, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            pending.Release();
+            throw;
+        }
+        catch
+        {
+            Discard(pending.Work.Mac);
+            throw;
+        }
+
+        if (result is not null)
+        {
+            Discard(pending.Work.Mac);
+            return result;
+        }
+
+        // Nothing was written, so a smaller value can still finish the signature.
+        pending.Release();
+        var more = (long)needed - pending.ContentsCapacity + PdfSigningOptions.DefaultHeadroom;
+        throw new PdfException(
+            PdfError.Format,
+            $"The signature needs {needed} bytes but {pending.ContentsCapacity} were reserved for it. Prepare the signature again with a Headroom at least {more} bytes larger.");
+    }
+
     /// <summary>Builds the file for a signature.</summary>
     /// <param name="workspace">The private copy of the document; the attempts of one signature share it.</param>
     /// <param name="planned">The plan.</param>
@@ -310,39 +390,8 @@ public static class PdfDocumentSigning
         return prepared.Mac is { } mac ? PdfSigningMac.Attach(mac, prepared.File, container, prepared.ScratchPools, cancellationToken) : container;
     }
 
-    /// <summary>Writes a container into a pending signature's file.</summary>
-    /// <param name="pending">The pending signature.</param>
-    /// <param name="container">The container.</param>
-    /// <param name="cancellationToken">Cancels before contents are written.</param>
-    /// <returns>The result.</returns>
-    /// <exception cref="PdfException">The container does not fit the room reserved.</exception>
-    private static PdfSigningResult FinishPending(PdfPendingSignature pending, byte[] container, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        // Only one completion writes into the file, and a result is handed out once, because it is the file's own array.
-        pending.Claim();
-        PdfSigningResult? result;
-        int needed;
-        try
-        {
-            result = PdfSigningEngine.TryFinish(pending.Work, container, pending.Attempts, out needed, cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            pending.Release();
-            throw;
-        }
-
-        if (result is null)
-        {
-            // Nothing was written, so a smaller value can still finish the signature.
-            pending.Release();
-        }
-
-        var more = needed - pending.ContentsCapacity + PdfSigningOptions.DefaultHeadroom;
-        return result ?? throw new PdfException(
-            PdfError.Format,
-            $"The signature needs {needed} bytes but {pending.ContentsCapacity} were reserved for it. Prepare the signature again with a Headroom at least {more} bytes larger.");
-    }
+    /// <summary>Clears the PDF MAC keys of a signature that is finished with.</summary>
+    /// <param name="mac">The keys, or <see langword="null"/> for a document without a PDF MAC.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Discard(PdfMacKeyMaterial? mac) => mac?.Dispose();
 }

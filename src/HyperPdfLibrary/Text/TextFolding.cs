@@ -45,12 +45,12 @@ internal static class TextFolding
         var writer = new FoldWriter(buffer, capacity);
         try
         {
-            FoldInto(text, options, ref writer);
+            var order = FoldInto(text, options, ref writer);
 
             // Text that folds to itself keeps its own string instead of a copy.
             var result = buffer.AsSpan(0, writer.Count);
             var foldedText = result.SequenceEqual(text) ? text : new string(result);
-            return new(foldedText, writer.CopyMap(), text.Length);
+            return new(foldedText, writer.CopyMap(), text.Length, order);
         }
         finally
         {
@@ -99,12 +99,23 @@ internal static class TextFolding
     {
         var compatibility = (options & PdfTextSearchOptions.FoldCompatibility) != 0;
         var capacity = TextNormalization.DecomposedLength(text, compatibility);
-        var buffer = ArrayPool<char>.Shared.Rent(capacity);
-        var writer = new FoldWriter(buffer, capacity);
+        return FoldRented(text, options, ArrayPool<char>.Shared.Rent(capacity));
+    }
+
+    /// <summary>Folds into a rented buffer, returning it to the pool on error or transferring it to the caller on success.</summary>
+    /// <param name="text">The source characters.</param>
+    /// <param name="options">The folding options.</param>
+    /// <param name="buffer">A character array from the shared pool.</param>
+    /// <returns>The folded text, which owns the buffer until disposed.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">An ASCII run does not fit in the buffer.</exception>
+    /// <exception cref="IndexOutOfRangeException">A folded character does not fit in the buffer.</exception>
+    internal static PooledFold FoldRented(ReadOnlySpan<char> text, PdfTextSearchOptions options, char[] buffer)
+    {
+        var writer = new FoldWriter(buffer, buffer.Length);
         try
         {
-            FoldInto(text, options, ref writer);
-            return new(buffer, writer.Count, writer.TakeMap(), text.Length);
+            var order = FoldInto(text, options, ref writer);
+            return new(buffer, writer.Count, writer.TakeMap(), text.Length, order);
         }
         catch
         {
@@ -147,13 +158,14 @@ internal static class TextFolding
     /// <param name="text">The source text.</param>
     /// <param name="options">The search options.</param>
     /// <param name="writer">Receives the folded characters and their source indexes.</param>
-    private static void FoldInto(ReadOnlySpan<char> text, PdfTextSearchOptions options, ref FoldWriter writer)
+    /// <returns>The prior positions when combining marks changed order, otherwise null.</returns>
+    private static int[]? FoldInto(ReadOnlySpan<char> text, PdfTextSearchOptions options, ref FoldWriter writer)
     {
         // ASCII has no decomposition, no combining mark and no variant to fold, so plain ASCII text is only lower-cased, in one pass.
         if (Ascii.IsValid(text))
         {
             writer.AddAscii(text, options);
-            return;
+            return null;
         }
 
         var compatibility = (options & PdfTextSearchOptions.FoldCompatibility) != 0;
@@ -185,7 +197,7 @@ internal static class TextFolding
             position++;
         }
 
-        writer.Reorder();
+        return writer.Reorder();
     }
 
     /// <summary>Folds a character into a buffer, unless it is dropped.</summary>
@@ -208,20 +220,35 @@ internal static class TextFolding
     /// <summary>Maps typographic and fullwidth variants to the plain character.</summary>
     /// <param name="value">The character.</param>
     /// <returns>The plain character, or the character itself.</returns>
-    private static char FoldCompatibilityVariant(char value) => value switch
+    private static char FoldCompatibilityVariant(char value)
     {
-        >= FullwidthFirst and <= FullwidthLast => (char)(value - FullwidthOffset),
-        _ when IsSpaceVariant(value) => ' ',
-        _ when IsSingleQuoteVariant(value) => '\'',
-        >= '“' and <= '‟' => '"',
-        _ when IsDashVariant(value) => '-',
-        _ => value,
-    };
+        if (value is >= FullwidthFirst and <= FullwidthLast)
+        {
+            return (char)(value - FullwidthOffset);
+        }
+
+        if (IsSpaceVariant(value))
+        {
+            return ' ';
+        }
+
+        if (IsSingleQuoteVariant(value))
+        {
+            return '\'';
+        }
+
+        if (value is >= '“' and <= '‟')
+        {
+            return '"';
+        }
+
+        return IsDashVariant(value) ? '-' : value;
+    }
 
     /// <summary>Determines whether a character is a no-break, typographic or ideographic space.</summary>
     /// <param name="value">The character.</param>
     /// <returns><see langword="true"/> for those spaces.</returns>
-    private static bool IsSpaceVariant(char value) => value is ' ' or (>= ' ' and <= ' ') or ' ' or ' ' or '\u3000';
+    private static bool IsSpaceVariant(char value) => value is '\u00A0' or (>= '\u2000' and <= '\u200A') or '\u202F' or '\u205F' or '\u3000';
 
     /// <summary>Determines whether a character is a curly or low single quote.</summary>
     /// <param name="value">The character.</param>
@@ -231,7 +258,7 @@ internal static class TextFolding
     /// <summary>Determines whether a character is a hyphen, en dash, em dash, bar or minus.</summary>
     /// <param name="value">The character.</param>
     /// <returns><see langword="true"/> for those dashes.</returns>
-    private static bool IsDashVariant(char value) => value is (>= '‐' and <= '―') or '−' or '﹘' or '﹣' or '－';
+    private static bool IsDashVariant(char value) => value is >= '‐' and <= '―' || "−﹘﹣".Contains(value, StringComparison.Ordinal);
 
     /// <summary>
     /// Collects the folded characters of a text and the source index of each. The map is only made once a source character
@@ -328,8 +355,9 @@ internal static class TextFolding
         }
 
         /// <summary>Puts the combining marks of the written characters in canonical order.</summary>
+        /// <returns>The prior positions when marks moved, otherwise null.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal readonly void Reorder() => TextNormalization.Reorder(_chars[..Count], _map is null ? default : _map.AsSpan(0, Count));
+        internal readonly int[]? Reorder() => TextNormalization.ReorderWithPositions(_chars[..Count]);
 
         /// <summary>Copies the map to an array of its own.</summary>
         /// <returns>The map, or <see langword="null"/> when folded characters map to the same indexes.</returns>

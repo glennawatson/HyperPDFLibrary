@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using HyperPdfLibrary.Creation;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Composition;
 
@@ -54,7 +55,7 @@ internal sealed class DocumentLayout : IPager
     public void StartPage(FlowCursor cursor)
     {
         cursor.EndRegion(false);
-        var info = _section!;
+        var info = Required.Value(_section);
         _sectionPage++;
         _display++;
         var page = AddPage(info);
@@ -151,7 +152,7 @@ internal sealed class DocumentLayout : IPager
         }
 
         // Captions give their entry text, and headings, the only other entries, give their text.
-        var text = destination.EntryText ?? destination.Text!;
+        var text = destination.EntryText ?? Required.Value(destination.Text);
         _env.Shared.Current.Entries.Add(new(destination.EntryKind, destination.EntryLevel, text, destination.Name, page.Number, page.Label));
     }
 
@@ -192,15 +193,15 @@ internal sealed class DocumentLayout : IPager
             items.AddRange(new Flattener(_env).Flatten([new PdfEndnoteList { Title = _env.Document.EndnotesTitle }], new(0F, null, null)));
         }
 
-        FlowEngine.Run(items, _cursor!, _cancellationToken);
+        FlowEngine.Run(items, Required.Value(_cursor), _cancellationToken);
 
         // Footnote parts carried past the last line have no content left to make the pages they continue on.
-        while (last && _cursor!.CarriedNotes.Count > 0)
+        while (last && Required.Value(_cursor) is { CarriedNotes.Count: > 0 } carrying)
         {
-            _cursor.BreakPage();
+            carrying.BreakPage();
         }
 
-        _cursor!.EndRegion(info.Section.Columns?.Balance == true);
+        Required.Value(_cursor).EndRegion(info.Section.Columns?.Balance == true);
         info.PageCount = _sectionPage;
     }
 
@@ -303,7 +304,9 @@ internal sealed class DocumentLayout : IPager
     {
         var previous = _env.Shared.Previous;
         var pageCount = previous?.PageCount is > 0 and var known ? known : page.Number;
-        var sectionCount = previous?.GetSectionPageCount(info.Number) is > 0 and var count ? count : _sectionPage;
+
+        // A finished pass counts the pages of every section, so an earlier pass has this one.
+        var sectionCount = previous?.SectionPageCounts[info.Number - 1] ?? _sectionPage;
         _env.Fields = new(_display, info.Setup.PageNumberFormat, pageCount, info.Number, sectionCount, _env.Now, _env.Document.Title, _env.Document.Author)
         {
             PhysicalNumber = page.Number,

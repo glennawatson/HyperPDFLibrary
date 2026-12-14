@@ -38,15 +38,16 @@ internal static class PredictorFilter
         }
 
         // Every PNG predictor value decodes the same way: each row's tag names its filter.
+        var settings = Required.Value(parms);
         var options = new PdfPredictorOptions(
             predictor == TiffPredictor ? PdfImagePredictor.TiffHorizontal : PdfImagePredictor.PngOptimum,
-            parms!.GetInt32(KnownName.Columns, 1),
-            Math.Min(parms.GetInt32(KnownName.Colors, 1), MaxColors),
-            parms.GetInt32(KnownName.BitsPerComponent, ByteBits));
+            settings.GetInt32(KnownName.Columns, 1),
+            Math.Min(settings.GetInt32(KnownName.Colors, 1), MaxColors),
+            settings.GetInt32(KnownName.BitsPerComponent, ByteBits));
         try
         {
             // A row with a PNG filter byte the standard does not define is copied as it is, as other readers do.
-            data.Length = PdfPredictorRows.DecodeAvailable(data.Array!.AsSpan(0, data.Length), options, PdfPredictorRecovery.TreatUnknownPngFiltersAsNone, cancellationToken);
+            data.Length = PdfPredictorRows.DecodeAvailable(Required.Value(data.Array).AsSpan(0, data.Length), options, PdfPredictorRecovery.TreatUnknownPngFiltersAsNone, cancellationToken);
         }
         catch (ArgumentException)
         {

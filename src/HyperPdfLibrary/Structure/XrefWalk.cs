@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using HyperPdfLibrary.IO;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Structure;
 
@@ -44,7 +45,7 @@ internal ref struct XrefWalk
         }
 
         _pendingCount--;
-        offset = _pending![_pendingCount];
+        offset = Required.Value(_pending)[_pendingCount];
         return true;
     }
 

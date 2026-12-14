@@ -27,16 +27,17 @@ internal static class PdfPageOrderHistory
             return;
         }
 
-        // A commit of an edit that changed the page tree left its pages; a redo leaves none, because the edit did not run again.
-        var after = Volatile.Read(ref state.NextPageSet);
-        if (start is null && after is null)
+        // The document notes the pages when it starts a transaction. With none noted this is a redo, which takes the pages
+        // kept for the record, or the commit of a transaction begun on the store, which has none to take.
+        if (start is null)
         {
             Restore(ref state, record, false);
             return;
         }
 
-        var before = start is null ? Volatile.Read(ref state.PageSet) : start.Pages;
-        if (before is not null)
+        // A commit of an edit that changed the page tree left its pages.
+        var after = Volatile.Read(ref state.NextPageSet);
+        if (start.Pages is { } before)
         {
             Orders(ref state).AddOrUpdate(record, new(before.Unmade(), after?.Unmade()));
         }

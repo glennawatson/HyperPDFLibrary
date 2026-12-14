@@ -29,7 +29,7 @@ internal static class PdfLinearizationOutput
         CancellationToken cancellationToken)
     {
         writer.SetRenumbering(plan.Renumbering);
-        PdfCompactWriter.WriteHeader(ref writer, store.Version, false);
+        PdfCompactWriter.WriteHeader(ref writer, PdfVersionRules.Resolve(store, default, false));
         WriteHeader(ref writer, plan, previous, ref current);
         current.FirstXrefOffset = writer.Length;
         using var scratch = PdfTrailerScratch.Rent(store);

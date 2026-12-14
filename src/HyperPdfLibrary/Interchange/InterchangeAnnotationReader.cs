@@ -80,7 +80,7 @@ internal static class InterchangeAnnotationReader
         if (annotation.GetDictionary(KnownName.BS) is { } style)
         {
             result.Width = style.ContainsKey(KnownName.W) ? style.GetSingle(KnownName.W) : null;
-            result.Style = style.GetName(KnownName.S) is { IsNone: false } letter ? annotation.Owner!.Names.GetString(letter) : null;
+            result.Style = style.GetName(KnownName.S) is { IsNone: false } letter ? annotation.RequireOwner().Names.GetString(letter) : null;
             result.Dashes = style.GetArray(KnownName.D) is { } dashes ? ReadNumbers(dashes) : default;
         }
         else if (annotation.GetArray(KnownName.Border) is { Count: >= BorderEntries })
@@ -103,7 +103,7 @@ internal static class InterchangeAnnotationReader
         {
             var number = annotation.GetRaw(KnownName.IRT).AsReference().Number;
             result.InReplyTo = parent.GetText(KnownName.NM) ?? (names.TryGetValue(number, out var generated) ? generated : null);
-            result.ReplyType = annotation.GetName(KnownName.RT).IsNone ? null : annotation.Owner!.Names.GetString(annotation.GetName(KnownName.RT));
+            result.ReplyType = annotation.GetName(KnownName.RT).IsNone ? null : annotation.RequireOwner().Names.GetString(annotation.GetName(KnownName.RT));
         }
 
         result.State = annotation.GetText(KnownName.State);
@@ -127,7 +127,7 @@ internal static class InterchangeAnnotationReader
             return;
         }
 
-        var table = annotation.Owner!.Names;
+        var table = annotation.RequireOwner().Names;
         result.Head = table.GetString(endings.GetName(0));
         result.Tail = table.GetString(endings.GetName(1));
     }
@@ -168,7 +168,7 @@ internal static class InterchangeAnnotationReader
     /// <returns>The file, or <see langword="null"/> when the annotation names a file without carrying it.</returns>
     private static PdfInterchangeAttachment? ReadAttachment(PdfDictionary annotation)
     {
-        if (annotation.GetDictionary(annotation.Owner!.Names.Intern("FS")) is not { } spec
+        if (annotation.GetDictionary(annotation.RequireOwner().Names.Intern("FS")) is not { } spec
             || spec.GetDictionary(KnownName.EF)?.GetStream(KnownName.F) is not { } stream)
         {
             return null;
@@ -176,7 +176,7 @@ internal static class InterchangeAnnotationReader
 
         var name = spec.GetText(KnownName.UF) ?? spec.GetText(KnownName.F) ?? string.Empty;
         var type = stream.Dictionary.GetName(KnownName.Subtype);
-        var mime = type.IsNone ? null : annotation.Owner!.Names.GetString(type);
+        var mime = type.IsNone ? null : annotation.RequireOwner().Names.GetString(type);
         return new(name, stream.DecodeToArray(), spec.GetText(KnownName.Desc), mime);
     }
 

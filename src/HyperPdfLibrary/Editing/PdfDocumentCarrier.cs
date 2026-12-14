@@ -6,7 +6,6 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Objects;
-using HyperPdfLibrary.Writing;
 
 namespace HyperPdfLibrary.Editing;
 
@@ -55,13 +54,11 @@ internal sealed class PdfDocumentCarrier
     /// no longer matches the page is left out (see <see cref="PdfTrapNetworkCopy"/>).
     /// </summary>
     /// <param name="page">The source page.</param>
-    /// <param name="filter">The annotations kept.</param>
     /// <param name="report">Receives what was done with the page's trap network, or <see langword="null"/>.</param>
     /// <returns>The values to copy as the page's <c>/Annots</c>, or <see langword="null"/> when there are none.</returns>
-    internal PdfArray? PrepareAnnotations(PdfPage page, PdfAnnotationFilter filter, PdfPageEditReport? report)
+    internal PdfArray? PrepareAnnotations(PdfPage page, PdfPageEditReport? report)
     {
-        var source = filter == PdfAnnotationFilter.None ? null : page.Dictionary.GetArray(KnownName.Annots);
-        if (source is null)
+        if (page.Dictionary.GetArray(KnownName.Annots) is not { } source)
         {
             return null;
         }
@@ -70,7 +67,7 @@ internal sealed class PdfDocumentCarrier
         var result = new PdfArray(null, source.Count);
         for (var i = 0; i < source.Count; i++)
         {
-            if (source.GetDictionary(i) is { } annotation && PdfPageImporter.Passes(annotation, filter))
+            if (source.GetDictionary(i) is { } annotation)
             {
                 result.Add(PrepareAnnotation(source.GetRaw(i), annotation, first));
             }

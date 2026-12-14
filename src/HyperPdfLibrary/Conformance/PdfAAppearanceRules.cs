@@ -71,7 +71,7 @@ internal static class PdfAAppearanceRules
 
         var normal = appearance.Get(KnownName.N);
         PdfAAnnotations.Require(context, button || normal.Kind == PdfKind.Stream, PdfARule.AnnotationNormalAppearanceStream, annotation);
-        var subdictionary = normal.Kind == PdfKind.Dictionary && HoldsAStream(normal.AsDictionary()!);
+        var subdictionary = normal.Kind == PdfKind.Dictionary && HoldsAStream(normal.RequireDictionary());
         PdfAAnnotations.Require(context, !button || subdictionary, PdfARule.AnnotationButtonAppearanceDictionary, annotation);
     }
 

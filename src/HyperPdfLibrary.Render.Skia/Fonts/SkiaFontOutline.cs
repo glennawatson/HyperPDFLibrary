@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Diagnostics.CodeAnalysis;
 using HyperPdfLibrary.Drawing;
 using SkiaSharp;
 
@@ -26,17 +27,22 @@ internal static class SkiaFontOutline
     private const int QuadraticStep = 2;
 
     /// <summary>Copies a native glyph path without retaining its native lifetime.</summary>
-    /// <param name="path">The borrowed native path.</param>
-    /// <returns>The independent managed path.</returns>
-    internal static PdfPath Convert(SKPath path)
+    /// <param name="path">The borrowed native path, or null for a glyph without an outline.</param>
+    /// <returns>The independent managed path, or null if the glyph has none.</returns>
+    [return: NotNullIfNotNull(nameof(path))]
+    internal static PdfPath? Convert(SKPath? path)
     {
+        if (path is null)
+        {
+            return null;
+        }
+
         var builder = new PdfPathBuilder { FillRule = path.FillType == SKPathFillType.EvenOdd ? PdfPathFillRule.EvenOdd : PdfPathFillRule.Winding };
         using var iterator = path.CreateRawIterator();
         Span<SKPoint> points = stackalloc SKPoint[SegmentPoints];
-        var verb = iterator.Next(points);
-        while (verb != SKPathVerb.Done)
+        while (true)
         {
-            switch (verb)
+            switch (iterator.Next(points))
             {
                 case SKPathVerb.Move:
                     {
@@ -74,16 +80,13 @@ internal static class SkiaFontOutline
                         break;
                     }
 
-                case SKPathVerb.Done:
+                default:
                     {
-                        break;
+                        // Done is the only iterator result that is not a contour command.
+                        return builder.Detach();
                     }
             }
-
-            verb = iterator.Next(points);
         }
-
-        return builder.Detach();
     }
 
     /// <summary>Converts a rational quadratic to managed quadratic segments.</summary>

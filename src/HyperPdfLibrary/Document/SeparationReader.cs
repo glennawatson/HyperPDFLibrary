@@ -107,7 +107,7 @@ internal static class SeparationReader
         }
 
         var space = SeparationReader.ReadSpace(state, index, info.Get(KnownName.ColorSpace));
-        var spaceColorants = space.Colorants ?? [];
+        var spaceColorants = Required.Value(space.Colorants);
         if (colorant is not null && space.Kind != PdfSeparationSpaceKind.None && Array.IndexOf(spaceColorants, colorant) < 0)
         {
             state.Report(index, PdfSeparationProblem.ColorantMismatch);
@@ -300,7 +300,7 @@ internal static class SeparationReader
     private static void CheckSameArray(SeparationReadState state, SeparationEntry entry, SeparationEntry creator)
     {
         // A member without a usable array was reported when it was read.
-        if (ReferenceEquals(entry, creator) || ReferenceEquals(entry.PagesArray, creator.PagesArray) || entry.Members is not { } members)
+        if (ReferenceEquals(entry.PagesArray, creator.PagesArray) || entry.Members is not { } members)
         {
             return;
         }

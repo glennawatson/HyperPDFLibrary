@@ -324,8 +324,15 @@ internal static class ContentPaths
         inner.BlendMode = PdfBlendMode.Normal;
         inner.SoftMask = null;
         self.Device.BeginGroup(group);
-        ContentPainting.Fill(self, path, evenOdd, ref inner);
-        ContentPainting.Stroke(self, path, ref inner);
-        self.Device.EndGroup(group);
+        try
+        {
+            ContentPainting.Fill(self, path, evenOdd, ref inner);
+            ContentPainting.Stroke(self, path, ref inner);
+        }
+        finally
+        {
+            // A damaged paint fails only its operator, so the group it opened must still be closed.
+            self.Device.EndGroup(group);
+        }
     }
 }

@@ -45,12 +45,7 @@ internal sealed class ScratchObjects<T> : ScratchPoolBase
             return false;
         }
 
-        // The owner may have closed and emptied the slots between the check and the offer; empty them again so the item is not stranded.
-        if (_owner.IsClosed)
-        {
-            Trim();
-        }
-
+        TrimIfClosed(_owner);
         return true;
     }
 

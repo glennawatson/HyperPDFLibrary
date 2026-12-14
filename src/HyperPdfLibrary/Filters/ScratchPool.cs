@@ -6,6 +6,7 @@ using System.Buffers;
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Filters;
 
@@ -18,7 +19,7 @@ namespace HyperPdfLibrary.Filters;
 /// </summary>
 /// <typeparam name="T">The element type.</typeparam>
 [DebuggerDisplay("ScratchPool: {_count} large arrays")]
-internal sealed class ScratchPool<T> : ScratchPoolBase
+public sealed class ScratchPool<T> : ScratchPoolBase
 {
     /// <summary>The bytes up to which a request is served by the shared pool.</summary>
     private const long LargeBytes = 64L * 1024;
@@ -57,24 +58,27 @@ internal sealed class ScratchPool<T> : ScratchPoolBase
     /// <summary>Rents an array of at least the given length. Its contents are not defined.</summary>
     /// <param name="minimumLength">The least length.</param>
     /// <returns>The array; give it back with <see cref="Return(T[])"/>.</returns>
-    internal T[] Rent(int minimumLength) => minimumLength <= SharedElements
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="minimumLength"/> is negative.</exception>
+    public T[] Rent(int minimumLength) => minimumLength <= SharedElements
         ? ArrayPool<T>.Shared.Rent(minimumLength)
         : Take(minimumLength) ?? Allocate(RoundUp(minimumLength));
 
     /// <summary>Returns a rented array.</summary>
     /// <param name="array">The array.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="array"/> is <see langword="null"/>.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal void Return(T[] array) => Return(array, false);
+    public void Return(T[] array) => Return(array, false);
 
     /// <summary>Returns a rented array.</summary>
     /// <param name="array">The array.</param>
     /// <param name="clearArray">Whether to clear the array first; arrays of references are always cleared.</param>
-    internal void Return(T[] array, bool clearArray)
+    /// <exception cref="ArgumentNullException"><paramref name="array"/> is <see langword="null"/>.</exception>
+    public void Return(T[] array, bool clearArray)
     {
         ArgumentNullException.ThrowIfNull(array);
         if (array.Length <= SharedElements)
         {
-            ArrayPool<T>.Shared.Return(array, clearArray);
+            ArrayPool<T>.Shared.Return(array, clearArray || HoldsReferences);
             return;
         }
 
@@ -131,7 +135,7 @@ internal sealed class ScratchPool<T> : ScratchPoolBase
     /// <returns>The array, or <see langword="null"/> when none fits.</returns>
     private T[]? Take(int length)
     {
-        var limit = length + (length >> WasteShift);
+        var limit = (long)length + (length >> WasteShift);
         lock (_owner.Gate)
         {
             if (_slots is not { } slots)
@@ -142,7 +146,7 @@ internal sealed class ScratchPool<T> : ScratchPoolBase
             var best = -1;
             for (var i = 0; i < slots.Length; i++)
             {
-                if (slots[i] is { } candidate && candidate.Length >= length && candidate.Length <= limit && (best < 0 || candidate.Length < slots[best]!.Length))
+                if (slots[i] is { } candidate && candidate.Length >= length && candidate.Length <= limit && (best < 0 || candidate.Length < Required.Value(slots[best]).Length))
                 {
                     best = i;
                 }
@@ -153,7 +157,7 @@ internal sealed class ScratchPool<T> : ScratchPoolBase
                 return null;
             }
 
-            var array = slots[best]!;
+            var array = Required.Value(slots[best]);
             slots[best] = null;
             _count--;
             _owner.Release((long)array.Length * ElementBytes);

@@ -81,7 +81,7 @@ action.Int("Flags", 0)),
     {
         var parts = new List<string>();
         var visited = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
-        for (var node = field; node is not null && parts.Count < PdfDocumentContent.MaxFieldDepth && visited.Add(node); node = node.GetDictionary(KnownName.Parent))
+        for (var node = field; node is not null && visited.Count < PdfDocumentContent.MaxFieldDepth && visited.Add(node); node = node.GetDictionary(KnownName.Parent))
         {
             if (node.GetText(KnownName.T) is { Length: > 0 } partial)
             {

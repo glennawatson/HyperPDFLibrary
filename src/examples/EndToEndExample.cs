@@ -13,7 +13,7 @@ using HyperPdfLibrary.IO;
 using HyperPdfLibrary.Render.Managed;
 using HyperPdfLibrary.Rendering;
 
-namespace HyperPdf.Examples;
+namespace HyperPdfLibrary.Examples;
 
 /// <summary>Creates a PDF with bundled fonts, raster images and flow blocks, then renders it to PNG on the CPU.</summary>
 public static class EndToEndExample
@@ -131,10 +131,10 @@ public static class EndToEndExample
     /// <returns>The saved PDF bytes.</returns>
     public static byte[] CreateDocumentBytes(CancellationToken cancellationToken)
     {
-        var creator = new PdfDocumentCreator(new() { Title = "HyperPDF End-to-End Example", Author = "HyperPDF", Language = "en-AU", Tagged = true, UaClaim = PdfUaConformance.Part2 });
+        var creator = new PdfDocumentCreator(new() { Title = "HyperPdfLibrary End-to-End Example", Author = "HyperPdfLibrary", Language = "en-AU", Tagged = true, UaClaim = PdfUaConformance.Part2 });
         var style = PdfFlowTableStyle.Report;
         var footerRule = new PdfStroke(RuleRed, RuleGreen, RuleBlue, RuleThickness);
-        var footer = new PdfPageBand([new PdfPageBandText("HyperPDF"), new PdfPageBandText("Page {page} of {pages}") { Alignment = PdfTableAlignment.Right }]) { Rule = footerRule };
+        var footer = new PdfPageBand([new PdfPageBandText("HyperPdfLibrary"), new PdfPageBandText("Page {page} of {pages}") { Alignment = PdfTableAlignment.Right }]) { Rule = footerRule };
         var options = creator.CreateFlowOptions(PdfBundledFontFamily.Sans, PdfBundledFontFamily.Serif) with
         {
             BodyColor = style.BodyTextColor,
@@ -146,7 +146,7 @@ public static class EndToEndExample
 
         PdfFlowBlock[] blocks =
         [
-            new PdfFlowHeading(1, "HyperPDF End-to-End Report"),
+            new PdfFlowHeading(1, "HyperPdfLibrary End-to-End Report"),
             new PdfFlowRule { Thickness = RuleThickness, Color = new(RuleRed, RuleGreen, RuleBlue) },
             new PdfFlowParagraph("This document was created with PdfDocumentCreator and PdfTextFlow, including a raster image, a horizontal rule, and an available-width table."),
             new PdfFlowImage(bannerImage, "Decorative blue banner", BannerDisplayWidth) { Alignment = PdfTableAlignment.Center, Fit = PdfFlowImageFit.ScaleToPage },

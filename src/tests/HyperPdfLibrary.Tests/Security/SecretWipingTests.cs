@@ -41,11 +41,11 @@ public sealed class SecretWipingTests
     [Test]
     public async Task WipedMacKeyMaterialIsZero()
     {
-        var keys = new PdfMacKeyMaterial(RandomNumberGenerator.GetBytes(Aes128KeyLength), RandomNumberGenerator.GetBytes(Aes128KeyLength));
+        var fileKey = RandomNumberGenerator.GetBytes(Aes128KeyLength);
+        var salt = RandomNumberGenerator.GetBytes(Aes128KeyLength);
+        new PdfMacKeyMaterial(fileKey, salt).Dispose();
 
-        keys.Wipe();
-
-        await Assert.That(keys.FileKey.AsSpan().IndexOfAnyExcept((byte)0)).IsEqualTo(-1);
-        await Assert.That(keys.Salt.AsSpan().IndexOfAnyExcept((byte)0)).IsEqualTo(-1);
+        await Assert.That(fileKey.AsSpan().IndexOfAnyExcept((byte)0)).IsEqualTo(-1);
+        await Assert.That(salt.AsSpan().IndexOfAnyExcept((byte)0)).IsEqualTo(-1);
     }
 }

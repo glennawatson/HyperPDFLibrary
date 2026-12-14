@@ -15,7 +15,7 @@ internal static class FlowEngine
     /// <summary>Places items one after another.</summary>
     /// <param name="items">The items, in order.</param>
     /// <param name="cursor">The cursor, which moves down as items are placed.</param>
-    /// <param name="cancellationToken">Cancels the layout between items.</param>
+    /// <param name="cancellationToken">Cancels the layout between items and pages.</param>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     internal static void Run(List<Flowable> items, FlowCursor cursor, CancellationToken cancellationToken)
     {
@@ -27,11 +27,11 @@ internal static class FlowEngine
             var columns = cursor.Columns;
             if (item.Block is { SpanColumns: true } && cursor.CanPage && columns is { Count: > 1 })
             {
-                PlaceAcrossColumns(items, i, cursor, columns);
+                PlaceAcrossColumns(items, i, cursor, columns, cancellationToken);
                 continue;
             }
 
-            Place(items, i, cursor);
+            Place(items, i, cursor, cancellationToken);
         }
     }
 
@@ -56,12 +56,13 @@ internal static class FlowEngine
     /// <param name="index">The place of the item.</param>
     /// <param name="cursor">The cursor.</param>
     /// <param name="columns">The columns the section is in.</param>
-    private static void PlaceAcrossColumns(List<Flowable> items, int index, FlowCursor cursor, PdfColumns columns)
+    /// <param name="cancellationToken">Cancels the layout between pages.</param>
+    private static void PlaceAcrossColumns(List<Flowable> items, int index, FlowCursor cursor, PdfColumns columns, CancellationToken cancellationToken)
     {
         cursor.EndRegion(cursor.Region is not null);
         cursor.Columns = null;
         cursor.StartRegion(cursor.Y);
-        Place(items, index, cursor);
+        Place(items, index, cursor, cancellationToken);
         cursor.EndRegion(false);
         cursor.Columns = columns;
         cursor.StartRegion(cursor.Y - items[index].SpaceAfter);
@@ -71,7 +72,8 @@ internal static class FlowEngine
     /// <param name="items">The items.</param>
     /// <param name="index">The place of the item.</param>
     /// <param name="cursor">The cursor.</param>
-    private static void Place(List<Flowable> items, int index, FlowCursor cursor)
+    /// <param name="cancellationToken">Cancels the layout between pages.</param>
+    private static void Place(List<Flowable> items, int index, FlowCursor cursor, CancellationToken cancellationToken)
     {
         var item = items[index];
         if (item.KeepWithNext && cursor.CanPage)
@@ -80,7 +82,7 @@ internal static class FlowEngine
         }
 
         cursor.ApplySpace(item.SpaceBefore);
-        PlaceWhole(item, cursor);
+        PlaceWhole(item, cursor, cancellationToken);
         cursor.PendingSpace = item.SpaceAfter;
     }
 
@@ -112,12 +114,14 @@ internal static class FlowEngine
     /// <summary>Places an item, starting new columns and pages until all of it is placed.</summary>
     /// <param name="item">The item.</param>
     /// <param name="cursor">The cursor.</param>
+    /// <param name="cancellationToken">Cancels the layout between pages.</param>
     /// <exception cref="InvalidOperationException">The item cannot be placed.</exception>
-    private static void PlaceWhole(Flowable item, FlowCursor cursor)
+    private static void PlaceWhole(Flowable item, FlowCursor cursor, CancellationToken cancellationToken)
     {
         var first = true;
         for (var pages = 0; pages <= MaximumPagesPerItem; pages++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var page = cursor.Page;
             var start = page.Commands.Count;
             var top = cursor.Y;

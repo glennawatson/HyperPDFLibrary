@@ -71,5 +71,5 @@ public sealed record PdfRenderQuality
     public bool UsesGlyphMasks => GlyphMasks || TextHinting != PdfTextHinting.None || EffectiveTextContrast > 0 || TextEdges == PdfTextEdges.Lcd;
 
     /// <summary>Gets a value indicating whether the recording needs to know the exact page-to-device matrix.</summary>
-    internal bool NeedsDeviceMatrix => StrokeAdjustment != PdfStrokeAdjustment.Off || MinimumLineWidth > 0 || UsesGlyphMasks;
+    internal bool NeedsDeviceMatrix => StrokeAdjustment != PdfStrokeAdjustment.Off || EffectiveMinimumLineWidth > 0 || UsesGlyphMasks;
 }

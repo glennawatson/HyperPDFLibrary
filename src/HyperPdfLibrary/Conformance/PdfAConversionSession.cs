@@ -66,9 +66,6 @@ internal sealed class PdfAConversionSession
     /// <summary>Gets a value indicating whether a problem has stopped the conversion.</summary>
     internal bool HasProblems => _problems.Count > 0;
 
-    /// <summary>Gets a value indicating whether the level needs Unicode for every character: levels A and U.</summary>
-    internal bool NeedsUnicode => PdfALevels.Conformance(Level) is "A" or "U";
-
     /// <summary>Records a change.</summary>
     /// <param name="description">What changed, in plain words.</param>
     /// <param name="rules">The rules the change answers; the first one the level applies gives the clause.</param>

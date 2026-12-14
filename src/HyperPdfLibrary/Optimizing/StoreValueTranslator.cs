@@ -33,7 +33,7 @@ internal readonly ref struct StoreValueTranslator(PdfObjectStore source, PdfObje
             }
         }
 
-        target.Trailer.Set(KnownName.Root, source.Trailer.GetRaw(KnownName.Root));
+        target.Trailer.Set(KnownName.Root, Copy(source.Trailer.GetRaw(KnownName.Root), 0));
         target.Trailer.Set(KnownName.Info, Copy(source.Trailer.GetRaw(KnownName.Info), 0));
 
         // The target reads with the key already known, so it would decrypt the /Encrypt dictionary's own strings; take
@@ -52,9 +52,9 @@ internal readonly ref struct StoreValueTranslator(PdfObjectStore source, PdfObje
     private PdfValue Copy(PdfValue value, int depth) => depth > PdfLimits.MaxNesting ? PdfValue.Null : value.Kind switch
     {
         PdfKind.Name => PdfValue.FromName(Name(value.AsName())),
-        PdfKind.Array => PdfValue.FromArray(CopyArray(value.AsArray()!, depth + 1)),
-        PdfKind.Dictionary => PdfValue.FromDictionary(CopyDictionary(value.AsDictionary()!, depth + 1)),
-        PdfKind.Stream => PdfValue.FromStream(CopyStream(value.AsStream()!, depth + 1)),
+        PdfKind.Array => PdfValue.FromArray(CopyArray(value.RequireArray(), depth + 1)),
+        PdfKind.Dictionary => PdfValue.FromDictionary(CopyDictionary(value.RequireDictionary(), depth + 1)),
+        PdfKind.Stream => PdfValue.FromStream(CopyStream(value.RequireStream(), depth + 1)),
         _ => value,
     };
 

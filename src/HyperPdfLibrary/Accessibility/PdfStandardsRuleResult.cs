@@ -6,7 +6,7 @@ using System.Diagnostics;
 
 namespace HyperPdfLibrary.Accessibility;
 
-/// <summary>One rule of a profile and what HyperPdf found for a document.</summary>
+/// <summary>One rule of a profile and what HyperPdfLibrary found for a document.</summary>
 /// <param name="Rule">The rule.</param>
 /// <param name="Status">The result.</param>
 [DebuggerDisplay("PdfStandardsRuleResult: {Rule.Clause}:{Rule.TestNumber} {Status}")]

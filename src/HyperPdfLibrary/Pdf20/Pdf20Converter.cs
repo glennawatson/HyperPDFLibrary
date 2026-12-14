@@ -110,6 +110,22 @@ public static class Pdf20Converter
         return output.Result;
     }
 
+    /// <summary>Accepts a written copy only if it reopens with its expected header, page count and document information.</summary>
+    /// <param name="session">The conversion whose changes and problems are reported.</param>
+    /// <param name="file">The writer's output.</param>
+    /// <param name="pageCount">The page count before conversion.</param>
+    /// <returns>The result and, only if the check passed, the output bytes.</returns>
+    internal static Pdf20ConversionOutput CheckWritten(Pdf20ConversionSession session, byte[] file, int pageCount)
+    {
+        if (IsPdf20Copy(file, pageCount))
+        {
+            return new(new(session.GetChanges(), []), file);
+        }
+
+        session.Refuse("7.5", "The finished copy did not pass its own check, so it was not saved.");
+        return Stopped(session);
+    }
+
     /// <summary>Converts a document, returning the file only when it passed.</summary>
     /// <param name="document">The document.</param>
     /// <param name="options">What the copy may drop.</param>
@@ -147,13 +163,7 @@ public static class Pdf20Converter
     private static Pdf20ConversionOutput Write(Pdf20ConversionSession session, int pageCount, bool removeEncryption)
     {
         var file = PdfCompactWriter.SaveUnchecked(session.Store, new(true, removeEncryption));
-        if (IsPdf20Copy(file, pageCount))
-        {
-            return new(new(session.GetChanges(), []), file);
-        }
-
-        session.Refuse("7.5", "The finished copy did not pass HyperPDF's own check, so it was not saved.");
-        return Stopped(session);
+        return CheckWritten(session, file, pageCount);
     }
 
     /// <summary>Builds the outcome of a conversion that stopped.</summary>
@@ -197,8 +207,9 @@ public static class Pdf20Converter
     {
         using var written = PdfDocumentReader.Open(file, null);
         var info = StoreReading.Resolve(written.Objects, written.Objects.Trailer.GetRaw(KnownName.Info)).AsDictionary();
-        return file.AsSpan().StartsWith("%PDF-2.0"u8)
-            && string.Equals(written.Objects.Version, Pdf20ConversionVersion.Version, StringComparison.Ordinal)
+
+        // The reader accepts the first three version characters. A newly written header must end at 2.0.
+        return (file.AsSpan().StartsWith("%PDF-2.0\n"u8) || file.AsSpan().StartsWith("%PDF-2.0\r"u8))
             && written.PageCount == pageCount
             && (info is null || Pdf20InfoMapping.OnlyDates(info));
     }

@@ -64,37 +64,36 @@ internal static class XfdfNames
     /// <summary>The XHTML namespace rich text uses.</summary>
     internal const string Xhtml = "http://www.w3.org/1999/xhtml";
 
-    /// <summary>The length of a 3-character lookup name.</summary>
-    private const int NameLength3 = 3;
+    /// <summary>The exact PDF names and the XFDF elements that represent them.</summary>
+    private static readonly Dictionary<string, string> Elements = new(StringComparer.Ordinal)
+    {
+        ["Text"] = "text",
+        ["Highlight"] = "highlight",
+        ["Underline"] = "underline",
+        ["StrikeOut"] = "strikeout",
+        ["Squiggly"] = "squiggly",
+        ["Ink"] = "ink",
+        ["Square"] = "square",
+        ["Circle"] = "circle",
+        ["Line"] = "line",
+        ["Polygon"] = "polygon",
+        ["PolyLine"] = "polyline",
+        ["FreeText"] = "freetext",
+        ["Stamp"] = "stamp",
+        ["Caret"] = "caret",
+        ["FileAttachment"] = "fileattachment",
+    };
 
-    /// <summary>The length of a 4-character lookup name.</summary>
-    private const int NameLength4 = 4;
-
-    /// <summary>The length of a 5-character lookup name.</summary>
-    private const int NameLength5 = 5;
-
-    /// <summary>The length of a 6-character lookup name.</summary>
-    private const int NameLength6 = 6;
-
-    /// <summary>The length of a 7-character lookup name.</summary>
-    private const int NameLength7 = 7;
-
-    /// <summary>The length of a 8-character lookup name.</summary>
-    private const int NameLength8 = 8;
-
-    /// <summary>The length of a 9-character lookup name.</summary>
-    private const int NameLength9 = 9;
-
-    /// <summary>The length of a 14-character lookup name.</summary>
-    private const int NameLength14 = 14;
+    /// <summary>The reverse lookup is case insensitive for XML input, unlike the PDF lookup.</summary>
+    private static readonly Dictionary<string, string> Subtypes = CreateSubtypes();
 
     /// <summary>Finds the PDF subtype an annotation element stands for.</summary>
     /// <param name="element">The element's local name.</param>
     /// <param name="subtype">The PDF subtype.</param>
     /// <returns><see langword="true"/> when the element is an annotation this library carries.</returns>
-    internal static bool TryGetSubtype(string element, out string subtype)
+    internal static bool TryGetSubtype(string? element, out string subtype)
     {
-        subtype = FindSubtype(element);
+        subtype = Subtypes.GetValueOrDefault(element ?? string.Empty, string.Empty);
         return subtype.Length > 0;
     }
 
@@ -102,127 +101,22 @@ internal static class XfdfNames
     /// <param name="subtype">The PDF subtype.</param>
     /// <param name="element">The element's name.</param>
     /// <returns><see langword="true"/> when the subtype has an element.</returns>
-    internal static bool TryGetElement(string subtype, out string element)
+    internal static bool TryGetElement(string? subtype, out string element)
     {
-        element = FindElement(subtype);
+        element = Elements.GetValueOrDefault(subtype ?? string.Empty, string.Empty);
         return element.Length > 0;
     }
 
-    /// <summary>Finds an annotation element by PDF subtype.</summary>
-    /// <param name="subtype">The case-sensitive PDF subtype.</param>
-    /// <returns>The element name, or an empty string.</returns>
-    private static string FindElement(string subtype) => subtype switch
+    /// <summary>Indexes each supported element under its XML spelling.</summary>
+    /// <returns>The case-insensitive element-to-subtype mapping.</returns>
+    private static Dictionary<string, string> CreateSubtypes()
     {
-        "Text" => "text",
-        "Highlight" => "highlight",
-        "Underline" => "underline",
-        "StrikeOut" => "strikeout",
-        "Squiggly" => "squiggly",
-        "Ink" => "ink",
-        "Square" => "square",
-        "Circle" => "circle",
-        "Line" => "line",
-        "Polygon" => "polygon",
-        "PolyLine" => "polyline",
-        "FreeText" => "freetext",
-        "Stamp" => "stamp",
-        "Caret" => "caret",
-        "FileAttachment" => "fileattachment",
-        _ => string.Empty,
-    };
+        var result = new Dictionary<string, string>(Elements.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var mapping in Elements)
+        {
+            result.Add(mapping.Value, mapping.Key);
+        }
 
-    /// <summary>Finds the PDF subtype of an annotation element.</summary>
-    /// <param name="name">The local name, compared without regard to case.</param>
-    /// <returns>The matched value or the fallback.</returns>
-    private static string FindSubtype(ReadOnlySpan<char> name) => name.Length switch
-    {
-        NameLength3 => FindSubtypeLength3(name),
-        NameLength4 => FindSubtypeLength4(name),
-        NameLength5 => FindSubtypeLength5(name),
-        NameLength6 => FindSubtypeLength6(name),
-        NameLength7 => FindSubtypeLength7(name),
-        NameLength8 => FindSubtypeLength8(name),
-        NameLength9 => FindSubtypeLength9(name),
-        NameLength14 => FindSubtypeLength14(name),
-        _ => string.Empty,
-    };
-
-    /// <summary>Finds the PDF subtype of an annotation element.</summary>
-    /// <param name="name">The local name, compared without regard to case.</param>
-    /// <returns>The matched value or the fallback.</returns>
-    private static string FindSubtypeLength3(ReadOnlySpan<char> name) => name switch
-    {
-        var key when key.Equals("ink", StringComparison.OrdinalIgnoreCase) => "Ink",
-        _ => string.Empty,
-    };
-
-    /// <summary>Finds the PDF subtype of an annotation element.</summary>
-    /// <param name="name">The local name, compared without regard to case.</param>
-    /// <returns>The matched value or the fallback.</returns>
-    private static string FindSubtypeLength4(ReadOnlySpan<char> name) => name switch
-    {
-        var key when key.Equals("text", StringComparison.OrdinalIgnoreCase) => "Text",
-        var key when key.Equals("line", StringComparison.OrdinalIgnoreCase) => "Line",
-        _ => string.Empty,
-    };
-
-    /// <summary>Finds the PDF subtype of an annotation element.</summary>
-    /// <param name="name">The local name, compared without regard to case.</param>
-    /// <returns>The matched value or the fallback.</returns>
-    private static string FindSubtypeLength5(ReadOnlySpan<char> name) => name switch
-    {
-        var key when key.Equals("stamp", StringComparison.OrdinalIgnoreCase) => "Stamp",
-        var key when key.Equals("caret", StringComparison.OrdinalIgnoreCase) => "Caret",
-        _ => string.Empty,
-    };
-
-    /// <summary>Finds the PDF subtype of an annotation element.</summary>
-    /// <param name="name">The local name, compared without regard to case.</param>
-    /// <returns>The matched value or the fallback.</returns>
-    private static string FindSubtypeLength6(ReadOnlySpan<char> name) => name switch
-    {
-        var key when key.Equals("square", StringComparison.OrdinalIgnoreCase) => "Square",
-        var key when key.Equals("circle", StringComparison.OrdinalIgnoreCase) => "Circle",
-        _ => string.Empty,
-    };
-
-    /// <summary>Finds the PDF subtype of an annotation element.</summary>
-    /// <param name="name">The local name, compared without regard to case.</param>
-    /// <returns>The matched value or the fallback.</returns>
-    private static string FindSubtypeLength7(ReadOnlySpan<char> name) => name switch
-    {
-        var key when key.Equals("polygon", StringComparison.OrdinalIgnoreCase) => "Polygon",
-        _ => string.Empty,
-    };
-
-    /// <summary>Finds the PDF subtype of an annotation element.</summary>
-    /// <param name="name">The local name, compared without regard to case.</param>
-    /// <returns>The matched value or the fallback.</returns>
-    private static string FindSubtypeLength8(ReadOnlySpan<char> name) => name switch
-    {
-        var key when key.Equals("squiggly", StringComparison.OrdinalIgnoreCase) => "Squiggly",
-        var key when key.Equals("polyline", StringComparison.OrdinalIgnoreCase) => "PolyLine",
-        var key when key.Equals("freetext", StringComparison.OrdinalIgnoreCase) => "FreeText",
-        _ => string.Empty,
-    };
-
-    /// <summary>Finds the PDF subtype of an annotation element.</summary>
-    /// <param name="name">The local name, compared without regard to case.</param>
-    /// <returns>The matched value or the fallback.</returns>
-    private static string FindSubtypeLength9(ReadOnlySpan<char> name) => name switch
-    {
-        var key when key.Equals("highlight", StringComparison.OrdinalIgnoreCase) => "Highlight",
-        var key when key.Equals("underline", StringComparison.OrdinalIgnoreCase) => "Underline",
-        var key when key.Equals("strikeout", StringComparison.OrdinalIgnoreCase) => "StrikeOut",
-        _ => string.Empty,
-    };
-
-    /// <summary>Finds the PDF subtype of an annotation element.</summary>
-    /// <param name="name">The local name, compared without regard to case.</param>
-    /// <returns>The matched value or the fallback.</returns>
-    private static string FindSubtypeLength14(ReadOnlySpan<char> name) => name switch
-    {
-        var key when key.Equals("fileattachment", StringComparison.OrdinalIgnoreCase) => "FileAttachment",
-        _ => string.Empty,
-    };
+        return result;
+    }
 }

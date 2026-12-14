@@ -187,11 +187,12 @@ internal static class SemanticMarkdownWriter
 
     /// <summary>Gets a node's inline content as Markdown, with links only for safe addresses.</summary>
     /// <param name="node">The node.</param>
+    /// <param name="omitLabel">Whether Markdown's list marker supplies this item's label.</param>
     /// <returns>The Markdown.</returns>
-    private static string Inline(PdfSemanticNode node)
+    private static string Inline(PdfSemanticNode node, bool omitLabel = false)
     {
         var text = new StringBuilder();
-        foreach (var piece in SemanticInline.Read(node))
+        foreach (var piece in SemanticInline.Read(node, omitLabel))
         {
             var escaped = Escape(piece.Text);
             _ = piece.Uri is { } uri && SemanticInline.IsSafe(uri)
@@ -236,7 +237,7 @@ internal static class SemanticMarkdownWriter
         var body = SemanticInline.GetItemBody(item, out var inlineOnly);
         if (inlineOnly)
         {
-            _ = output.Append(Inline(item));
+            _ = output.Append(Inline(item, true));
             return;
         }
 

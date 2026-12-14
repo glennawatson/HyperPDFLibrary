@@ -5,6 +5,7 @@
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using HyperPdfLibrary.Drawing;
 using HyperPdfLibrary.Render.Managed.Raster;
 
 namespace HyperPdfLibrary.Render.Managed.Images;
@@ -49,19 +50,36 @@ internal sealed class ImageShader
     /// <summary>Whether neighbouring image pixels are mixed.</summary>
     private bool _smooth;
 
+    /// <summary>The tiling mode along the horizontal axis.</summary>
+    private PdfShaderTileMode _horizontal;
+
+    /// <summary>The tiling mode along the vertical axis.</summary>
+    private PdfShaderTileMode _vertical;
+
     /// <summary>Sets what the shader paints.</summary>
     /// <param name="image">The image.</param>
     /// <param name="toImage">The matrix from device pixels to image pixels.</param>
     /// <param name="tint">The premultiplied colour a stencil mask paints with.</param>
     /// <param name="alpha">How opaque a colour image is, where 255 is fully.</param>
     /// <param name="smooth">Whether neighbouring image pixels are mixed.</param>
-    internal void Set(ManagedRenderImage image, Matrix3x2 toImage, uint tint, uint alpha, bool smooth)
+    /// <param name="horizontal">The tiling mode along a row.</param>
+    /// <param name="vertical">The tiling mode across rows.</param>
+    internal void Set(
+        ManagedRenderImage image,
+        Matrix3x2 toImage,
+        uint tint,
+        uint alpha,
+        bool smooth,
+        PdfShaderTileMode horizontal = PdfShaderTileMode.Clamp,
+        PdfShaderTileMode vertical = PdfShaderTileMode.Clamp)
     {
         _image = image;
         _toImage = toImage;
         _tint = tint;
         _alpha = alpha;
         _smooth = smooth;
+        _horizontal = horizontal;
+        _vertical = vertical;
     }
 
     /// <summary>Works out the colours of a run of pixels on one line.</summary>
@@ -87,35 +105,45 @@ internal sealed class ImageShader
         }
     }
 
-    /// <summary>Reads the image pixel a position falls in.</summary>
-    /// <param name="image">The image.</param>
-    /// <param name="position">The position in image pixels.</param>
-    /// <returns>The pixel.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static uint Nearest(ManagedRenderImage image, Vector2 position) =>
-        image.Read(Math.Clamp((int)MathF.Floor(position.X), 0, image.Width - 1), Math.Clamp((int)MathF.Floor(position.Y), 0, image.Height - 1));
-
-    /// <summary>Mixes the four image pixels around a position.</summary>
-    /// <param name="image">The image.</param>
-    /// <param name="position">The position in image pixels.</param>
-    /// <returns>The mixed pixel.</returns>
-    private static uint Mixed(ManagedRenderImage image, Vector2 position)
+    /// <summary>Resolves an integer pixel index under one axis's tiling rule.</summary>
+    /// <param name="index">The floored source coordinate.</param>
+    /// <param name="length">The number of pixels along the axis.</param>
+    /// <param name="mode">How pixels beyond the edge are sampled.</param>
+    /// <returns>The mapped index, or -1 for a transparent sample.</returns>
+    private static int Coordinate(double index, int length, PdfShaderTileMode mode)
     {
-        // Pixel centres are at half positions, so the four neighbours are found half a pixel back.
-        var u = position.X - Half;
-        var v = position.Y - Half;
-        var left = MathF.Floor(u);
-        var top = MathF.Floor(v);
-        var x0 = Math.Clamp((int)left, 0, image.Width - 1);
-        var y0 = Math.Clamp((int)top, 0, image.Height - 1);
-        var x1 = Math.Min(x0 + 1, image.Width - 1);
-        var y1 = Math.Min(y0 + 1, image.Height - 1);
-        var across = (uint)Math.Clamp((u - left) * WeightSteps, 0F, WeightSteps);
-        var down = (uint)Math.Clamp((v - top) * WeightSteps, 0F, WeightSteps);
-        var upper = Lerp(image.Read(x0, y0), image.Read(x1, y0), across);
-        var lower = Lerp(image.Read(x0, y1), image.Read(x1, y1), across);
-        return Lerp(upper, lower, down);
+        if (index >= 0 && index < length)
+        {
+            return (int)index;
+        }
+
+        if (!double.IsFinite(index) || mode == PdfShaderTileMode.Decal)
+        {
+            return -1;
+        }
+
+        if (mode == PdfShaderTileMode.Clamp)
+        {
+            return index < 0 ? 0 : length - 1;
+        }
+
+        var period = mode == PdfShaderTileMode.Mirror ? (long)length + length : length;
+        var wrapped = (long)(index % period);
+        if (wrapped < 0)
+        {
+            wrapped += period;
+        }
+
+        return (int)(wrapped < length ? wrapped : period - 1 - wrapped);
     }
+
+    /// <summary>Reads a mapped pixel or returns transparent black for a decal border.</summary>
+    /// <param name="image">The sampled image.</param>
+    /// <param name="x">The mapped column.</param>
+    /// <param name="y">The mapped row.</param>
+    /// <returns>The premultiplied pixel.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint Sample(ManagedRenderImage image, int x, int y) => x < 0 || y < 0 ? 0 : image.Read(x, y);
 
     /// <summary>Mixes two pixels.</summary>
     /// <param name="from">The pixel at weight 0.</param>
@@ -129,6 +157,36 @@ internal sealed class ImageShader
         var even = ((((from & EvenBytes) * keep) + ((to & EvenBytes) * weight)) >> ByteBits) & EvenBytes;
         var odd = ((((from >> ByteBits) & EvenBytes) * keep) + (((to >> ByteBits) & EvenBytes) * weight)) & ~EvenBytes;
         return even | odd;
+    }
+
+    /// <summary>Reads the image pixel a position falls in.</summary>
+    /// <param name="image">The image.</param>
+    /// <param name="position">The position in image pixels.</param>
+    /// <returns>The pixel.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private uint Nearest(ManagedRenderImage image, Vector2 position) =>
+        Sample(image, Coordinate(Math.Floor(position.X), image.Width, _horizontal), Coordinate(Math.Floor(position.Y), image.Height, _vertical));
+
+    /// <summary>Mixes the four image pixels around a position.</summary>
+    /// <param name="image">The image.</param>
+    /// <param name="position">The position in image pixels.</param>
+    /// <returns>The mixed pixel.</returns>
+    private uint Mixed(ManagedRenderImage image, Vector2 position)
+    {
+        // Pixel centres are at half positions, so the four neighbours are found half a pixel back.
+        var u = position.X - Half;
+        var v = position.Y - Half;
+        var left = MathF.Floor(u);
+        var top = MathF.Floor(v);
+        var x0 = Coordinate(left, image.Width, _horizontal);
+        var y0 = Coordinate(top, image.Height, _vertical);
+        var x1 = Coordinate(left + 1D, image.Width, _horizontal);
+        var y1 = Coordinate(top + 1D, image.Height, _vertical);
+        var across = (uint)Math.Clamp((u - left) * WeightSteps, 0F, WeightSteps);
+        var down = (uint)Math.Clamp((v - top) * WeightSteps, 0F, WeightSteps);
+        var upper = Lerp(Sample(image, x0, y0), Sample(image, x1, y0), across);
+        var lower = Lerp(Sample(image, x0, y1), Sample(image, x1, y1), across);
+        return Lerp(upper, lower, down);
     }
 
     /// <summary>Turns an image pixel into the colour painted: a stencil mask paints the tint, and a colour image is faded by its alpha.</summary>

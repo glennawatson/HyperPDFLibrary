@@ -111,7 +111,18 @@ internal sealed class PdfACidCodes
     /// <summary>Maps a code to a CID: the CID ranges, then the notdef ranges, else 0.</summary>
     /// <param name="code">The code.</param>
     /// <returns>The CID.</returns>
-    internal int ToCid(int code) => Identity ? code : PdfACidCodeRanges.Find(_cids, code) ?? PdfACidCodeRanges.Find(_notdefs, code) ?? 0;
+    internal int ToCid(int code)
+    {
+        if (Identity)
+        {
+            return code;
+        }
+
+        // A cidrange advances through consecutive glyphs; a notdefrange names one fallback for every code.
+        return PdfACidCodeRanges.Find(_cids, code) is { } range
+            ? range.Value + (int)((uint)code - range.Low)
+            : PdfACidCodeRanges.Find(_notdefs, code)?.Value ?? 0;
+    }
 
     /// <summary>Determines whether a CID or notdef range maps a code; an identity CMap maps every code but 0.</summary>
     /// <param name="code">The code.</param>
@@ -149,10 +160,7 @@ internal sealed class PdfACidCodes
         return false;
     }
 
-    /// <summary>
-    /// Finds the shortest codespace range that every byte read so far could start. veraPDF stops looking at the first
-    /// range shorter than the bytes read, keeping what it found before it.
-    /// </summary>
+    /// <summary>Finds the shortest codespace range that every byte read so far could start.</summary>
     /// <param name="read">The bytes read.</param>
     /// <returns>The length, or <see cref="int.MaxValue"/>.</returns>
     private int ShortestPartial(ReadOnlySpan<byte> read)
@@ -160,15 +168,16 @@ internal sealed class PdfACidCodes
         var shortest = int.MaxValue;
         foreach (var range in _codespaces)
         {
-            var length = PdfACidCodeRanges.IsValid(range) ? range.Length : 0;
-            if (length < read.Length)
+            // veraPDF represents a damaged range as empty. Probing its first byte ends the
+            // partial-match search, retaining only the candidates already examined.
+            if (!PdfACidCodeRanges.IsValid(range))
             {
                 break;
             }
 
-            if (PdfACidCodeRanges.StartsWith(range, read))
+            if (range.Length >= read.Length && PdfACidCodeRanges.StartsWith(range, read))
             {
-                shortest = Math.Min(shortest, length);
+                shortest = Math.Min(shortest, range.Length);
             }
         }
 

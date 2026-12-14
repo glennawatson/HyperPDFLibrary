@@ -11,8 +11,12 @@ namespace HyperPdfLibrary.Text;
 /// <param name="text">The folded characters.</param>
 /// <param name="map">The page text index of each folded character, or empty when folded characters keep their indexes.</param>
 /// <param name="sourceLength">The length of the page text before folding.</param>
-internal readonly ref struct FoldedView(ReadOnlySpan<char> text, ReadOnlySpan<int> map, int sourceLength)
+/// <param name="order">Positions before reordering marks, or empty when no marks moved.</param>
+internal readonly ref struct FoldedView(ReadOnlySpan<char> text, ReadOnlySpan<int> map, int sourceLength, ReadOnlySpan<int> order)
 {
+    /// <summary>The prior position of each reordered character.</summary>
+    private readonly ReadOnlySpan<int> _order = order;
+
     /// <summary>Gets the folded characters.</summary>
     internal ReadOnlySpan<char> Text { get; } = text;
 
@@ -22,22 +26,31 @@ internal readonly ref struct FoldedView(ReadOnlySpan<char> text, ReadOnlySpan<in
     /// <summary>Gets the length of the page text before folding.</summary>
     internal int SourceLength { get; } = sourceLength;
 
-    /// <summary>Gets the page text index of the first character of a folded character.</summary>
-    /// <param name="index">The folded index.</param>
-    /// <returns>The page text index.</returns>
-    internal int StartOf(int index) => Map.IsEmpty ? index : Map[index];
-
-    /// <summary>Gets the page text index of the last character that belongs to a folded character.</summary>
-    /// <param name="index">The folded index.</param>
-    /// <returns>The page text index.</returns>
-    internal int EndOf(int index)
+    /// <summary>Finds the smallest source range covering all matched characters and any marks dropped after them.</summary>
+    /// <param name="start">The first folded character.</param>
+    /// <param name="end">The position after the last folded character.</param>
+    /// <returns>The matched range in source order.</returns>
+    internal PdfTextRange SourceRange(int start, int end)
     {
-        if (Map.IsEmpty)
+        var last = end - 1;
+        if (!_order.IsEmpty)
         {
-            return index;
+            var positions = _order[start..end];
+            start = positions[0];
+            last = start;
+            foreach (var position in positions[1..])
+            {
+                start = Math.Min(start, position);
+                last = Math.Max(last, position);
+            }
         }
 
-        var next = index + 1 < Map.Length ? Map[index + 1] : SourceLength;
-        return Math.Max(Map[index], next - 1);
+        if (Map.IsEmpty)
+        {
+            return new(start, (last + 1 == Text.Length ? SourceLength : last + 1) - start);
+        }
+
+        var next = last + 1 < Map.Length ? Map[last + 1] : SourceLength;
+        return new(Map[start], Math.Max(Map[last] + 1, next) - Map[start]);
     }
 }

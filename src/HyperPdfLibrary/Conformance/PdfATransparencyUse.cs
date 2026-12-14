@@ -200,7 +200,7 @@ internal static class PdfATransparencyUse
                 }
             }
         }
-        catch (Exception e) when (e is InvalidDataException or PdfException or FormatException or OverflowException)
+        catch (Exception e) when (ContentExecution.IsRecoverable(e))
         {
             // Damaged content stops the search at the damage, as a viewer stops drawing there.
             return false;

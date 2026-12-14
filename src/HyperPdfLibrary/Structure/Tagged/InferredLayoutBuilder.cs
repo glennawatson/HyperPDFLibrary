@@ -4,6 +4,7 @@
 
 using System.Buffers;
 using System.Diagnostics;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Structure.Tagged;
 
@@ -100,6 +101,110 @@ internal sealed class InferredLayoutBuilder
         _options = options;
     }
 
+    /// <summary>Gets the median item height.</summary>
+    /// <param name="items">The items.</param>
+    /// <returns>The height; at least a small positive number.</returns>
+    internal static float MedianHeight(ReadOnlySpan<LayoutItem> items)
+    {
+        var rented = items.Length > StackNumbers ? ArrayPool<float>.Shared.Rent(items.Length) : null;
+        Span<float> heights = rented is null ? stackalloc float[StackNumbers] : rented;
+        heights = heights[..items.Length];
+        for (var i = 0; i < heights.Length; i++)
+        {
+            heights[i] = items[i].Bounds.Height;
+        }
+
+        heights.Sort();
+        var median = Math.Max(heights[heights.Length / LayoutGeometry.Halves], float.Epsilon);
+        if (rented is not null)
+        {
+            ArrayPool<float>.Shared.Return(rented);
+        }
+
+        return median;
+    }
+
+    /// <summary>Finds the widest empty band across a region, along one axis.</summary>
+    /// <param name="region">The lines.</param>
+    /// <param name="alongX">Whether to look for a vertical band (between columns) rather than a horizontal one.</param>
+    /// <returns>The band, or one of zero width.</returns>
+    internal static LayoutGap FindGap(ReadOnlySpan<LayoutLine> region, bool alongX)
+    {
+        var rented = region.Length > StackNumbers / LayoutGeometry.Halves ? ArrayPool<float>.Shared.Rent(region.Length * LayoutGeometry.Halves) : null;
+        Span<float> buffer = rented is null ? stackalloc float[StackNumbers] : rented;
+        var starts = buffer[..region.Length];
+        var ends = buffer.Slice(region.Length, region.Length);
+        for (var i = 0; i < region.Length; i++)
+        {
+            var bounds = region[i].Bounds;
+            starts[i] = alongX ? bounds.Left : bounds.Top;
+            ends[i] = alongX ? bounds.Right : bounds.Bottom;
+        }
+
+        starts.Sort(ends);
+        var best = default(LayoutGap);
+        var reach = ends[0];
+        for (var i = 1; i < starts.Length; i++)
+        {
+            var width = starts[i] - reach;
+            if (width > best.Width)
+            {
+                best = new((reach + starts[i]) / LayoutGeometry.Halves, width);
+            }
+
+            reach = Math.Max(reach, ends[i]);
+        }
+
+        if (rented is not null)
+        {
+            ArrayPool<float>.Shared.Return(rented);
+        }
+
+        return best;
+    }
+
+    /// <summary>Sorts lines top to bottom, then left to right.</summary>
+    /// <param name="a">The first line.</param>
+    /// <param name="b">The second line.</param>
+    /// <returns>The order.</returns>
+    internal static int CompareTopDown(LayoutLine a, LayoutLine b)
+    {
+        var top = a.Bounds.Top.CompareTo(b.Bounds.Top);
+        return top != 0 ? top : a.Bounds.Left.CompareTo(b.Bounds.Left);
+    }
+
+    /// <summary>Finds the most labels from a position that make a list.</summary>
+    /// <param name="labels">The labels.</param>
+    /// <param name="at">The position to start from.</param>
+    /// <param name="count">The number of labels.</param>
+    /// <param name="numbering">Receives how the list's labels are made.</param>
+    /// <returns>The number of labels in the list; one when not even two make a list.</returns>
+    internal static int LongestList(ListLabel[] labels, int at, int count, out PdfListNumbering numbering)
+    {
+        numbering = PdfListNumbering.None;
+        var low = 1;
+        var high = count - at;
+        while (low < high)
+        {
+            var middle = (low + high + 1) / LayoutGeometry.Halves;
+            if (LayoutListLabels.Resolve(labels.AsSpan(at, middle)) is not null)
+            {
+                low = middle;
+            }
+            else
+            {
+                high = middle - 1;
+            }
+        }
+
+        if (low >= MinListItems && LayoutListLabels.Resolve(labels.AsSpan(at, low)) is { } resolved)
+        {
+            numbering = resolved;
+        }
+
+        return low;
+    }
+
     /// <summary>Builds the nodes in reading order.</summary>
     /// <param name="output">Receives the nodes.</param>
     /// <param name="artifacts">Receives the pagination artifacts.</param>
@@ -151,76 +256,41 @@ internal sealed class InferredLayoutBuilder
         }
     }
 
-    /// <summary>Gets the median item height.</summary>
-    /// <param name="items">The items.</param>
-    /// <returns>The height; at least a small positive number.</returns>
-    private static float MedianHeight(ReadOnlySpan<LayoutItem> items)
+    /// <summary>Cuts a region at its widest empty band until no band is wide enough, collecting the regions in reading order.</summary>
+    /// <param name="lines">The array of lines; a region's lines are moved so each side of a cut is a run.</param>
+    /// <param name="moved">Room to move lines through, as long as <paramref name="lines"/>.</param>
+    /// <param name="region">The run of lines in the region.</param>
+    /// <param name="depth">How deep the cut is.</param>
+    /// <param name="output">Receives the regions that are not cut further.</param>
+    /// <param name="outputCount">The regions so far; advanced past those added.</param>
+    internal void Cut(LayoutLine[] lines, LayoutLine[] moved, LayoutRegion region, int depth, LayoutRegion[] output, ref int outputCount)
     {
-        var rented = items.Length > StackNumbers ? ArrayPool<float>.Shared.Rent(items.Length) : null;
-        Span<float> heights = rented is null ? stackalloc float[StackNumbers] : rented;
-        heights = heights[..items.Length];
-        for (var i = 0; i < heights.Length; i++)
+        if (region.Count == 0)
         {
-            heights[i] = items[i].Bounds.Height;
+            return;
         }
 
-        heights.Sort();
-        var median = Math.Max(heights[heights.Length / LayoutGeometry.Halves], float.Epsilon);
-        if (rented is not null)
+        var span = lines.AsSpan(region.Start, region.Count);
+        if (region.Count == 1 || depth >= MaxCutDepth)
         {
-            ArrayPool<float>.Shared.Return(rented);
+            output[outputCount] = region;
+            outputCount++;
+            return;
         }
 
-        return median;
-    }
-
-    /// <summary>Finds the widest empty band across a region, along one axis.</summary>
-    /// <param name="region">The lines.</param>
-    /// <param name="alongX">Whether to look for a vertical band (between columns) rather than a horizontal one.</param>
-    /// <returns>The band, or one of zero width.</returns>
-    private static LayoutGap FindGap(ReadOnlySpan<LayoutLine> region, bool alongX)
-    {
-        var rented = region.Length > StackNumbers / LayoutGeometry.Halves ? ArrayPool<float>.Shared.Rent(region.Length * LayoutGeometry.Halves) : null;
-        Span<float> buffer = rented is null ? stackalloc float[StackNumbers] : rented;
-        var starts = buffer[..region.Length];
-        var ends = buffer.Slice(region.Length, region.Length);
-        for (var i = 0; i < region.Length; i++)
+        var columns = FindGap(span, true);
+        var bands = FindGap(span, false);
+        var vertical = columns.Width >= MinColumnGap * _bodyHeight && columns.Width >= bands.Width;
+        if (!vertical && bands.Width < MinBandGap * _bodyHeight)
         {
-            var bounds = region[i].Bounds;
-            starts[i] = alongX ? bounds.Left : bounds.Top;
-            ends[i] = alongX ? bounds.Right : bounds.Bottom;
+            output[outputCount] = region;
+            outputCount++;
+            return;
         }
 
-        starts.Sort(ends);
-        var best = default(LayoutGap);
-        var reach = ends[0];
-        for (var i = 1; i < starts.Length; i++)
-        {
-            var width = starts[i] - reach;
-            if (width > best.Width)
-            {
-                best = new((reach + starts[i]) / LayoutGeometry.Halves, width);
-            }
-
-            reach = Math.Max(reach, ends[i]);
-        }
-
-        if (rented is not null)
-        {
-            ArrayPool<float>.Shared.Return(rented);
-        }
-
-        return best;
-    }
-
-    /// <summary>Sorts lines top to bottom, then left to right.</summary>
-    /// <param name="a">The first line.</param>
-    /// <param name="b">The second line.</param>
-    /// <returns>The order.</returns>
-    private static int CompareTopDown(LayoutLine a, LayoutLine b)
-    {
-        var top = a.Bounds.Top.CompareTo(b.Bounds.Top);
-        return top != 0 ? top : a.Bounds.Left.CompareTo(b.Bounds.Left);
+        var firstCount = Partition(span, moved.AsSpan(region.Start, region.Count), vertical, vertical ? columns : bands);
+        Cut(lines, moved, new(region.Start, firstCount), depth + 1, output, ref outputCount);
+        Cut(lines, moved, new(region.Start + firstCount, region.Count - firstCount), depth + 1, output, ref outputCount);
     }
 
     /// <summary>Determines whether a line starts a new paragraph.</summary>
@@ -338,38 +408,6 @@ internal sealed class InferredLayoutBuilder
         }
     }
 
-    /// <summary>Finds the most labels from a position that make a list.</summary>
-    /// <param name="labels">The labels.</param>
-    /// <param name="at">The position to start from.</param>
-    /// <param name="count">The number of labels.</param>
-    /// <param name="numbering">Receives how the list's labels are made.</param>
-    /// <returns>The number of labels in the list; one when not even two make a list.</returns>
-    private static int LongestList(ListLabel[] labels, int at, int count, out PdfListNumbering numbering)
-    {
-        numbering = PdfListNumbering.None;
-        var low = 1;
-        var high = count - at;
-        while (low < high)
-        {
-            var middle = (low + high + 1) / LayoutGeometry.Halves;
-            if (LayoutListLabels.Resolve(labels.AsSpan(at, middle)) is not null)
-            {
-                low = middle;
-            }
-            else
-            {
-                high = middle - 1;
-            }
-        }
-
-        if (low >= MinListItems && LayoutListLabels.Resolve(labels.AsSpan(at, low)) is { } resolved)
-        {
-            numbering = resolved;
-        }
-
-        return low;
-    }
-
     /// <summary>Gets the most characters a node's text can take: all the items' text and a space before each.</summary>
     /// <param name="count">The number of items.</param>
     /// <returns>The length of the text buffer.</returns>
@@ -472,43 +510,6 @@ internal sealed class InferredLayoutBuilder
         }
     }
 
-    /// <summary>Cuts a region at its widest empty band until no band is wide enough, collecting the regions in reading order.</summary>
-    /// <param name="lines">The array of lines; a region's lines are moved so each side of a cut is a run.</param>
-    /// <param name="moved">Room to move lines through, as long as <paramref name="lines"/>.</param>
-    /// <param name="region">The run of lines in the region.</param>
-    /// <param name="depth">How deep the cut is.</param>
-    /// <param name="output">Receives the regions that are not cut further.</param>
-    /// <param name="outputCount">The regions so far; advanced past those added.</param>
-    private void Cut(LayoutLine[] lines, LayoutLine[] moved, LayoutRegion region, int depth, LayoutRegion[] output, ref int outputCount)
-    {
-        if (region.Count == 0)
-        {
-            return;
-        }
-
-        var span = lines.AsSpan(region.Start, region.Count);
-        if (region.Count == 1 || depth >= MaxCutDepth)
-        {
-            output[outputCount] = region;
-            outputCount++;
-            return;
-        }
-
-        var columns = FindGap(span, true);
-        var bands = FindGap(span, false);
-        var vertical = columns.Width >= MinColumnGap * _bodyHeight && columns.Width >= bands.Width;
-        if (!vertical && bands.Width < MinBandGap * _bodyHeight)
-        {
-            output[outputCount] = region;
-            outputCount++;
-            return;
-        }
-
-        var firstCount = Partition(span, moved.AsSpan(region.Start, region.Count), vertical, vertical ? columns : bands);
-        Cut(lines, moved, new(region.Start, firstCount), depth + 1, output, ref outputCount);
-        Cut(lines, moved, new(region.Start + firstCount, region.Count - firstCount), depth + 1, output, ref outputCount);
-    }
-
     /// <summary>Makes the nodes of a region: its tables and figures in place, and its text as paragraphs, headings and lists.</summary>
     /// <param name="nodes">Makes the nodes.</param>
     /// <param name="region">The region's lines; sorted in place, top to bottom.</param>
@@ -518,11 +519,6 @@ internal sealed class InferredLayoutBuilder
     /// <param name="output">Receives the nodes.</param>
     private void AddRegion(LayoutNodes nodes, Span<LayoutLine> region, bool isSidebar, LayoutItem[] items, char[] buffer, List<PdfSemanticNode> output)
     {
-        if (region.IsEmpty)
-        {
-            return;
-        }
-
         region.Sort(CompareTopDown);
         var context = new TextContext(nodes, BoundsOf(region), items, buffer);
         var target = isSidebar ? new List<PdfSemanticNode>() : output;
@@ -540,13 +536,13 @@ internal sealed class InferredLayoutBuilder
             {
                 case LayoutLineKind.Table:
                 {
-                    target.Add(LayoutTableNodes.Make(nodes, _text, _tables![region[i].Slot], buffer));
+                    target.Add(LayoutTableNodes.Make(nodes, _text, Required.Value(_tables)[region[i].Slot], buffer));
                     break;
                 }
 
                 case LayoutLineKind.Image:
                 {
-                    target.Add(nodes.MakeFigure(_images![region[i].Slot]));
+                    target.Add(nodes.MakeFigure(Required.Value(_images)[region[i].Slot]));
                     break;
                 }
 
@@ -619,11 +615,11 @@ internal sealed class InferredLayoutBuilder
         var heading = LayoutNodes.HeadingRatio * _bodyHeight;
         var segments = 1;
         starts[0] = 0;
-        labels[0] = run[0].Bounds.Height >= heading ? default : LayoutListLabels.Measure(_text, items, run[0]);
+        labels[0] = MeasureLabel(run[0]);
         var current = 0;
         for (var i = 1; i < run.Length; i++)
         {
-            labels[i] = run[i].Bounds.Height >= heading ? default : LayoutListLabels.Measure(_text, items, run[i]);
+            labels[i] = MeasureLabel(run[i]);
             var continues = !labels[i].Exists && !Breaks(run[i - 1], run[i]);
             continues &= !labels[starts[current]].Exists || run[i].Bounds.Left >= labels[starts[current]].BodyLeft - (HangTolerance * _bodyHeight);
             if (continues)
@@ -638,5 +634,7 @@ internal sealed class InferredLayoutBuilder
 
         starts[segments] = run.Length;
         return segments;
+
+        ListLabel MeasureLabel(in LayoutLine line) => line.Bounds.Height >= heading ? default : LayoutListLabels.Measure(_text, items, line);
     }
 }

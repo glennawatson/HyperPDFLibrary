@@ -34,14 +34,15 @@ internal static class PdfCarrySeparations
         var info = PdfDocumentSeparations.GetSeparations(source);
         var groups = PdfCarrySeparations.GroupsByPage(info);
         var first = PdfCarrySeparations.FirstCopies(pages, groups);
-        var plan = new SeparationCopyPlan(new int[]?[pages.Length], new PdfSeparationPage?[pages.Length], new PdfDictionary?[pages.Length], SeparationReader.ColorantKey(source.Objects.Names));
+        var plan = new SeparationCopyPlan(new SeparationCopyPlan.LinkedPlate?[pages.Length], SeparationReader.ColorantKey(source.Objects.Names));
         var carried = new Dictionary<int, int[]>();
         var unlinked = new Dictionary<int, int>();
         var damaged = 0;
         for (var i = 0; i < pages.Length; i++)
         {
             var index = pages[i].Index;
-            if (!groups.TryGetValue(index, out var group))
+            var dictionary = pages[i].Dictionary.GetDictionary(key);
+            if (dictionary is null || !groups.TryGetValue(index, out var group))
             {
                 damaged += pages[i].Dictionary.ContainsKey(key) ? 1 : 0;
                 continue;
@@ -55,7 +56,7 @@ internal static class PdfCarrySeparations
             }
 
             var separation = group.Separations[PdfDocumentSeparations.IndexOf(group, index)];
-            PdfCarrySeparations.Link(plan, i, separation, PdfCarrySeparations.CarriedOnce(carried, group, first), pages[i].Dictionary.GetDictionary(key));
+            plan.Pages[i] = new(PdfCarrySeparations.CarriedOnce(carried, group, first), separation, dictionary);
         }
 
         PdfCarrySeparations.ReportCopy(report, info, carried, unlinked, damaged);
@@ -70,24 +71,24 @@ internal static class PdfCarrySeparations
     /// <returns>The dictionary, or null when the page gets none.</returns>
     internal static PdfValue Build(SeparationCopyPlan? plan, int position, IPdfCarrySink sink, ReadOnlySpan<PdfObjectId> ids)
     {
-        if (plan?.Links[position] is not { } links || plan.Sources[position] is not { } source || plan.Pages[position] is not { } page)
+        if (plan?.Pages[position] is not { } plate)
         {
             return default;
         }
 
         var target = sink.TargetStore;
-        var members = new PdfArray(target, links.Length);
-        foreach (var link in links)
+        var members = new PdfArray(target, plate.Links.Length);
+        foreach (var link in plate.Links)
         {
             members.Add(PdfValue.FromReference(ids[link]));
         }
 
         var dictionary = new PdfDictionary(target);
         dictionary.Set(KnownName.Pages, PdfValue.FromArray(members));
-        dictionary.Set(SeparationReader.ColorantKey(sink.TargetNames), sink.Import(source.Get(plan.ColorantKey)));
-        if (PdfCarrySeparations.KeepsSpace(page))
+        dictionary.Set(SeparationReader.ColorantKey(sink.TargetNames), sink.Import(plate.Source.Get(plan.ColorantKey)));
+        if (PdfCarrySeparations.KeepsSpace(plate.Page))
         {
-            dictionary.Set(KnownName.ColorSpace, sink.Import(source.GetRaw(KnownName.ColorSpace)));
+            dictionary.Set(KnownName.ColorSpace, sink.Import(plate.Source.GetRaw(KnownName.ColorSpace)));
         }
 
         return PdfValue.FromDictionary(dictionary);
@@ -215,19 +216,6 @@ internal static class PdfCarrySeparations
         return links;
     }
 
-    /// <summary>Plans a linked copied page.</summary>
-    /// <param name="plan">The plan.</param>
-    /// <param name="position">The page's output position.</param>
-    /// <param name="page">The page's separation details.</param>
-    /// <param name="links">The output positions of the group's linked pages.</param>
-    /// <param name="source">The page's source separation dictionary.</param>
-    private static void Link(SeparationCopyPlan plan, int position, PdfSeparationPage page, int[] links, PdfDictionary? source)
-    {
-        plan.Links[position] = links;
-        plan.Pages[position] = page;
-        plan.Sources[position] = source;
-    }
-
     /// <summary>Records the groups of a copy that were not carried whole.</summary>
     /// <param name="report">The report, or <see langword="null"/>.</param>
     /// <param name="info">The source groups.</param>
@@ -288,8 +276,7 @@ internal static class PdfCarrySeparations
     /// <returns>The pages whose dictionary was removed because they have no colourant.</returns>
     private static int Relink(PdfEditTransaction transaction, List<RemainingSeparation> kept, PdfName key, PdfName colorantKey)
     {
-        var store = kept.Count > 0 ? kept[0].Page.Dictionary.Owner : null;
-        var members = new PdfArray(store, kept.Count);
+        var members = new PdfArray(kept[0].Page.Dictionary.Owner, kept.Count);
         foreach (var remaining in kept)
         {
             if (remaining.Separation.Colorant.Length > 0)
@@ -302,7 +289,9 @@ internal static class PdfCarrySeparations
         foreach (var remaining in kept)
         {
             var page = remaining.Page;
-            var copy = transaction.CloneDictionary(page.Id) ?? page.Dictionary.Clone();
+
+            // A member is listed by reference, so it is a page object of its own.
+            var copy = transaction.RequireClone(page.Id);
             if (remaining.Separation.Colorant.Length == 0 || copy.GetDictionary(key) is not { } info)
             {
                 _ = copy.Remove(key);

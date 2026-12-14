@@ -252,8 +252,11 @@ public abstract class PdfPageObject
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="opacity"/> is not from 0 to 1.</exception>
     public void SetOpacity(float opacity)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(opacity);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(opacity, 1F);
+        if (opacity is not (>= 0 and <= 1))
+        {
+            throw new ArgumentOutOfRangeException(nameof(opacity), opacity, "Opacity must be a number from zero to one.");
+        }
+
         _opacity = opacity;
     }
 
@@ -278,4 +281,9 @@ public abstract class PdfPageObject
         ArgumentNullException.ThrowIfNull(paint);
         _stroke = ReferenceEquals(paint, OriginalStrokePaint) ? null : paint;
     }
+
+    /// <summary>Gets the content that owns the object, for an object that was parsed from one.</summary>
+    /// <returns>The content.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal PdfPageContent RequireOwner() => Required.Value(Owner);
 }

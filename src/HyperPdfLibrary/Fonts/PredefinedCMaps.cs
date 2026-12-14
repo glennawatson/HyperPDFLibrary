@@ -59,6 +59,7 @@ internal static class PredefinedCMaps
         // The factory builds the requested map before rendering starts.
         return collection is null ? ValueTask.CompletedTask : FontDataResources.EnsureAsync(
             resources.Data,
+            resources.CacheDirectory,
             "CMaps",
             $"{name}.bin",
             token => FontDataGeneration.CMapAsync(resources, name, collection, token),
@@ -106,7 +107,7 @@ internal static class PredefinedCMaps
         var data = new PooledBuffer(0);
         try
         {
-            return CMapResources.TryRead(name, ref data) ? Parse(resources, data.WrittenSpan) : null;
+            return CMapResources.TryRead(resources.CacheDirectory, name, ref data) ? Parse(resources, data.WrittenSpan) : null;
         }
         finally
         {

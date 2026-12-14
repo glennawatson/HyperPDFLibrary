@@ -99,7 +99,7 @@ internal sealed class PdfSigningWorkspace : IDisposable
         EnsureReservationSlot();
         var buffer = _scratchPools.Bytes.Rent(capacity);
         buffer.AsSpan().Clear();
-        _reservations![_reservationCount] = buffer;
+        Required.Value(_reservations)[_reservationCount] = buffer;
         _reservationCount++;
         return new(buffer, capacity);
     }

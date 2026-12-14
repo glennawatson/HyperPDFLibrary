@@ -7,7 +7,7 @@ using System.Diagnostics;
 namespace HyperPdfLibrary.Accessibility;
 
 /// <summary>
-/// Ties veraPDF profile rules to the HyperPdf checks that decide them. The checks fail the document when one of the report's
+/// Ties veraPDF profile rules to the HyperPdfLibrary checks that decide them. The checks fail the document when one of the report's
 /// <see cref="Codes"/> is found or one of the Well-Tagged PDF <see cref="WtpdfClauses"/> is reported. The link is exact when it has
 /// no <see cref="Difference"/>: the checks fail exactly when one of the rules fails. A link with a difference is weaker: the checks
 /// fail whenever a rule fails, and may also fail when veraPDF passes, for the stated reason.

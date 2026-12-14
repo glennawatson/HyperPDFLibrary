@@ -2,6 +2,8 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using HyperPdfLibrary.Objects;
+
 namespace HyperPdfLibrary.Rendering;
 
 /// <summary>Keeps the common single-page cache entry inline and allocates overflow storage only for additional entries.</summary>
@@ -28,7 +30,7 @@ internal record struct PagePictureEntries
     /// <exception cref="InvalidOperationException">The cache has no first entry.</exception>
     internal readonly PagePictures this[int index] => index == 0
         ? _first ?? throw new InvalidOperationException("The picture cache is empty.")
-        : (_overflow ?? []).AsSpan()[index - 1];
+        : _overflow.AsSpan()[index - 1];
 
     /// <summary>Adds an entry as the most recently used.</summary>
     /// <param name="entry">The entry to retain.</param>
@@ -69,7 +71,7 @@ internal record struct PagePictureEntries
 
         // The old first entry moves to the front of the overflow, after everything else shifts one place up.
         _overflow.AsSpan(0, Count - 1).CopyTo(_overflow.AsSpan(1, Count - 1));
-        _overflow[0] = _first!;
+        _overflow[0] = Required.Value(_first);
         _first = entry;
         Count++;
     }
@@ -84,7 +86,7 @@ internal record struct PagePictureEntries
             return;
         }
 
-        var overflow = (_overflow ?? []).AsSpan();
+        var overflow = _overflow.AsSpan();
         overflow.Slice(index, Count - index - 1).CopyTo(overflow[(index - 1)..]);
         overflow.Slice(Count - InlineEntries - 1, 1).Clear();
         Count--;
@@ -106,7 +108,7 @@ internal record struct PagePictureEntries
         }
 
         _first = this[count];
-        var overflow = (_overflow ?? []).AsSpan();
+        var overflow = _overflow.AsSpan();
         var remaining = Count - count - 1;
         overflow.Slice(count, remaining).CopyTo(overflow);
         overflow.Slice(remaining, count).Clear();

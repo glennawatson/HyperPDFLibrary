@@ -4,6 +4,7 @@
 
 using System.Runtime.CompilerServices;
 using HyperPdfLibrary.IO;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Editing;
 
@@ -22,16 +23,13 @@ internal sealed class PageTreePath : IDisposable
     /// <summary>Gets or sets the position in the deepest node's <c>/Kids</c> where an insertion goes.</summary>
     internal int InsertAt { get; set; }
 
-    /// <summary>Gets or sets the inheritable keys, one bit each in the order of <see cref="PdfPageTreeWriter.InheritableKeys"/>, that some node on the path carries.</summary>
-    internal int AttributeMask { get; set; }
-
     /// <summary>Gets the deepest node, which holds the position.</summary>
-    internal PathNode Deepest => _nodes![Count - 1];
+    internal PathNode Deepest => Required.Value(_nodes)[Count - 1];
 
     /// <summary>Gets a node of the path.</summary>
     /// <param name="level">The node's depth, 0 for the root.</param>
     /// <returns>The node.</returns>
-    internal PathNode this[int level] => _nodes![level];
+    internal PathNode this[int level] => Required.Value(_nodes)[level];
 
     /// <summary>Gives the pooled array back.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

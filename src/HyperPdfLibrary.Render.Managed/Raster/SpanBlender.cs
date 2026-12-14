@@ -39,6 +39,7 @@ internal static class SpanBlender
     /// <param name="color">The premultiplied colour.</param>
     internal static void Solid(Span<uint> pixels, ReadOnlySpan<byte> coverage, uint color)
     {
+        pixels = pixels[..coverage.Length];
         if (coverage.Length <= ShortLine)
         {
             // A short line is mostly edge, where each pixel has its own coverage and looking for runs costs more than it saves.
@@ -73,10 +74,21 @@ internal static class SpanBlender
     /// <param name="pixels">The pixels of the run.</param>
     /// <param name="coverage">The coverage of each pixel of the run.</param>
     /// <param name="color">The premultiplied colour.</param>
-    internal static void SolidEach(Span<uint> pixels, ReadOnlySpan<byte> coverage, uint color)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void SolidEach(Span<uint> pixels, ReadOnlySpan<byte> coverage, uint color) =>
+        SolidEach(pixels, coverage, color, Vector128.IsHardwareAccelerated, Vector256.IsHardwareAccelerated);
+
+    /// <summary>Blends a solid colour with the available vector widths and finishes the tail one pixel at a time.</summary>
+    /// <param name="pixels">The destination pixels.</param>
+    /// <param name="coverage">The coverage of each pixel.</param>
+    /// <param name="color">The premultiplied colour.</param>
+    /// <param name="narrow">Whether to use 128-bit vectors.</param>
+    /// <param name="wide">Whether to use 256-bit vectors.</param>
+    internal static void SolidEach(Span<uint> pixels, ReadOnlySpan<byte> coverage, uint color, bool narrow, bool wide)
     {
-        var done = Vector256.IsHardwareAccelerated && coverage.Length >= Vector256<uint>.Count ? SolidVector256(pixels, coverage, color) : 0;
-        if (Vector128.IsHardwareAccelerated && coverage.Length - done >= Vector128<uint>.Count)
+        pixels = pixels[..coverage.Length];
+        var done = wide && coverage.Length >= Vector256<uint>.Count ? SolidVector256(pixels, coverage, color) : 0;
+        if (narrow && coverage.Length - done >= Vector128<uint>.Count)
         {
             done += SolidVector(pixels[done..], coverage[done..], color);
         }
@@ -98,9 +110,20 @@ internal static class SpanBlender
     /// <param name="pixels">The pixels of the run.</param>
     /// <param name="coverage">The coverage of each pixel of the run.</param>
     /// <param name="source">The premultiplied colour of each pixel of the run.</param>
-    internal static void Shaded(Span<uint> pixels, ReadOnlySpan<byte> coverage, ReadOnlySpan<uint> source)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void Shaded(Span<uint> pixels, ReadOnlySpan<byte> coverage, ReadOnlySpan<uint> source) =>
+        Shaded(pixels, coverage, source, Vector128.IsHardwareAccelerated);
+
+    /// <summary>Blends shaded pixels using the selected vector or scalar implementation.</summary>
+    /// <param name="pixels">The destination pixels.</param>
+    /// <param name="coverage">The coverage of each pixel.</param>
+    /// <param name="source">The premultiplied source pixels.</param>
+    /// <param name="vector">Whether to use vectors.</param>
+    internal static void Shaded(Span<uint> pixels, ReadOnlySpan<byte> coverage, ReadOnlySpan<uint> source, bool vector)
     {
-        var done = Vector128.IsHardwareAccelerated && coverage.Length >= Vector128<uint>.Count ? ShadedVector(pixels, coverage, source) : 0;
+        pixels = pixels[..coverage.Length];
+        source = source[..coverage.Length];
+        var done = vector && coverage.Length >= Vector128<uint>.Count ? ShadedVector(pixels, coverage, source) : 0;
         for (var i = done; i < coverage.Length; i++)
         {
             var value = coverage[i];
@@ -148,9 +171,17 @@ internal static class SpanBlender
     /// <summary>Multiplies two lines of coverage, as a clip does to a shape.</summary>
     /// <param name="coverage">The shape's coverage, which receives the product.</param>
     /// <param name="mask">The clip's coverage.</param>
-    internal static void Multiply(Span<byte> coverage, ReadOnlySpan<byte> mask)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void Multiply(Span<byte> coverage, ReadOnlySpan<byte> mask) => Multiply(coverage, mask, Vector128.IsHardwareAccelerated);
+
+    /// <summary>Multiplies shape and mask coverage using the selected vector or scalar implementation.</summary>
+    /// <param name="coverage">The shape coverage, replaced by the product.</param>
+    /// <param name="mask">The mask coverage.</param>
+    /// <param name="vector">Whether to use vectors.</param>
+    internal static void Multiply(Span<byte> coverage, ReadOnlySpan<byte> mask, bool vector)
     {
-        var done = Vector128.IsHardwareAccelerated && coverage.Length >= Vector128<byte>.Count ? MultiplyVector(coverage, mask) : 0;
+        mask = mask[..coverage.Length];
+        var done = vector && coverage.Length >= Vector128<byte>.Count ? MultiplyVector(coverage, mask) : 0;
         for (var i = done; i < coverage.Length; i++)
         {
             var product = (coverage[i] * (uint)mask[i]) + (RoundPair & Full);
@@ -161,15 +192,23 @@ internal static class SpanBlender
     /// <summary>Puts one premultiplied colour over every pixel of a run.</summary>
     /// <param name="pixels">The pixels.</param>
     /// <param name="color">The colour, already scaled by the coverage.</param>
-    internal static void Over(Span<uint> pixels, uint color)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void Over(Span<uint> pixels, uint color) => Over(pixels, color, Vector128.IsHardwareAccelerated, Vector256.IsHardwareAccelerated);
+
+    /// <summary>Composites one colour over a run at the selected vector width.</summary>
+    /// <param name="pixels">The destination pixels.</param>
+    /// <param name="color">The premultiplied source colour.</param>
+    /// <param name="narrow">Whether to use 128-bit vectors.</param>
+    /// <param name="wide">Whether to use 256-bit vectors.</param>
+    internal static void Over(Span<uint> pixels, uint color, bool narrow, bool wide)
     {
         var keep = Full - (color >> AlphaShift);
         var done = 0;
-        if (Vector256.IsHardwareAccelerated && pixels.Length >= Vector256<uint>.Count)
+        if (wide && pixels.Length >= Vector256<uint>.Count)
         {
             done = OverVector256(pixels, color, keep);
         }
-        else if (Vector128.IsHardwareAccelerated && pixels.Length >= Vector128<uint>.Count)
+        else if (narrow && pixels.Length >= Vector128<uint>.Count)
         {
             done = OverVector128(pixels, color, keep);
         }

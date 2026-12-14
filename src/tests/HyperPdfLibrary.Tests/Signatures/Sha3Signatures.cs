@@ -4,12 +4,12 @@
 
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using HyperPdf.TestAssets;
+using HyperPdfLibrary.TestAssets;
 
 namespace HyperPdfLibrary.Tests.Signatures;
 
 /// <summary>
-/// SHA-3 and SHAKE256 signatures made once by OpenSSL 4.0.3, a signer independent of HyperPDF, over the signed bytes of
+/// SHA-3 and SHAKE256 signatures made once by OpenSSL 4.0.3, a signer independent of HyperPdfLibrary, over the signed bytes of
 /// <c>sha3-unsigned.pdf</c>. That file is the signature sample form whose field has a seed value
 /// <c>/DigestMethod [/SHA3-256 /SHA3-384 /SHA3-512 /SHAKE256] /Ff 64</c> and whose signature has a FieldMDP reference with
 /// <c>/DigestMethod /SHA3-256</c>, with its byte range not yet filled in; <see cref="PdfSigning.Prepare"/> fills it in

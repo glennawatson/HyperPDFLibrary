@@ -225,8 +225,15 @@ internal static class BinaryCMapReader
                     break;
                 }
 
-            case UnicodeCharacter or UnicodeRange:
+            case 1:
                 {
+                    // A notdef range gives no usable CID or Unicode mapping.
+                    break;
+                }
+
+            default:
+                {
+                    // Parse rejects unknown block kinds, leaving only Unicode character and range blocks.
                     AddUnicode(ref map, block.Width, low, high, destination, cancellationToken);
                     break;
                 }

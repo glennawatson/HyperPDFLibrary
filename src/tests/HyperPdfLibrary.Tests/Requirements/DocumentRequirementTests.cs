@@ -179,7 +179,7 @@ public sealed class DocumentRequirementTests
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
 
-        var assessment = await PdfDocumentRequirements.EvaluateAsync(document, PdfRequirementCapabilities.HyperPdf, CancellationToken.None);
+        var assessment = await PdfDocumentRequirements.EvaluateAsync(document, PdfRequirementCapabilities.Default, CancellationToken.None);
         var list = await PdfDocumentRequirements.GetRequirementsAsync(document, CancellationToken.None);
 
         await Assert.That(assessment.Decision).IsEqualTo(PdfRequirementDecision.Fallback);

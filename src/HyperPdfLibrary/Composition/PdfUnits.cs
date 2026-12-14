@@ -11,10 +11,10 @@ public static class PdfUnits
     private const float PointsPerInch = 72F;
 
     /// <summary>The millimetres in an inch.</summary>
-    private const float MillimetersPerInch = 25.4F;
+    private const double MillimetersPerInch = 25.4;
 
     /// <summary>The millimetres in a centimetre.</summary>
-    private const float MillimetersPerCentimeter = 10F;
+    private const double MillimetersPerCentimeter = 10;
 
     /// <summary>The points in a pica.</summary>
     private const float PointsPerPica = 12F;
@@ -28,8 +28,8 @@ public static class PdfUnits
     {
         PdfUnit.Point => value,
         PdfUnit.Inch => value * PointsPerInch,
-        PdfUnit.Millimeter => value * PointsPerInch / MillimetersPerInch,
-        PdfUnit.Centimeter => value * MillimetersPerCentimeter * PointsPerInch / MillimetersPerInch,
+        PdfUnit.Millimeter => (float)(value * (PointsPerInch / MillimetersPerInch)),
+        PdfUnit.Centimeter => (float)(value * (MillimetersPerCentimeter * PointsPerInch / MillimetersPerInch)),
         PdfUnit.Pica => value * PointsPerPica,
         _ => throw new ArgumentOutOfRangeException(nameof(unit), unit, "The unit is not defined."),
     };
@@ -43,8 +43,8 @@ public static class PdfUnits
     {
         PdfUnit.Point => points,
         PdfUnit.Inch => points / PointsPerInch,
-        PdfUnit.Millimeter => points * MillimetersPerInch / PointsPerInch,
-        PdfUnit.Centimeter => points * MillimetersPerInch / PointsPerInch / MillimetersPerCentimeter,
+        PdfUnit.Millimeter => (float)(points * (MillimetersPerInch / PointsPerInch)),
+        PdfUnit.Centimeter => (float)(points * (MillimetersPerInch / PointsPerInch / MillimetersPerCentimeter)),
         PdfUnit.Pica => points / PointsPerPica,
         _ => throw new ArgumentOutOfRangeException(nameof(unit), unit, "The unit is not defined."),
     };

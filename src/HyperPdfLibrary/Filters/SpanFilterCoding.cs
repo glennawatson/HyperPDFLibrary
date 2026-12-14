@@ -72,8 +72,26 @@ internal static class SpanFilterCoding
     /// <param name="cancellationToken">Cancels this operation.</param>
     internal static void DecodeRunLength(ReadOnlySpan<byte> input, ref PooledBuffer output, CancellationToken cancellationToken)
     {
-        var written = PdfRunLength.DecodePrefix(input, Room(ref output, RunLengthDecodedLength(input, cancellationToken)), out var truncated, cancellationToken);
+        var needed = DecodedLength(input, PdfRunLength.GetDecodedLength, cancellationToken);
+        var written = PdfRunLength.DecodePrefix(input, Room(ref output, needed), out var truncated, cancellationToken);
         Finish(ref output, written, truncated);
+    }
+
+    /// <summary>Measures a decoded size, saturating when the codec reports that it cannot fit an array.</summary>
+    /// <param name="input">The encoded bytes.</param>
+    /// <param name="measure">The codec's exact-length operation.</param>
+    /// <param name="cancellationToken">Cancels measurement.</param>
+    /// <returns>The exact size, or the largest integer if it cannot be represented.</returns>
+    internal static int DecodedLength(ReadOnlySpan<byte> input, Func<ReadOnlySpan<byte>, CancellationToken, int> measure, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return measure(input, cancellationToken);
+        }
+        catch (InvalidDataException)
+        {
+            return int.MaxValue;
+        }
     }
 
     /// <summary>Gets the space a decoder may write: what it needs, cut to the room the output bound leaves.</summary>
@@ -96,22 +114,6 @@ internal static class SpanFilterCoding
         if (truncated)
         {
             output.ThrowSizeLimit();
-        }
-    }
-
-    /// <summary>Counts the bytes runs expand to, so the output is rented once at its final size.</summary>
-    /// <param name="input">The runs.</param>
-    /// <param name="cancellationToken">Cancels this operation.</param>
-    /// <returns>The decoded length, or <see cref="int.MaxValue"/> when it passes the largest array.</returns>
-    private static int RunLengthDecodedLength(ReadOnlySpan<byte> input, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return PdfRunLength.GetDecodedLength(input, cancellationToken);
-        }
-        catch (InvalidDataException)
-        {
-            return int.MaxValue;
         }
     }
 }

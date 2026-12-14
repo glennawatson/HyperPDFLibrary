@@ -12,7 +12,7 @@ namespace HyperPdfLibrary.Creation;
 public sealed record PdfDocumentCreatorOptions
 {
     /// <summary>The producer written to the document information when none is given.</summary>
-    private const string DefaultProducer = "HyperPDF";
+    private const string DefaultProducer = "HyperPdfLibrary";
 
     /// <summary>Gets the options that describe nothing and tag nothing.</summary>
     public static PdfDocumentCreatorOptions Default { get; } = new();

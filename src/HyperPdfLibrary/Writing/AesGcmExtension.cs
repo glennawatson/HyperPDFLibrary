@@ -42,30 +42,20 @@ internal static class AesGcmExtension
     internal static void EnsureDeclared(PdfObjectStore store)
     {
         var root = store.Trailer.GetRaw(KnownName.Root);
-        if (IsDeclared(store.Catalog, store.Names) || !root.IsReference)
+        if (!root.IsReference)
         {
             return;
         }
 
-        var transaction = PdfGuardTransactions.JoinOrBegin(store, "Declare the AES-GCM extension", out var owned);
-        try
+        // The transaction may have replaced the catalog without committing it yet.
+        var catalog = store.Trailer.GetDictionary(KnownName.Root) ?? store.Catalog;
+        if (IsDeclared(catalog, store.Names))
         {
-            transaction.Replace(root.AsReference(), PdfValue.FromDictionary(Declare(store.Catalog, store)));
-        }
-        catch
-        {
-            if (owned)
-            {
-                transaction.Rollback();
-            }
-
-            throw;
+            return;
         }
 
-        if (owned)
-        {
-            transaction.Commit();
-        }
+        var replacement = Declare(catalog, store);
+        PdfGuardTransactions.Replace(store, "Declare the AES-GCM extension", root.AsReference(), PdfValue.FromDictionary(replacement));
     }
 
     /// <summary>Copies the catalog with the extension declared, keeping other extensions.</summary>

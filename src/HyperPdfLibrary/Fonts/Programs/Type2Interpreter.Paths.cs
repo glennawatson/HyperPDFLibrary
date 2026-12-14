@@ -143,7 +143,14 @@ internal ref partial struct Type2Interpreter
     private void Move<TSink>(int op, ref TSink sink)
         where TSink : IGlyphOutlineSink, allows ref struct
     {
-        TakeWidth(_count > (op == RMoveTo ? LineArguments : 1));
+        var required = op == RMoveTo ? LineArguments : 1;
+        TakeWidth(_count > required);
+        if (_count < required)
+        {
+            _count = 0;
+            return;
+        }
+
         var dx = op is RMoveTo or HMoveTo ? _stack[0] : 0;
         var dy = op switch
         {

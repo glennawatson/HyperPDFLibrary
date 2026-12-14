@@ -2,7 +2,9 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Buffers;
 using System.Diagnostics;
+using System.Text;
 using HyperPdfLibrary.Annotations;
 using HyperPdfLibrary.Fonts;
 using HyperPdfLibrary.Objects;
@@ -26,7 +28,7 @@ internal sealed class PdfSignatureFont
     private readonly PdfSimpleFont? _document;
 
     /// <summary>The code of each character of the document's font.</summary>
-    private readonly Dictionary<char, byte>? _codes;
+    private readonly Dictionary<Rune, byte>? _codes;
 
     /// <summary>The font reference, or the font dictionary of a built-in font.</summary>
     private readonly PdfValue _value;
@@ -117,15 +119,16 @@ internal sealed class PdfSignatureFont
     /// <summary>Finds the code of each character a document font can show.</summary>
     /// <param name="font">The font.</param>
     /// <returns>The codes by character.</returns>
-    private static Dictionary<char, byte> MapCharacters(PdfSimpleFont font)
+    private static Dictionary<Rune, byte> MapCharacters(PdfSimpleFont font)
     {
-        var codes = new Dictionary<char, byte>();
+        var codes = new Dictionary<Rune, byte>();
         var buffer = new char[PdfFont.MaxUnicodeLength];
         for (var code = 0; code < SimpleFontCodes; code++)
         {
-            if (font.GetUnicode(code, buffer) == 1)
+            var length = font.GetUnicode(code, buffer);
+            if (Rune.DecodeFromUtf16(buffer.AsSpan(0, length), out var rune, out var consumed) == OperationStatus.Done && consumed == length)
             {
-                _ = codes.TryAdd(buffer[0], (byte)code);
+                _ = codes.TryAdd(rune, (byte)code);
             }
         }
 
@@ -135,11 +138,11 @@ internal sealed class PdfSignatureFont
     /// <summary>Gets the code of a character.</summary>
     /// <param name="rune">The character.</param>
     /// <returns>The code, or a question mark when the font cannot show it.</returns>
-    private byte CodeOf(System.Text.Rune rune)
+    private byte CodeOf(Rune rune)
     {
         if (_codes is not null)
         {
-            return rune.IsBmp && _codes.TryGetValue((char)rune.Value, out var found) ? found : Fallback;
+            return _codes.TryGetValue(rune, out var found) ? found : _codes.GetValueOrDefault(new('?'), Fallback);
         }
 
         return AppearanceFontMetrics.TryEncode(rune.Value, out var code) ? code : Fallback;

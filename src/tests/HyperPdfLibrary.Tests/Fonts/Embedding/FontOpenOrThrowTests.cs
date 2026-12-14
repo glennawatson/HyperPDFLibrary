@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using HyperPdfLibrary.Fonts.Embedding;
+using HyperPdfLibrary.TestAssets;
 
 namespace HyperPdfLibrary.Tests.Fonts.Embedding;
 
@@ -34,6 +35,16 @@ public sealed class FontOpenOrThrowTests
         await Assert.That(result.IsEmbeddable).IsFalse();
         await Assert.That(exception.Error).IsEqualTo(PdfError.FontRefused);
         await Assert.That(exception.Message).IsEqualTo(result.Refusal);
+    }
+
+    /// <summary>A single font's standalone file is the array it was opened from.</summary>
+    /// <returns>A task that completes when the checks finish.</returns>
+    [Test]
+    public async Task StandaloneFileOfASingleFontIsItsOwnFile()
+    {
+        var file = TestFont.Create();
+
+        await Assert.That(PdfFontSource.OpenOrThrow(file).GetStandaloneFontFile()).IsSameReferenceAs(file);
     }
 
     /// <summary>A null font file still reports the argument error, as the result form does.</summary>

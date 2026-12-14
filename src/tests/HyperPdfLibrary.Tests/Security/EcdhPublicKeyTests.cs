@@ -5,12 +5,12 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using HyperPdf.TestAssets;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Rendering;
 using HyperPdfLibrary.Security;
 using HyperPdfLibrary.Syntax;
+using HyperPdfLibrary.TestAssets;
 
 namespace HyperPdfLibrary.Tests.Security;
 
@@ -144,7 +144,7 @@ public sealed class EcdhPublicKeyTests
     [Test]
     public async Task WrongCertificateIsNotARecipient()
     {
-        using var key = P256TestKeys.CreateEcdsa();
+        using var key = PdfTestKeys.CreateEcdsa();
         var request = new CertificateRequest("CN=ECDH P-256 Recipient", key, HashAlgorithmName.SHA256);
         var now = TimeProvider.System.GetUtcNow();
         using var stranger = request.CreateSelfSigned(now.AddDays(-1), now.AddDays(1));

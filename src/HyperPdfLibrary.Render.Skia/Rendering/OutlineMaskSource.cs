@@ -5,6 +5,7 @@
 using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Drawing;
 using HyperPdfLibrary.Fonts;
+using HyperPdfLibrary.Objects;
 using SkiaSharp;
 
 namespace HyperPdfLibrary.Rendering;
@@ -35,7 +36,7 @@ internal readonly record struct OutlineMaskSource(SKPath? Path, SkiaContentDevic
     }
 
     /// <inheritdoc/>
-    public SKRect Bounds => Path is { } path ? path.Bounds : Device!.OutlineBounds(Font!, Code, Outline!);
+    public SKRect Bounds => Path is { } path ? path.Bounds : Required.Value(Device).OutlineBounds(Required.Value(Font), Code, Required.Value(Outline));
 
     /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -47,6 +48,6 @@ internal readonly record struct OutlineMaskSource(SKPath? Path, SkiaContentDevic
             return;
         }
 
-        Device!.DrawOutline(Font!, Code, Outline!, canvas, paint);
+        Required.Value(Device).DrawOutline(Required.Value(Font), Code, Required.Value(Outline), canvas, paint);
     }
 }

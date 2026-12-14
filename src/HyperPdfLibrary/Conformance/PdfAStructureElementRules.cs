@@ -47,7 +47,7 @@ internal static class PdfAStructureElementRules
             return;
         }
 
-        var root = context.Document.Catalog.GetDictionary(KnownName.StructTreeRoot)!;
+        var root = context.Document.Catalog.RequireDictionary(KnownName.StructTreeRoot);
         var tree = new PdfAStructureTree(Standard(context), RoleMap(root), context.Part == Part1);
         HashSet<PdfDictionary> visited = [with(ReferenceEqualityComparer.Instance)];
         var pending = new Stack<PdfDictionary>();
@@ -152,7 +152,7 @@ internal static class PdfAStructureElementRules
         var array = kids.AsArray();
         for (var i = array is null ? -1 : array.Count - 1; i >= 0; i--)
         {
-            if (AsElement(array!.Get(i)) is { } element)
+            if (AsElement(Required.Value(array).Get(i)) is { } element)
             {
                 pending.Push(element);
             }
@@ -169,7 +169,7 @@ internal static class PdfAStructureElementRules
             return null;
         }
 
-        var dictionary = value.AsDictionary()!;
+        var dictionary = value.RequireDictionary();
         var type = dictionary.GetName(KnownName.Type);
         return type.IsNone || type.ToKnownName() == KnownName.StructElem ? dictionary : null;
     }
@@ -185,10 +185,10 @@ internal static class PdfAStructureElementRules
             return map;
         }
 
-        var entries = root.GetDictionary(KnownName.RoleMap)!;
+        var entries = root.RequireDictionary(KnownName.RoleMap);
         for (var i = 0; i < entries.Count; i++)
         {
-            if (StoreReading.Resolve(entries.Owner!, entries.GetValueAt(i)).TryGetName(out var value))
+            if (StoreReading.Resolve(entries.RequireOwner(), entries.GetValueAt(i)).TryGetName(out var value))
             {
                 map[entries.GetKeyAt(i)] = value;
             }

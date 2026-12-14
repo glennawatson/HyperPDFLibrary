@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Editing;
@@ -17,10 +18,12 @@ namespace HyperPdfLibrary.Editing;
 internal readonly record struct PdfFlattenEntry(int Index, PdfValue Raw, PdfDictionary? Annotation, PdfFlattenDecision Decision, PdfFlattenAppearance? Appearance)
 {
     /// <summary>Gets a value indicating whether the annotation is a form field widget.</summary>
-    internal bool IsWidget => Annotation?.IsName(KnownName.Subtype, KnownName.Widget) == true;
+    /// <remarks>Only for an entry that is drawn or removed, which always has an annotation.</remarks>
+    internal bool IsWidget => Required.Value(Annotation).IsName(KnownName.Subtype, KnownName.Widget);
 
-    /// <summary>Gets the annotation's subtype as text, for reports.</summary>
+    /// <summary>Gets the annotation's subtype as text, for reports on an entry that was read.</summary>
     /// <param name="names">The document's names.</param>
     /// <returns>The subtype.</returns>
-    internal string GetSubtype(PdfNameTable names) => Annotation is { } annotation ? names.GetString(annotation.GetName(KnownName.Subtype)) : string.Empty;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal string GetSubtype(PdfNameTable names) => names.GetString(Required.Value(Annotation).GetName(KnownName.Subtype));
 }

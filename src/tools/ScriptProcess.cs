@@ -5,7 +5,7 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 
-namespace HyperPdf.Scripts;
+namespace HyperPdfLibrary.Tools;
 
 /// <summary>Runs repository tools with argument boundaries and cancellation preserved.</summary>
 internal static class ScriptProcess

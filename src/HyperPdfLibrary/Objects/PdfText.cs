@@ -2,7 +2,6 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Text;
 
@@ -159,7 +158,7 @@ public static class PdfText
     public static byte[] Encode(string text, ReadOnlySpan<byte> previous, string? version)
     {
         ArgumentNullException.ThrowIfNull(text);
-        if (previous.StartsWith(Utf16BigEndianMark))
+        if (previous.StartsWith(Utf16BigEndianMark) || previous.StartsWith(Utf16LittleEndianMark))
         {
             return EncodeUtf16(text);
         }
@@ -283,12 +282,7 @@ public static class PdfText
     private static int EncodeUtf16(ReadOnlySpan<char> text, Span<byte> destination)
     {
         Utf16BigEndianMark.CopyTo(destination);
-        for (var i = 0; i < text.Length; i++)
-        {
-            BinaryPrimitives.WriteUInt16BigEndian(destination[(Utf16Size + (i * Utf16Size))..], text[i]);
-        }
-
-        return Utf16Size + (text.Length * Utf16Size);
+        return Utf16Size + Encoding.BigEndianUnicode.GetBytes(text, destination[Utf16Size..]);
     }
 
     /// <summary>Determines whether PDFDocEncoding has a code for every character, so the result can be sized before it is written.</summary>

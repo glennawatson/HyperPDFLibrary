@@ -7,6 +7,7 @@ using HyperPdfLibrary.Content;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Drawing;
 using HyperPdfLibrary.Filters;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Rendering;
 
@@ -25,10 +26,10 @@ internal sealed class ProgressiveRecording : IDisposable
     private ReusableSlots<ProgressiveRecording>? _pool;
 
     /// <summary>The recording device; null while the recording sits idle.</summary>
-    private IPictureDevice _device = null!;
+    private IPictureDevice? _device;
 
     /// <summary>The interpreter, part way through the page; null while the recording sits idle.</summary>
-    private ContentInterpreter _interpreter = null!;
+    private ContentInterpreter? _interpreter;
 
     /// <summary>The bytes of content.</summary>
     private int _length;
@@ -62,8 +63,8 @@ internal sealed class ProgressiveRecording : IDisposable
         // A Begin that failed part way leaves the later fields unset.
         _interpreter?.Dispose();
         _device?.Dispose();
-        _interpreter = null!;
-        _device = null!;
+        _interpreter = null;
+        _device = null;
         Bytes = 0;
         Images = [];
         _position = 0;
@@ -76,7 +77,7 @@ internal sealed class ProgressiveRecording : IDisposable
 
         var pool = _pool;
         _pool = null;
-        _ = pool?.Offer(this);
+        _ = Required.Value(pool).Offer(this);
     }
 
     /// <summary>Starts recording a page, using an idle recording when there is one.</summary>
@@ -117,14 +118,15 @@ internal sealed class ProgressiveRecording : IDisposable
             return PdfRenderStatus.Cancelled;
         }
 
-        _interpreter.SetCancellationToken(cancellationToken);
-        if (!ContentExecution.RunSlice(_interpreter, _content.AsSpan(0, _length), ref _position, SliceOperators))
+        var interpreter = Required.Value(_interpreter);
+        interpreter.SetCancellationToken(cancellationToken);
+        if (!ContentExecution.RunSlice(interpreter, _content.AsSpan(0, _length), ref _position, SliceOperators))
         {
             return PdfRenderStatus.Paused;
         }
 
-        ContentExecution.EndPage(_interpreter);
-        picture = PageRecorder.Finish(_device, out var bytes, out var images);
+        ContentExecution.EndPage(interpreter);
+        picture = PageRecorder.Finish(Required.Value(_device), out var bytes, out var images);
         Bytes = bytes;
         Images = images;
         return PdfRenderStatus.Done;
@@ -140,11 +142,13 @@ internal sealed class ProgressiveRecording : IDisposable
     {
         Printing = printing;
         Volatile.Write(ref _disposed, 0);
-        _device = PageRecorder.Begin(cache, page, scale.Device);
-        _interpreter = ContentInterpreter.Rent(cache, _device, 0, scale.UpperScale, cancellationToken);
-        _interpreter.Printing = printing;
-        _interpreter.ZoomClass = scale.ZoomClass;
-        ContentExecution.BeginPage(_interpreter, page);
+        var device = PageRecorder.Begin(cache, page, scale.Device);
+        _device = device;
+        var interpreter = ContentInterpreter.Rent(cache, device, 0, scale.UpperScale, cancellationToken);
+        _interpreter = interpreter;
+        interpreter.Printing = printing;
+        interpreter.ZoomClass = scale.ZoomClass;
+        ContentExecution.BeginPage(interpreter, page);
         var buffer = default(PooledBuffer);
         try
         {

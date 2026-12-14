@@ -2,8 +2,8 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 using System.Buffers;
+using System.Runtime.CompilerServices;
 using HyperPdfLibrary.IO;
-using HyperPdfLibrary.Security;
 using HyperPdfLibrary.Signatures;
 using HyperPdfLibrary.Structure;
 using HyperPdfLibrary.Syntax;
@@ -32,9 +32,15 @@ public static class StoreRevisions
     /// <param name = "self">The owned object-store state.</param>
     /// <param name = "number">The object number.</param>
     /// <returns>The position in the file, or -1 when the object is free or missing.</returns>
-    internal static long GetDefinitionOffset(PdfObjectStore self, int number)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static long GetDefinitionOffset(PdfObjectStore self, int number) => GetDefinitionOffset(self.XrefState, number);
+
+    /// <summary>Reads a definition's physical offset from a single cross-reference snapshot.</summary>
+    /// <param name="xref">The table, which stays usable if repair replaces the store's table.</param>
+    /// <param name="number">The object number.</param>
+    /// <returns>The physical offset or -1 if the object has no file entry.</returns>
+    internal static long GetDefinitionOffset(XrefTable xref, int number)
     {
-        var xref = self.XrefState;
         var type = xref.GetType(number);
         if (type == XrefEntryType.Compressed)
         {
@@ -55,21 +61,25 @@ public static class StoreRevisions
     /// <exception cref = "PdfException">The earlier revision cannot be read.</exception>
     internal static PdfObjectStore OpenRevision(PdfObjectStore self, long length)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(length);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(length, self.Source.Length);
-
         // The trailer and the /Encrypt dictionary are never encrypted, so the structure is read without the key; the key,
         // which is known already, is applied afterwards.
-        var store = CreateRevision(self, length, null);
-        StoreOpening.ReadStructure(store);
-        if (self.Security is { } security && store.Trailer.GetDictionary(KnownName.Encrypt) is { } encrypt)
+        var store = OpenRawRevision(self, length);
+        try
         {
-            store.SecurityBorrowed = true;
-            StoreOpening.Adopt(store, security, encrypt);
-        }
+            if (self.Security is { } security && store.Trailer.GetDictionary(KnownName.Encrypt) is { } encrypt)
+            {
+                store.SecurityBorrowed = true;
+                StoreOpening.Adopt(store, security, encrypt);
+            }
 
-        store.Catalog = store.Trailer.GetDictionary(KnownName.Root) ?? throw new PdfException(PdfError.Format, "The earlier revision has no catalog.");
-        return store;
+            store.Catalog = store.Trailer.GetDictionary(KnownName.Root) ?? throw new PdfException(PdfError.Format, "The earlier revision has no catalog.");
+            return store;
+        }
+        catch
+        {
+            store.Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -85,7 +95,7 @@ public static class StoreRevisions
     {
         ArgumentOutOfRangeException.ThrowIfNegative(length);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(length, self.Source.Length);
-        var store = CreateRevision(self, length, null);
+        var store = CreateRevision(self, length);
         try
         {
             StoreOpening.ReadStructure(store);
@@ -268,9 +278,8 @@ public static class StoreRevisions
     /// <summary>Makes an unread store over the start of the file.</summary>
     /// <param name = "self">The owned object-store state.</param>
     /// <param name = "length">The length of the revision.</param>
-    /// <param name = "security">The handler to decrypt with, or <see langword="null"/>.</param>
     /// <returns>The store.</returns>
-    private static PdfObjectStore CreateRevision(PdfObjectStore self, long length, PdfSecurityHandler? security) =>
+    private static PdfObjectStore CreateRevision(PdfObjectStore self, long length) =>
         // A view of the file's start, read through this store's source, so the revision is not copied.
         new(new PrefixPdfByteSource(self.Source, length), true, new XrefTable())
         {
@@ -278,7 +287,9 @@ public static class StoreRevisions
             Version = self.Version,
             Context = self.Context is { } context
                 ? new PdfOpenContext(null, context.DrawingServices, context.Recovery, context.IgnoreXrefStreams, context.MaxDecompressedBytes, context.CancellationToken)
+                {
+                    MaximumNestedDraws = context.MaximumNestedDraws,
+                }
                 : null,
-            Security = security,
         };
 }

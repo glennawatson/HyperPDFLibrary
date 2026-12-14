@@ -130,9 +130,9 @@ internal sealed class DuplicateFinder
     /// <returns><see langword="true"/> for streams without structure keys, fonts, descriptors, graphics states, colour spaces and number arrays.</returns>
     private static bool IsCandidate(PdfValue value) => value.Kind switch
     {
-        PdfKind.Stream => IsMergeableStream(value.AsStream()!.Dictionary),
-        PdfKind.Dictionary => IsMergeableDictionary(value.AsDictionary()!),
-        PdfKind.Array => IsMergeableArray(value.AsArray()!),
+        PdfKind.Stream => IsMergeableStream(value.RequireStream().Dictionary),
+        PdfKind.Dictionary => IsMergeableDictionary(value.RequireDictionary()),
+        PdfKind.Array => IsMergeableArray(value.RequireArray()),
         _ => false,
     };
 
@@ -228,7 +228,7 @@ internal sealed class DuplicateFinder
         _lengthCounts.Clear();
         foreach (var number in _candidates)
         {
-            if (StoreReading.GetObject(_store!, new(number, 0)).AsStream() is not { } stream)
+            if (StoreReading.GetObject(Required.Value(_store), new(number, 0)).AsStream() is not { } stream)
             {
                 continue;
             }
@@ -244,7 +244,7 @@ internal sealed class DuplicateFinder
 
         foreach (var number in _candidates)
         {
-            if (StoreReading.GetObject(_store!, new(number, 0)).AsStream() is { } stream && _lengthCounts[stream.RawLength] == 1)
+            if (StoreReading.GetObject(Required.Value(_store), new(number, 0)).AsStream() is { } stream && _lengthCounts[stream.RawLength] == 1)
             {
                 _ = _lonely.Add(number);
             }
@@ -308,8 +308,8 @@ internal sealed class DuplicateFinder
     /// <returns>The digest.</returns>
     private ContentHash Hash(int number)
     {
-        var value = StoreReading.GetObject(_store!, new(number, 0));
-        var writer = new PdfObjectWriter(_store!.Names);
+        var value = StoreReading.GetObject(Required.Value(_store), new(number, 0));
+        var writer = new PdfObjectWriter(Required.Value(_store).Names);
         try
         {
             writer.SetRenumbering(_canonical);
@@ -361,7 +361,7 @@ internal sealed class DuplicateFinder
                 continue;
             }
 
-            var value = StoreReading.GetObject(_store!, new(number, 0));
+            var value = StoreReading.GetObject(Required.Value(_store), new(number, 0));
             var size = value.AsStream() is { } stream ? stream.RawLength + ObjectOverhead : ObjectOverhead;
             report.Measure(PdfOptimizeCategory.Duplicates, size, 0);
         }

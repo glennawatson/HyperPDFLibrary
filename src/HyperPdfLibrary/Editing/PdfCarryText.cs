@@ -4,6 +4,7 @@
 
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text;
 using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Editing;
@@ -11,15 +12,6 @@ namespace HyperPdfLibrary.Editing;
 /// <summary>Makes names unique when carried structures meet the target's, keeping the encoding of the name they rename.</summary>
 internal static class PdfCarryText
 {
-    /// <summary>The first byte of the UTF-16BE byte order mark.</summary>
-    private const byte Utf16BeFirst = 0xFE;
-
-    /// <summary>The second byte of the UTF-16BE byte order mark.</summary>
-    private const byte Utf16BeSecond = 0xFF;
-
-    /// <summary>The bytes of a UTF-16BE character.</summary>
-    private const int Utf16Width = 2;
-
     /// <summary>Gets the text a name stands for, used to compare names whatever their encoding.</summary>
     /// <param name="bytes">The string's bytes.</param>
     /// <returns>The text.</returns>
@@ -38,38 +30,35 @@ internal static class PdfCarryText
         }
 
         var number = 1;
-        var candidate = WithSuffix(name, number);
+        var candidate = WithTextSuffix(name, number);
         while (!used.Add(Key(candidate)))
         {
             number++;
-            candidate = WithSuffix(name, number);
+            candidate = WithTextSuffix(name, number);
         }
 
         return candidate;
     }
 
-    /// <summary>Adds <c>_</c> and a number to a string, in the string's own encoding.</summary>
-    /// <param name="name">The string's bytes.</param>
+    /// <summary>Adds an ASCII suffix to a resource name without changing its original bytes.</summary>
+    /// <param name="name">The name's bytes.</param>
     /// <param name="number">The number.</param>
     /// <returns>The new bytes.</returns>
     internal static byte[] WithSuffix(ReadOnlySpan<byte> name, int number)
     {
         var suffix = string.Create(CultureInfo.InvariantCulture, $"_{number}");
-        var wide = name.Length >= Utf16Width && name[0] == Utf16BeFirst && name[1] == Utf16BeSecond;
-        var result = new byte[name.Length + (suffix.Length * (wide ? Utf16Width : 1))];
+        var result = new byte[name.Length + suffix.Length];
         name.CopyTo(result);
-        var offset = name.Length;
-        foreach (var character in suffix)
-        {
-            if (wide)
-            {
-                offset++;
-            }
-
-            result[offset] = (byte)character;
-            offset++;
-        }
-
+        _ = Encoding.ASCII.GetBytes(suffix, result.AsSpan(name.Length));
         return result;
     }
+
+    /// <summary>Appends a suffix to text without treating a UTF-16 code unit as a single byte.</summary>
+    /// <param name="name">The original text string.</param>
+    /// <param name="number">The suffix number.</param>
+    /// <returns>The renamed string. Nonstandard little-endian input is written in standard PDF encoding.</returns>
+    private static byte[] WithTextSuffix(ReadOnlySpan<byte> name, int number) =>
+        name is [0xFE, 0xFF, ..] or [0xFF, 0xFE, ..]
+            ? PdfText.Encode(string.Create(CultureInfo.InvariantCulture, $"{Key(name)}_{number}"), name, null)
+            : WithSuffix(name, number);
 }

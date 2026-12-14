@@ -188,12 +188,13 @@ public static class PdfFormFieldEditing
             var index = FormFieldIndex.Build(document, cancellationToken);
             var locations = FormFieldReader.LocateWidgets(document, cancellationToken);
             var refusal = Prepare(document, request, index, locations, cancellationToken, out var run);
-            if (refusal is not null || run is null)
+            if (refusal is not null)
             {
-                return PdfFieldChangeResult.Refused(refusal ?? "The field was not changed.");
+                return PdfFieldChangeResult.Refused(refusal);
             }
 
-            PdfDocumentEditing.RunEdit(document, run.Label, PdfChangeKinds.Other, PdfCacheScopes.None, run, Apply);
+            var edit = Required.Value(run);
+            PdfDocumentEditing.RunEdit(document, edit.Label, PdfChangeKinds.Other, PdfCacheScopes.None, edit, Apply);
             return PdfFieldChangeResult.Done;
         }
     }
@@ -225,18 +226,22 @@ public static class PdfFormFieldEditing
             return $"The field '{request.Name}' is not a kind of field the form design edits, or is written inside its parent.";
         }
 
-        if (request.WidgetIndex >= 0)
+        if (request.Changes is null)
         {
             return PrepareBounds(document, node, details, request, cancellationToken, out run);
         }
 
         try
         {
-            var change = FormFieldMerge.Plan(document, details, request.Changes!);
+            var change = FormFieldMerge.Plan(document, details, request.Changes);
             run = new(document, node, details, "Change form field", cancellationToken) { Change = change };
             return CheckWidgetObjects(node);
         }
-        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+        catch (ArgumentException exception)
+        {
+            return exception.Message;
+        }
+        catch (InvalidOperationException exception)
         {
             return exception.Message;
         }
@@ -264,7 +269,7 @@ public static class PdfFormFieldEditing
             return $"The field '{request.Name}' has {details.Widgets.Length} widgets, so widget {request.WidgetIndex} does not exist.";
         }
 
-        if (request.Bounds.IsEmpty || !float.IsFinite(request.Bounds.Left + request.Bounds.Bottom + request.Bounds.Right + request.Bounds.Top))
+        if (!FormFieldArguments.CanPlace(request.Bounds))
         {
             return "A widget needs a rectangle with a width and a height.";
         }

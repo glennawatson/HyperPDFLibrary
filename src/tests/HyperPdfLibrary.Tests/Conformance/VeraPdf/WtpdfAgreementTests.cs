@@ -2,9 +2,9 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using HyperPdf.TestAssets;
 using HyperPdfLibrary.Accessibility;
 using HyperPdfLibrary.Document;
+using HyperPdfLibrary.TestAssets;
 using HyperPdfLibrary.Tests.Accessibility;
 
 namespace HyperPdfLibrary.Tests.Conformance.VeraPdf;
@@ -12,7 +12,7 @@ namespace HyperPdfLibrary.Tests.Conformance.VeraPdf;
 /// <summary>
 /// Compares the Well-Tagged PDF check with veraPDF's own WTPDF reuse profile on small files that each break one rule: both must
 /// fail the same clauses. veraPDF cites a Note tag under 8.2.4 and a containment error as Table 5 of ISO/TS 32005, where
-/// HyperPdf cites 8.2.5.14.1 and 8.2.4, so those are matched by name.
+/// HyperPdfLibrary cites 8.2.5.14.1 and 8.2.4, so those are matched by name.
 /// </summary>
 [NotInParallel(nameof(VeraPdfValidator))]
 public sealed class WtpdfAgreementTests
@@ -34,7 +34,7 @@ public sealed class WtpdfAgreementTests
         "<< /Type /Font /Subtype /Type0 /BaseFont /Cid /Encoding /UniJIS-UCS2-H /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Cid "
         + "/CIDSystemInfo << /Registry (Adobe) /Ordering (Korea1) /Supplement 0 >> /CIDToGIDMap /Identity >>] >>";
 
-    /// <summary>The clause HyperPdf gives containment findings.</summary>
+    /// <summary>The clause HyperPdfLibrary gives containment findings.</summary>
     private const string ContainmentClause = "8.2.4 (ISO/TS 32005 Table 5)";
 
     /// <summary>The clause veraPDF gives a file that lacks the accessibility declaration.</summary>
@@ -43,7 +43,7 @@ public sealed class WtpdfAgreementTests
     /// <summary>The clause veraPDF gives a file that lacks the reuse declaration.</summary>
     private const string DeclarationClause = "6.1.2";
 
-    /// <summary>The clauses only HyperPdf reports at the accessibility level: the PDF/UA-2 requirement and the Formula description.</summary>
+    /// <summary>The clauses only HyperPdfLibrary reports at the accessibility level: the PDF/UA-2 requirement and the Formula description.</summary>
     private static readonly string[] HyperPdfOnly = ["6", "8.2.5.29.2"];
 
     /// <summary>The tag types the small files hold, one file each.</summary>
@@ -89,8 +89,8 @@ public sealed class WtpdfAgreementTests
     }
 
     /// <summary>
-    /// For each tag type, HyperPdf fails the clauses veraPDF's WTPDF accessibility profile fails, apart from two known
-    /// differences: veraPDF's 6.1.3 is the missing declaration, which HyperPdf reports as <c>DeclaresAccessibility</c>, and HyperPdf
+    /// For each tag type, HyperPdfLibrary fails the clauses veraPDF's WTPDF accessibility profile fails, apart from two known
+    /// differences: veraPDF's 6.1.3 is the missing declaration, which HyperPdfLibrary reports as <c>DeclaresAccessibility</c>, and HyperPdfLibrary
     /// adds clause 6 (the file must also meet PDF/UA-2) and 8.2.5.29.2 (a Formula without MathML needs Alt or ActualText), which
     /// veraPDF's profile does not check.
     /// </summary>
@@ -112,7 +112,7 @@ public sealed class WtpdfAgreementTests
             var theirs = job.Failures.Select(static f => Normalize(f.Clause)).Where(static c => c != AccessibilityDeclarationClause).Distinct().Order().ToArray();
             if (!mine.SequenceEqual(theirs))
             {
-                disagreements.Add($"{type}: HyperPdf [{string.Join(", ", mine)}] veraPDF [{string.Join(", ", theirs)}]");
+                disagreements.Add($"{type}: HyperPdfLibrary[{string.Join(", ", mine)}] veraPDF [{string.Join(", ", theirs)}]");
             }
         }
 
@@ -263,7 +263,7 @@ public sealed class WtpdfAgreementTests
 
         using (Assert.Multiple())
         {
-            await Assert.That(mine).IsEqualTo(fails).Because($"HyperPdf, clause {clause}");
+            await Assert.That(mine).IsEqualTo(fails).Because($"HyperPdfLibrary, clause {clause}");
             await Assert.That(theirs).IsEqualTo(fails).Because($"veraPDF, clause {clause}: {job.FailureSummary}");
         }
     }
@@ -294,13 +294,13 @@ public sealed class WtpdfAgreementTests
 
         if (!mine.SequenceEqual(theirs))
         {
-            disagreements.Add($"{name}: HyperPdf [{string.Join(", ", mine)}] veraPDF [{string.Join(", ", theirs)}]");
+            disagreements.Add($"{name}: HyperPdfLibrary[{string.Join(", ", mine)}] veraPDF [{string.Join(", ", theirs)}]");
         }
     }
 
-    /// <summary>Gives a veraPDF clause the name HyperPdf uses for the same rule.</summary>
+    /// <summary>Gives a veraPDF clause the name HyperPdfLibrary uses for the same rule.</summary>
     /// <param name="clause">veraPDF's clause.</param>
-    /// <returns>HyperPdf's clause.</returns>
+    /// <returns>HyperPdfLibrary's clause.</returns>
     private static string Normalize(string clause)
     {
         if (clause.StartsWith("Table 5.", StringComparison.Ordinal))

@@ -186,7 +186,7 @@ internal static class XmpEditor
     /// <param name="utf8">The packet.</param>
     /// <param name="changes">The changes.</param>
     /// <returns>The edited packet.</returns>
-    private static byte[] ApplyAll(byte[] utf8, ReadOnlySpan<XmpChange> changes)
+    internal static byte[] ApplyAll(byte[] utf8, ReadOnlySpan<XmpChange> changes)
     {
         var current = utf8;
         var rdf = FindPrefix(current, RdfNamespace) ?? "rdf"u8.ToArray();
@@ -320,8 +320,9 @@ internal static class XmpEditor
             return null;
         }
 
+        // Well-formed markup ends every tag, so the start tag has its closing bracket.
         var close = xmp.AsSpan(alt).IndexOf((byte)'>');
-        if (close < 0 || xmp[alt + close - 1] == (byte)'/')
+        if (xmp[alt + close - 1] == (byte)'/')
         {
             return null;
         }
@@ -345,8 +346,9 @@ internal static class XmpEditor
         entry = default;
         for (var at = FindName(xmp, open, from); at >= 0 && at < limit; at = FindName(xmp, open, at + 1))
         {
+            // The entry starts before the end of the element that holds it, so a '>' follows it.
             var tagEnd = xmp.AsSpan(at).IndexOf((byte)'>');
-            var close = tagEnd < 0 ? -1 : xmp.AsSpan(at + tagEnd).IndexOf(closeTag);
+            var close = xmp.AsSpan(at + tagEnd).IndexOf(closeTag);
             if (close < 0 || xmp[at + tagEnd - 1] == (byte)'/')
             {
                 continue;

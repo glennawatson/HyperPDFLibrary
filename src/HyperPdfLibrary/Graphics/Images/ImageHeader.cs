@@ -161,7 +161,7 @@ internal readonly record struct ImageHeader(
         var height = Get(dictionary, KnownName.Height, KnownName.H, inline).AsInt32();
         var isStencil = Get(dictionary, KnownName.ImageMask, KnownName.IM, inline).AsBoolean();
         var bits = isStencil ? StencilBits : Get(dictionary, KnownName.BitsPerComponent, KnownName.BPC, inline).AsInt32(DefaultBits);
-        var valid = width > 0 && height > 0 && (long)width * height * PixelBytes <= MaxDecodedBytes && bits is > 0 and <= MaxBits && ValidBits.Contains((byte)bits);
+        var valid = width > 0 && height > 0 && (long)width * height <= MaxDecodedBytes / PixelBytes && bits is > 0 and <= MaxBits && ValidBits.Contains((byte)bits);
         if (!valid)
         {
             return null;

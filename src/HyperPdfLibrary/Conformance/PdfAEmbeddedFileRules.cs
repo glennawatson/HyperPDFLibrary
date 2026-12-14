@@ -26,7 +26,7 @@ internal static class PdfAEmbeddedFileRules
 
     /// <summary>
     /// The deepest embedded PDF that is validated; one nested more deeply is not proven valid, so it fails the embedded
-    /// file rules. This is HyperPDF's own resource limit, not a PDF/A rule: ISO 19005-2 §6.8 and ISO 19005-4 §6.9 set no
+    /// file rules. This is HyperPdfLibrary's own resource limit, not a PDF/A rule: ISO 19005-2 §6.8 and ISO 19005-4 §6.9 set no
     /// nesting limit, and veraPDF sets none either. Each level is a full validation one call deeper, so a crafted file of
     /// PDFs nested thousands deep would otherwise exhaust the stack, which ends the process. Real archives rarely nest
     /// more than one or two levels.

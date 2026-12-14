@@ -16,18 +16,6 @@ internal static class PdfAImageChecks
     /// <summary>The first PDF/A part, which does not allow 16-bit images.</summary>
     private const int Part1 = 1;
 
-    /// <summary>The bits per component 16, allowed from PDF/A-2.</summary>
-    private const long SixteenBits = 16;
-
-    /// <summary>The bits per component 2.</summary>
-    private const long TwoBits = 2;
-
-    /// <summary>The bits per component 4.</summary>
-    private const long FourBits = 4;
-
-    /// <summary>The bits per component 8.</summary>
-    private const long EightBits = 8;
-
     /// <summary>Visits an image painted by <c>Do</c>.</summary>
     /// <param name="state">The walk.</param>
     /// <param name="image">The image resource.</param>
@@ -53,8 +41,7 @@ internal static class PdfAImageChecks
             return;
         }
 
-        var bits = bitsPerComponent.AsInteger();
-        var allowed = bits is 1 or TwoBits or FourBits or EightBits || (bits == SixteenBits && context.Part != Part1);
+        var allowed = PdfAConversionResources.IsAllowedBitDepth(bitsPerComponent.AsInteger(), context.Part != Part1);
         context.Require(allowed, context.Part == Part1 ? PdfARule.ImageBitsPerComponentPdfA1 : PdfARule.ImageBitsPerComponent, null);
     }
 

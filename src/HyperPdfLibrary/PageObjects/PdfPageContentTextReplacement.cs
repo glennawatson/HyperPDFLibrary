@@ -291,7 +291,7 @@ public static class PdfPageContentTextReplacement
     /// <param name="replacement">The new text.</param>
     /// <param name="shape">The layout of the paragraph.</param>
     /// <param name="style">How the lines are written.</param>
-    private static void WriteLines(PdfPageContent content, string replacement, in ParagraphShape shape, in LineStyle style)
+    internal static void WriteLines(PdfPageContent content, string replacement, in ParagraphShape shape, in LineStyle style)
     {
         // Words are measured as the font that shows them sets them, so a line of Arabic, Greek or Cyrillic is as wide as it is written and sits where its edge or middle is.
         var source = PdfNewTextRun.SourceFor(content.Document.Objects, replacement, style.Font, style.Fallback);
@@ -324,15 +324,121 @@ public static class PdfPageContentTextReplacement
         shared?.Finish();
     }
 
+    /// <summary>Sets the fill colour from a device paint, or black when the paint is not a device colour.</summary>
+    /// <param name="builder">The output.</param>
+    /// <param name="paint">The paint.</param>
+    internal static void SetFill(ref PdfContentBuilder builder, PdfPaint paint)
+    {
+        var c = paint.Components;
+        if (!paint.IsDeviceColor)
+        {
+            builder.SetFillGray(0);
+        }
+        else if (c.Length == GrayComponents)
+        {
+            builder.SetFillGray(c[0]);
+        }
+        else if (c.Length == RgbComponents)
+        {
+            builder.SetFillRgb(c[0], c[SecondComponent], c[ThirdComponent]);
+        }
+        else if (c.Length == CmykComponents)
+        {
+            builder.SetFillCmyk(c[0], c[SecondComponent], c[ThirdComponent], c[FourthComponent]);
+        }
+        else
+        {
+            builder.SetFillGray(0);
+        }
+    }
+
+    /// <summary>Works out how the lines of a paragraph are laid out: how far apart they are, how they are lined up, where each starts and how wide each may be.</summary>
+    /// <param name="ordered">The lines with text, from the top down.</param>
+    /// <param name="direction">The way the lines run.</param>
+    /// <param name="userSize">The font size the new text is written at.</param>
+    /// <param name="rightToLeft">Whether the new text reads right to left, which sets how a paragraph of one line, or of lines of one width, is lined up.</param>
+    /// <returns>The layout. The lines under the first may start further in than it does, as the lines of a list item start under its words and not its marker.</returns>
+    internal static ParagraphShape ShapeOf(List<PdfTextObject> ordered, Vector2 direction, float userSize, bool rightToLeft)
+    {
+        // The places of the rows are only read while the layout is worked out, so a paragraph of a few rows keeps them on the stack.
+        var most = ordered.Count;
+        Span<float> places = most <= StackLines ? stackalloc float[StackLines * ThreePlaces] : new float[most * ThreePlaces];
+        var count = GroupRows(ordered, direction, userSize, places);
+        var starts = places[..count];
+        var ends = places.Slice(most, count);
+        var baselines = places.Slice(most * BaselineRun, count);
+
+        var baseline = baselines[0];
+        var leading = count > 1 ? (baseline - baselines[^1]) / (count - 1) : userSize * DefaultLeading;
+        var alignment = DetectAlignment(starts, ends, userSize, rightToLeft);
+        var minimum = userSize * MinimumWidthInSizes;
+        return new(direction, alignment, rightToLeft, leading, baseline, SpanOf(alignment, starts, ends, 0, minimum), SpanOf(alignment, starts, ends, count > 1 ? 1 : 0, minimum));
+    }
+
+    /// <summary>Tells how the lines of a paragraph are lined up from where they start and end along the line.</summary>
+    /// <param name="starts">Where each line starts, from the top line down.</param>
+    /// <param name="ends">Where each line ends.</param>
+    /// <param name="userSize">The font size, which sets how far places may differ and still count as the same.</param>
+    /// <param name="rightToLeft">Whether the paragraph reads right to left, so it lines up to the right when its lines show nothing else.</param>
+    /// <returns>The alignment; a paragraph of one line, or of lines of one width, is aligned to the side its text starts on, and one of lines that fit no other shape to the left.</returns>
+    internal static LineAlignment DetectAlignment(ReadOnlySpan<float> starts, ReadOnlySpan<float> ends, float userSize, bool rightToLeft)
+    {
+        if (starts.Length < TwoLines)
+        {
+            return rightToLeft ? LineAlignment.Right : LineAlignment.Left;
+        }
+
+        var tolerance = userSize * AlignTolerance;
+        var sameStarts = Spread(starts, 0, starts.Length) <= tolerance;
+        var sameEnds = Spread(ends, 0, ends.Length) <= tolerance;
+        return rightToLeft
+            ? DetectRightToLeft(starts, ends, userSize, sameStarts, sameEnds)
+            : DetectLeftToRight(starts, ends, userSize, sameStarts, sameEnds);
+    }
+
+    /// <summary>Works out where a line may start along its direction and how wide it may be.</summary>
+    /// <param name="alignment">How the lines are lined up.</param>
+    /// <param name="starts">Where each old line starts.</param>
+    /// <param name="ends">Where each old line ends.</param>
+    /// <param name="line">The old line the new line follows in place: the first, or the second for every line under the first.</param>
+    /// <param name="minimum">The least width.</param>
+    /// <returns>The span the line is set in.</returns>
+    internal static LineSpan SpanOf(LineAlignment alignment, ReadOnlySpan<float> starts, ReadOnlySpan<float> ends, int line, float minimum)
+    {
+        var right = float.NegativeInfinity;
+        var left = float.PositiveInfinity;
+        for (var i = 0; i < starts.Length; i++)
+        {
+            right = Math.Max(right, ends[i]);
+            left = Math.Min(left, starts[i]);
+        }
+
+        if (alignment == LineAlignment.Right)
+        {
+            // The lines share a right edge, so the span reaches back as far as the longest of them does.
+            var width = Math.Max(right - left, minimum);
+            return new(right - width, width);
+        }
+
+        if (alignment == LineAlignment.Centre)
+        {
+            // The lines share a middle, so the span reaches as far from it as the widest of them does.
+            var middle = Middle(starts, ends);
+            var half = Math.Max(Math.Max(middle - left, right - middle), minimum * Half);
+            return new(middle - half, half + half);
+        }
+
+        return new(starts[line], Math.Max(right - starts[line], minimum));
+    }
+
     /// <summary>Gets the way the text of an object runs on the page, as a unit vector; a text that has no size across it runs to the right.</summary>
     /// <param name="text">The text object.</param>
     /// <returns>The direction the baseline runs in, in user space.</returns>
     private static Vector2 DirectionOf(PdfTextObject text)
     {
         var matrix = text.TextMatrix * text.Matrix;
-        var along = new Vector2(matrix.M11, matrix.M12);
-        var length = along.Length();
-        return length > 0 ? along / length : Vector2.UnitX;
+        var length = double.Hypot(matrix.M11, matrix.M12);
+        return length > 0 ? new((float)(matrix.M11 / length), (float)(matrix.M12 / length)) : Vector2.UnitX;
     }
 
     /// <summary>Finds the first of the lines that has text, which sets the way the paragraph runs and its size.</summary>
@@ -358,8 +464,8 @@ public static class PdfPageContentTextReplacement
     private static float GetUserSize(PdfTextObject text)
     {
         var matrix = text.TextMatrix * text.Matrix;
-        var scale = MathF.Sqrt((matrix.M21 * matrix.M21) + (matrix.M22 * matrix.M22));
-        return text.FontSize * (scale > 0 ? scale : 1);
+        var scale = double.Hypot(matrix.M21, matrix.M22);
+        return (float)(text.FontSize * (scale > 0 ? scale : 1));
     }
 
     /// <summary>Appends the new text to the page content.</summary>
@@ -400,57 +506,6 @@ public static class PdfPageContentTextReplacement
         {
             builder.Dispose();
         }
-    }
-
-    /// <summary>Sets the fill colour from a device paint, or black when the paint is not a device colour.</summary>
-    /// <param name="builder">The output.</param>
-    /// <param name="paint">The paint.</param>
-    private static void SetFill(ref PdfContentBuilder builder, PdfPaint paint)
-    {
-        var c = paint.Components;
-        if (!paint.IsDeviceColor)
-        {
-            builder.SetFillGray(0);
-        }
-        else if (c.Length == GrayComponents)
-        {
-            builder.SetFillGray(c[0]);
-        }
-        else if (c.Length == RgbComponents)
-        {
-            builder.SetFillRgb(c[0], c[SecondComponent], c[ThirdComponent]);
-        }
-        else if (c.Length == CmykComponents)
-        {
-            builder.SetFillCmyk(c[0], c[SecondComponent], c[ThirdComponent], c[FourthComponent]);
-        }
-        else
-        {
-            builder.SetFillGray(0);
-        }
-    }
-
-    /// <summary>Works out how the lines of a paragraph are laid out: how far apart they are, how they are lined up, where each starts and how wide each may be.</summary>
-    /// <param name="ordered">The lines with text, from the top down.</param>
-    /// <param name="direction">The way the lines run.</param>
-    /// <param name="userSize">The font size the new text is written at.</param>
-    /// <param name="rightToLeft">Whether the new text reads right to left, which sets how a paragraph of one line, or of lines of one width, is lined up.</param>
-    /// <returns>The layout. The lines under the first may start further in than it does, as the lines of a list item start under its words and not its marker.</returns>
-    private static ParagraphShape ShapeOf(List<PdfTextObject> ordered, Vector2 direction, float userSize, bool rightToLeft)
-    {
-        // The places of the rows are only read while the layout is worked out, so a paragraph of a few rows keeps them on the stack.
-        var most = ordered.Count;
-        Span<float> places = most <= StackLines ? stackalloc float[StackLines * ThreePlaces] : new float[most * ThreePlaces];
-        var count = GroupRows(ordered, direction, userSize, places);
-        var starts = places[..count];
-        var ends = places.Slice(most, count);
-        var baselines = places.Slice(most * BaselineRun, count);
-
-        var baseline = baselines[0];
-        var leading = count > 1 ? (baseline - baselines[^1]) / (count - 1) : userSize * DefaultLeading;
-        var alignment = DetectAlignment(starts, ends, userSize, rightToLeft);
-        var minimum = userSize * MinimumWidthInSizes;
-        return new(direction, alignment, rightToLeft, leading, baseline, SpanOf(alignment, starts, ends, 0, minimum), SpanOf(alignment, starts, ends, count > 1 ? 1 : 0, minimum));
     }
 
     /// <summary>Works out where each row of a paragraph starts, ends and sits. Texts that share a row, such as the words of a line drawn one by one, are one row.</summary>
@@ -507,35 +562,14 @@ public static class PdfPageContentTextReplacement
     {
         // A glyph's box is as wide and tall as the page's axes see it, so at a slant its corner reaches past the glyph; the origin and the advance, which run along the baseline, do not.
         var matrix = line.TextMatrix * line.Matrix;
-        var scale = new Vector2(matrix.M11, matrix.M12).Length();
-        var end = float.NegativeInfinity;
+        var scale = double.Hypot(matrix.M11, matrix.M12);
+        var end = double.NegativeInfinity;
         foreach (var glyph in line.Glyphs)
         {
             end = Math.Max(end, Vector2.Dot(glyph.Origin, direction) + (glyph.Advance * scale));
         }
 
-        return end;
-    }
-
-    /// <summary>Tells how the lines of a paragraph are lined up from where they start and end along the line.</summary>
-    /// <param name="starts">Where each line starts, from the top line down.</param>
-    /// <param name="ends">Where each line ends.</param>
-    /// <param name="userSize">The font size, which sets how far places may differ and still count as the same.</param>
-    /// <param name="rightToLeft">Whether the paragraph reads right to left, so it lines up to the right when its lines show nothing else.</param>
-    /// <returns>The alignment; a paragraph of one line, or of lines of one width, is aligned to the side its text starts on, and one of lines that fit no other shape to the left.</returns>
-    private static LineAlignment DetectAlignment(ReadOnlySpan<float> starts, ReadOnlySpan<float> ends, float userSize, bool rightToLeft)
-    {
-        if (starts.Length < TwoLines)
-        {
-            return rightToLeft ? LineAlignment.Right : LineAlignment.Left;
-        }
-
-        var tolerance = userSize * AlignTolerance;
-        var sameStarts = Spread(starts, 0, starts.Length) <= tolerance;
-        var sameEnds = Spread(ends, 0, ends.Length) <= tolerance;
-        return rightToLeft
-            ? DetectRightToLeft(starts, ends, userSize, sameStarts, sameEnds)
-            : DetectLeftToRight(starts, ends, userSize, sameStarts, sameEnds);
+        return (float)end;
     }
 
     /// <summary>Tells how the lines of a left-to-right paragraph are lined up: on the left unless the lines show another shape.</summary>
@@ -601,7 +635,7 @@ public static class PdfPageContentTextReplacement
         var largest = float.NegativeInfinity;
         for (var i = 0; i < starts.Length; i++)
         {
-            var middle = (starts[i] + ends[i]) * Half;
+            var middle = (float)(((double)starts[i] + ends[i]) * Half);
             smallest = Math.Min(smallest, middle);
             largest = Math.Max(largest, middle);
         }
@@ -627,54 +661,19 @@ public static class PdfPageContentTextReplacement
         return largest - smallest;
     }
 
-    /// <summary>Works out where a line may start along its direction and how wide it may be.</summary>
-    /// <param name="alignment">How the lines are lined up.</param>
-    /// <param name="starts">Where each old line starts.</param>
-    /// <param name="ends">Where each old line ends.</param>
-    /// <param name="line">The old line the new line follows in place: the first, or the second for every line under the first.</param>
-    /// <param name="minimum">The least width.</param>
-    /// <returns>The span the line is set in.</returns>
-    private static LineSpan SpanOf(LineAlignment alignment, ReadOnlySpan<float> starts, ReadOnlySpan<float> ends, int line, float minimum)
-    {
-        var right = float.NegativeInfinity;
-        var left = float.PositiveInfinity;
-        for (var i = 0; i < starts.Length; i++)
-        {
-            right = Math.Max(right, ends[i]);
-            left = Math.Min(left, starts[i]);
-        }
-
-        if (alignment == LineAlignment.Right)
-        {
-            // The lines share a right edge, so the span reaches back as far as the longest of them does.
-            var width = Math.Max(right - left, minimum);
-            return new(right - width, width);
-        }
-
-        if (alignment == LineAlignment.Centre)
-        {
-            // The lines share a middle, so the span reaches as far from it as the widest of them does.
-            var middle = Middle(starts, ends);
-            var half = Math.Max(Math.Max(middle - left, right - middle), minimum * Half);
-            return new(middle - half, half + half);
-        }
-
-        return new(starts[line], Math.Max(right - starts[line], minimum));
-    }
-
     /// <summary>Gets the middle the lines of a centred paragraph are set around.</summary>
     /// <param name="starts">Where each line starts.</param>
     /// <param name="ends">Where each line ends.</param>
     /// <returns>The mean of the middles of the lines.</returns>
     private static float Middle(ReadOnlySpan<float> starts, ReadOnlySpan<float> ends)
     {
-        var total = 0F;
+        var total = 0D;
         for (var i = 0; i < starts.Length; i++)
         {
-            total += (starts[i] + ends[i]) * Half;
+            total += ((double)starts[i] + ends[i]) * Half;
         }
 
-        return total / starts.Length;
+        return (float)(total / starts.Length);
     }
 
     /// <summary>Gets the words of a line to write: a line of a justified right-to-left paragraph that is not its last is stretched to the width of the paragraph with tatweels.</summary>
@@ -851,18 +850,18 @@ public static class PdfPageContentTextReplacement
     [DebuggerDisplay("ParagraphShape: {Alignment}, leading {Leading}")]
     internal readonly record struct ParagraphShape(Vector2 Direction, LineAlignment Alignment, bool RightToLeft, float Leading, float Baseline, LineSpan First, LineSpan Next);
 
-    /// <summary>How wide the lines of some wrapped text may be.</summary>
-    /// <param name="First">The widest the first line may be.</param>
-    /// <param name="Next">The widest each later line may be.</param>
-    /// <param name="Space">The width of a space.</param>
-    [DebuggerDisplay("WrapWidths: first {First}, next {Next}")]
-    private readonly record struct WrapWidths(float First, float Next, float Space);
-
     /// <summary>How the lines of new text are written.</summary>
     /// <param name="Font">The look.</param>
     /// <param name="Fallback">A font that has the letters the bundled font of that look lacks, or <see langword="null"/>.</param>
     /// <param name="Size">The font size.</param>
     /// <param name="Fill">The colour.</param>
     [DebuggerDisplay("LineStyle: {Font} at {Size}")]
-    private readonly record struct LineStyle(AppearanceFont Font, PdfFontSource? Fallback, float Size, PdfPaint Fill);
+    internal readonly record struct LineStyle(AppearanceFont Font, PdfFontSource? Fallback, float Size, PdfPaint Fill);
+
+    /// <summary>How wide the lines of some wrapped text may be.</summary>
+    /// <param name="First">The widest the first line may be.</param>
+    /// <param name="Next">The widest each later line may be.</param>
+    /// <param name="Space">The width of a space.</param>
+    [DebuggerDisplay("WrapWidths: first {First}, next {Next}")]
+    private readonly record struct WrapWidths(float First, float Next, float Space);
 }

@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Drawing;
 using SkiaSharp;
 
@@ -24,26 +25,31 @@ public sealed class SkiaFontProvider : IPdfFontProvider
         ArgumentNullException.ThrowIfNull(family);
         var slant = italic ? SKFontStyleSlant.Italic : SKFontStyleSlant.Upright;
         using var style = new SKFontStyle(weight, (int)SKFontStyleWidth.Normal, slant);
-        var typeface = SKFontManager.Default.MatchFamily(family, style);
-        if (typeface is null || string.IsNullOrEmpty(typeface.FamilyName) || typeface.GlyphCount == 0)
+        return FromMatch(SKFontManager.Default.MatchFamily(family, style), weight, italic);
+    }
+
+    /// <inheritdoc/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public IPdfFontFace? MatchCharacter(int unicode) => FromMatch(SKFontManager.Default.MatchCharacter(unicode), 0, false);
+
+    /// <summary>Takes ownership of a font manager result, dropping unnamed or empty faces.</summary>
+    /// <param name="typeface">The native result, or null when nothing matched.</param>
+    /// <param name="weight">The requested weight.</param>
+    /// <param name="italic">Whether the request needs a slanted face.</param>
+    /// <returns>The usable face, or null when no glyphs can be drawn.</returns>
+    internal static IPdfFontFace? FromMatch(SKTypeface? typeface, int weight, bool italic)
+    {
+        if (typeface is null)
         {
-            typeface?.Dispose();
+            return null;
+        }
+
+        if (typeface.GlyphCount == 0 || string.IsNullOrEmpty(typeface.FamilyName))
+        {
+            typeface.Dispose();
             return null;
         }
 
         return new SkiaFontFace(typeface, weight, italic);
-    }
-
-    /// <inheritdoc/>
-    public IPdfFontFace? MatchCharacter(int unicode)
-    {
-        var typeface = SKFontManager.Default.MatchCharacter(unicode);
-        if (typeface is null || string.IsNullOrEmpty(typeface.FamilyName))
-        {
-            typeface?.Dispose();
-            return null;
-        }
-
-        return new SkiaFontFace(typeface, 0, false);
     }
 }

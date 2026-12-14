@@ -151,7 +151,7 @@ internal static class EmbeddedFontPlanner
     /// <summary>Gets the descriptor flags.</summary>
     /// <param name="facts">The font's facts.</param>
     /// <returns>The flags.</returns>
-    private static int Flags(FontFacts facts)
+    internal static int Flags(FontFacts facts)
     {
         var flags = (facts.Style & FaceStyleFlags.UnicodeCmap) != 0 ? NonsymbolicFlag : SymbolicFlag;
         flags |= (facts.Style & FaceStyleFlags.FixedPitch) != 0 ? FixedPitchFlag : 0;

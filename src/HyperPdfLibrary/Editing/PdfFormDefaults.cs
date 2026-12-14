@@ -2,10 +2,13 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using System.Buffers;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using HyperPdfLibrary.Filters;
+using HyperPdfLibrary.Forms;
 using HyperPdfLibrary.Objects;
+using HyperPdfLibrary.Syntax;
+using HyperPdfLibrary.Writing;
 using ByteArrayComparer = HyperPdfLibrary.Objects.ByteArrayComparer;
 
 namespace HyperPdfLibrary.Editing;
@@ -29,7 +32,7 @@ internal sealed class PdfFormDefaults
         SourceForm = context.Source.Catalog.GetDictionary(KnownName.AcroForm);
         var targetForm = context.Catalog.GetDictionary(KnownName.AcroForm);
         HasTargetForm = targetForm is not null;
-        Renames = FindRenames(context, targetForm);
+        Renames = FindRenames(context, SourceForm, targetForm);
         var sourceAppearance = RenameFonts(GetAppearance(SourceForm));
         Appearance = Differs(sourceAppearance, GetAppearance(targetForm)) ? sourceAppearance : null;
         Quadding = FindQuadding(SourceForm, targetForm);
@@ -61,26 +64,36 @@ internal sealed class PdfFormDefaults
         }
 
         var lookup = Renames.GetAlternateLookup<ReadOnlySpan<byte>>();
-        var output = new ArrayBufferWriter<byte>(appearance.Length + Renames.Count);
+        var output = default(PooledBuffer);
+        var lexer = new PdfLexer(appearance);
         var start = 0;
-        while (start < appearance.Length)
+        try
         {
-            var end = start;
-            while (end < appearance.Length && !IsSpace(appearance[end]))
+            for (var kind = lexer.Next(); kind != PdfTokenKind.EndOfData; kind = lexer.Next())
             {
-                end++;
+                if (kind != PdfTokenKind.Name || !IsFontOperand(lexer))
+                {
+                    continue;
+                }
+
+                var slash = lexer.LexemeStart - 1;
+                if (!lookup.TryGetValue(DefaultAppearance.DecodeName(appearance[slash..lexer.Position]), out var replacement))
+                {
+                    continue;
+                }
+
+                output.Write(appearance[start..slash]);
+                PdfSyntax.WriteName(ref output, replacement);
+                start = lexer.Position;
             }
 
-            WriteToken(output, appearance[start..end], lookup);
-            start = end;
-            while (start < appearance.Length && IsSpace(appearance[start]))
-            {
-                output.Write(appearance.Slice(start, 1));
-                start++;
-            }
+            output.Write(appearance[start..]);
+            return output.ToArray();
         }
-
-        return output.WrittenSpan.ToArray();
+        finally
+        {
+            output.Dispose();
+        }
     }
 
     /// <summary>Gets a form's default appearance string.</summary>
@@ -104,43 +117,11 @@ internal sealed class PdfFormDefaults
         return quadding == (target?.GetInt32(KnownName.Q) ?? 0) ? null : quadding;
     }
 
-    /// <summary>Writes a token, replacing a renamed font name.</summary>
-    /// <param name="output">The output.</param>
-    /// <param name="token">The token.</param>
-    /// <param name="renames">The renames, looked up by spelling.</param>
-    private static void WriteToken(ArrayBufferWriter<byte> output, ReadOnlySpan<byte> token, Dictionary<byte[], byte[]>.AlternateLookup<ReadOnlySpan<byte>> renames)
-    {
-        if (token.Length > 1 && token[0] == NameStart && renames.TryGetValue(token[1..], out var replacement))
-        {
-            output.Write("/"u8);
-            output.Write(replacement);
-            return;
-        }
-
-        output.Write(token);
-    }
-
-    /// <summary>Determines whether a list of spellings holds one.</summary>
-    /// <param name="chosen">The renames chosen so far.</param>
-    /// <param name="candidate">The spelling.</param>
-    /// <returns><see langword="true"/> when a rename already uses it.</returns>
-    private static bool IsChosen(Dictionary<byte[], byte[]> chosen, byte[] candidate)
-    {
-        foreach (var spelling in chosen.Values)
-        {
-            if (spelling.AsSpan().SequenceEqual(candidate))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>Determines whether a byte separates tokens.</summary>
-    /// <param name="value">The byte.</param>
-    /// <returns><see langword="true"/> for white space.</returns>
-    private static bool IsSpace(byte value) => value is (byte)' ' or (byte)'\n' or (byte)'\r' or (byte)'\t' or (byte)'\f' or 0;
+    /// <summary>Checks the tokens after a name without consuming them in the caller's lexer.</summary>
+    /// <param name="lexer">A copy of the lexer positioned after the name.</param>
+    /// <returns>Whether the name selects a font for the text font operator.</returns>
+    private static bool IsFontOperand(PdfLexer lexer) =>
+        lexer.Next() == PdfTokenKind.Number && lexer.Next() == PdfTokenKind.Keyword && lexer.Lexeme.SequenceEqual("Tf"u8);
 
     /// <summary>Determines whether two font dictionaries describe the same font.</summary>
     /// <param name="a">The first font.</param>
@@ -171,15 +152,9 @@ internal sealed class PdfFormDefaults
             return true;
         }
 
-        return StoreReading.Resolve(
-        context.Source,
-        sourceRaw).AsDictionary() is { } a
-        && targetFonts.Get(name).AsDictionary() is { } b
-        && SameFont(
-        a,
-        context.Source.Names,
-        b,
-        context.TargetStore!.Names);
+        return StoreReading.Resolve(context.Source, sourceRaw).AsDictionary() is { } a
+            && targetFonts.Get(name).AsDictionary() is { } b
+            && SameFont(a, context.Source.Names, b, context.Sink.TargetNames);
     }
 
     /// <summary>Gets the font resources of a form's default resources.</summary>
@@ -208,14 +183,13 @@ internal sealed class PdfFormDefaults
 
     /// <summary>Picks a font resource name that neither the source nor the target uses.</summary>
     /// <param name="spelling">The clashing name.</param>
-    /// <param name="used">The font resources of the source and the target.</param>
-    /// <param name="chosen">The renames chosen so far.</param>
+    /// <param name="used">Original and newly assigned font resource names.</param>
     /// <returns>The new spelling.</returns>
-    private static byte[] FreeName(byte[] spelling, in FontTables used, Dictionary<byte[], byte[]> chosen)
+    private static byte[] FreeName(byte[] spelling, HashSet<byte[]> used)
     {
         var number = 1;
         var candidate = PdfCarryText.WithSuffix(spelling, number);
-        while (used.Contain(candidate) || IsChosen(chosen, candidate))
+        while (!used.Add(candidate))
         {
             number++;
             candidate = PdfCarryText.WithSuffix(spelling, number);
@@ -226,42 +200,43 @@ internal sealed class PdfFormDefaults
 
     /// <summary>Finds the source font resource names that the target uses for other fonts.</summary>
     /// <param name="context">The context.</param>
+    /// <param name="sourceForm">The source's form defaults.</param>
     /// <param name="targetForm">The target's AcroForm, or <see langword="null"/>.</param>
     /// <returns>The new spelling of each, by source spelling.</returns>
-    private Dictionary<byte[], byte[]> FindRenames(PdfCarryContext context, PdfDictionary? targetForm)
+    private static Dictionary<byte[], byte[]> FindRenames(PdfCarryContext context, PdfDictionary? sourceForm, PdfDictionary? targetForm)
     {
         var renames = new Dictionary<byte[], byte[]>(ByteArrayComparer.Instance);
-        var sourceFonts = GetFonts(SourceForm);
+        var sourceFonts = GetFonts(sourceForm);
         var targetFonts = GetFonts(targetForm);
-        if (sourceFonts is null || targetFonts is null || context.TargetStore is not { } targetStore)
+        if (sourceFonts is null || targetFonts is null)
         {
             return renames;
         }
 
-        var tables = new FontTables(sourceFonts, context.Source.Names, targetFonts, targetStore.Names);
+        var used = new HashSet<byte[]>(ByteArrayComparer.Instance);
+        AddNames(used, sourceFonts, context.Source.Names);
+        AddNames(used, targetFonts, context.Sink.TargetNames);
         for (var i = 0; i < sourceFonts.Count; i++)
         {
             var spelling = context.Source.Names.GetSpelling(sourceFonts.GetKeyAt(i)).ToArray();
-            if (IsClash(context, sourceFonts.GetValueAt(i), targetFonts, targetStore.Names.Intern(spelling)))
+            if (IsClash(context, sourceFonts.GetValueAt(i), targetFonts, context.Sink.TargetNames.Intern(spelling)))
             {
-                renames[spelling] = FreeName(spelling, in tables, renames);
+                renames[spelling] = FreeName(spelling, used);
             }
         }
 
         return renames;
     }
 
-    /// <summary>The font resources of the source and the target, for choosing a name neither uses.</summary>
-    /// <param name="SourceFonts">The source font resources.</param>
-    /// <param name="SourceNames">The source name table.</param>
-    /// <param name="TargetFonts">The target font resources.</param>
-    /// <param name="TargetNames">The target name table.</param>
-    [DebuggerDisplay("FontTables")]
-    private readonly record struct FontTables(PdfDictionary SourceFonts, PdfNameTable SourceNames, PdfDictionary TargetFonts, PdfNameTable TargetNames)
+    /// <summary>Reserves every existing font name, regardless of its document's name table.</summary>
+    /// <param name="used">The reserved spellings.</param>
+    /// <param name="fonts">The font resources.</param>
+    /// <param name="names">Their name table.</param>
+    private static void AddNames(HashSet<byte[]> used, PdfDictionary fonts, PdfNameTable names)
     {
-        /// <summary>Determines whether either side has a font resource of a name.</summary>
-        /// <param name="spelling">The name's spelling.</param>
-        /// <returns><see langword="true"/> when one does.</returns>
-        internal bool Contain(byte[] spelling) => TargetFonts.ContainsKey(TargetNames.Intern(spelling)) || SourceFonts.ContainsKey(SourceNames.Intern(spelling));
+        for (var i = 0; i < fonts.Count; i++)
+        {
+            _ = used.Add(names.GetSpelling(fonts.GetKeyAt(i)).ToArray());
+        }
     }
 }

@@ -44,54 +44,21 @@ internal static class ArrayScanner
             }
 
             i += step;
-            switch (content[i])
+            if (content[i] == (byte)']')
             {
-                case (byte)'(':
+                depth--;
+                if (depth == 0)
                 {
-                    i = SkipString(content, i + 1);
-                    break;
+                    close = i;
+                    return true;
                 }
 
-                case (byte)'<':
-                {
-                    i = SkipAngle(content, i, ref depth);
-                    break;
-                }
-
-                case (byte)'>':
-                {
-                    // A closing double bracket ends a dictionary, which the token reader handles.
-                    return false;
-                }
-
-                case (byte)'%':
-                {
-                    var end = content[i..].IndexOfAny(LineEnds);
-                    i = end < 0 ? content.Length : i + end;
-                    break;
-                }
-
-                case (byte)'[':
-                {
-                    depth++;
-                    i++;
-                    break;
-                }
-
-                default:
-                {
-                    depth--;
-                    if (depth == 0)
-                    {
-                        close = i;
-                        return true;
-                    }
-
-                    i++;
-                    break;
-                }
+                i++;
+                continue;
             }
 
+            // A stray string delimiter or dictionary end needs the token reader's recovery, as a string that never ends does.
+            i = SkipElement(content, i, ref depth);
             if (i < 0)
             {
                 return false;
@@ -99,6 +66,39 @@ internal static class ArrayScanner
         }
 
         return false;
+    }
+
+    /// <summary>Steps over a string, a comment or an opening bracket inside an array.</summary>
+    /// <param name="content">The content.</param>
+    /// <param name="at">The offset of a byte of <see cref="Structural"/> other than the closing bracket.</param>
+    /// <param name="depth">The array nesting, raised by an opening bracket.</param>
+    /// <returns>The offset after the element, or -1 for a stray delimiter, a dictionary or an unfinished string.</returns>
+    private static int SkipElement(ReadOnlySpan<byte> content, int at, ref int depth)
+    {
+        var current = content[at];
+        if (current == (byte)'(')
+        {
+            return SkipString(content, at + 1);
+        }
+
+        if (current == (byte)'<')
+        {
+            return SkipAngle(content, at);
+        }
+
+        if (current == (byte)'%')
+        {
+            var end = content[at..].IndexOfAny(LineEnds);
+            return end < 0 ? content.Length : at + end;
+        }
+
+        if (current != (byte)'[')
+        {
+            return -1;
+        }
+
+        depth++;
+        return at + 1;
     }
 
     /// <summary>Skips a literal string, whose parentheses nest and whose backslash escapes the byte after it.</summary>
@@ -135,17 +135,15 @@ internal static class ArrayScanner
         return -1;
     }
 
-    /// <summary>Skips a hexadecimal string, or counts the opening of a dictionary.</summary>
+    /// <summary>Skips a hexadecimal string. The token reader checks that a dictionary ends with its own delimiter.</summary>
     /// <param name="content">The content.</param>
     /// <param name="at">The offset of the <c>&lt;</c>.</param>
-    /// <param name="depth">The nesting level, raised by a dictionary.</param>
-    /// <returns>The offset after what was skipped, or -1 when a hexadecimal string does not end.</returns>
-    private static int SkipAngle(ReadOnlySpan<byte> content, int at, ref int depth)
+    /// <returns>The offset after the string, or -1 for a dictionary or unfinished string.</returns>
+    private static int SkipAngle(ReadOnlySpan<byte> content, int at)
     {
         if (at + 1 < content.Length && content[at + 1] == (byte)'<')
         {
-            depth++;
-            return at + Pair;
+            return -1;
         }
 
         var end = content[(at + 1)..].IndexOf((byte)'>');

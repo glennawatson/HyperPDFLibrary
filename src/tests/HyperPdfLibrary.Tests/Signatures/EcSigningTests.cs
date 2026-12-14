@@ -4,17 +4,15 @@
 
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using HyperPdf.Core.Signatures;
-using HyperPdf.Core.Signatures.Signing;
-using HyperPdf.TestAssets;
 using HyperPdfLibrary.Signatures;
+using HyperPdfLibrary.TestAssets;
 
 namespace HyperPdfLibrary.Tests.Signatures;
 
 /// <summary>
-/// Tests for the viewer's signer with elliptic-curve certificates: each permitted curve and digest pair reopens and
-/// validates, the file records the ISO/TS 32002 developer extension and PDF 2.0 (clause 4), and a pair the specification
-/// does not permit is refused before anything is written.
+/// Tests for signing with elliptic-curve certificates: each permitted curve and digest pair reopens and validates, the
+/// file records the ISO/TS 32002 developer extension and PDF 2.0 (clause 4), and a pair the specification does not
+/// permit is refused before anything is written.
 /// </summary>
 public sealed class EcSigningTests
 {
@@ -24,20 +22,19 @@ public sealed class EcSigningTests
     /// <summary>The ISO/TS 32001 extension level.</summary>
     private const int HashExtensionLevel = 32_001;
 
-    /// <summary>Each permitted pair signs, reopens and validates in the library and the viewer, with the extension recorded.</summary>
+    /// <summary>Each permitted pair signs, reopens and validates, with the extension recorded.</summary>
     /// <param name="curve">The curve's name.</param>
-    /// <param name="digest">The digest to sign with.</param>
-    /// <param name="expected">The digest the library reads back.</param>
+    /// <param name="digest">The digest to sign with, which the library reads back.</param>
     /// <returns>A task.</returns>
     [Test]
-    [Arguments("nistP256", SigningDigest.Sha256, PdfDigestMethod.Sha256)]
-    [Arguments("nistP384", SigningDigest.Sha384, PdfDigestMethod.Sha384)]
-    [Arguments("nistP521", SigningDigest.Sha512, PdfDigestMethod.Sha512)]
-    [Arguments("brainpoolP256r1", SigningDigest.Sha256, PdfDigestMethod.Sha256)]
-    [Arguments("brainpoolP256r1", SigningDigest.Sha512, PdfDigestMethod.Sha512)]
-    [Arguments("brainpoolP384r1", SigningDigest.Sha384, PdfDigestMethod.Sha384)]
-    [Arguments("brainpoolP512r1", SigningDigest.Sha512, PdfDigestMethod.Sha512)]
-    public async Task PermittedPairSignsAndValidates(string curve, SigningDigest digest, PdfDigestMethod expected)
+    [Arguments("nistP256", PdfDigestMethod.Sha256)]
+    [Arguments("nistP384", PdfDigestMethod.Sha384)]
+    [Arguments("nistP521", PdfDigestMethod.Sha512)]
+    [Arguments("brainpoolP256r1", PdfDigestMethod.Sha256)]
+    [Arguments("brainpoolP256r1", PdfDigestMethod.Sha512)]
+    [Arguments("brainpoolP384r1", PdfDigestMethod.Sha384)]
+    [Arguments("brainpoolP512r1", PdfDigestMethod.Sha512)]
+    public async Task PermittedPairSignsAndValidates(string curve, PdfDigestMethod digest)
     {
         RequireCurve(curve);
         using var certificate = Create(curve);
@@ -49,10 +46,9 @@ public sealed class EcSigningTests
             await Assert.That(report.Cms.Status).IsEqualTo(PdfCmsStatus.Checked);
             await Assert.That(report.DigestValid).IsTrue();
             await Assert.That(report.SignatureValid).IsTrue();
-            await Assert.That(report.Cms.Digest).IsEqualTo(expected);
+            await Assert.That(report.Cms.Digest).IsEqualTo(digest);
             await Assert.That(IsoLevels(file)).IsEquivalentTo([CurveExtensionLevel]);
             await Assert.That(CatalogVersion(file)).IsEqualTo("2.0");
-            await Assert.That(SignatureFixtures.ViewerCheck(file, certificate).Integrity).IsEqualTo(SignatureIntegrity.Intact);
         }
     }
 
@@ -63,7 +59,7 @@ public sealed class EcSigningTests
     {
         Sha3SignatureValidationTests.RequireDigest(PdfDigestMethod.Shake256);
         using var certificate = Create("nistP256");
-        var file = Sign(certificate, SigningDigest.Shake256);
+        var file = Sign(certificate, PdfDigestMethod.Shake256);
 
         using (Assert.Multiple())
         {
@@ -78,10 +74,10 @@ public sealed class EcSigningTests
     /// <param name="digest">The digest.</param>
     /// <returns>A task.</returns>
     [Test]
-    [Arguments("nistP384", SigningDigest.Sha256)]
-    [Arguments("nistP256", SigningDigest.Sha512)]
-    [Arguments("nistP521", SigningDigest.Sha256)]
-    public async Task DisallowedPairIsRefused(string curve, SigningDigest digest)
+    [Arguments("nistP384", PdfDigestMethod.Sha256)]
+    [Arguments("nistP256", PdfDigestMethod.Sha512)]
+    [Arguments("nistP521", PdfDigestMethod.Sha256)]
+    public async Task DisallowedPairIsRefused(string curve, PdfDigestMethod digest)
     {
         using var certificate = Create(curve);
         var exception = Assert.Throws<HyperPdfLibrary.Signing.PdfSigningRefusedException>(() => Sign(certificate, digest));
@@ -94,7 +90,7 @@ public sealed class EcSigningTests
     [Test]
     public async Task RsaSignatureAddsNoCurveExtension()
     {
-        var file = Sign(SignatureFixtures.Signer, SigningDigest.Sha256);
+        var file = Sign(SignatureFixtures.Signer, PdfDigestMethod.Sha256);
 
         await Assert.That(IsoLevels(file).Length).IsEqualTo(0);
     }
@@ -132,7 +128,7 @@ public sealed class EcSigningTests
     /// <param name="certificate">The signer.</param>
     /// <param name="digest">The digest.</param>
     /// <returns>The signed file.</returns>
-    private static byte[] Sign(X509Certificate2 certificate, SigningDigest digest) =>
+    private static byte[] Sign(X509Certificate2 certificate, PdfDigestMethod digest) =>
         HyperPdfLibrary.Tests.Signing.SigningFixtures.SignWithDigest(SignatureFixtures.Blank(), certificate, digest);
 
     /// <summary>Reads the /ExtensionLevel of each ISO_ developer extensions dictionary in the catalog.</summary>

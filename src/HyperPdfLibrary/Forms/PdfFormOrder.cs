@@ -41,7 +41,7 @@ public static class PdfFormOrder
     public static void GetCalculationOrder(PdfForm form, List<string> output, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(output);
-        if (!PdfFormReading.HasForm(form) || form.Document.Catalog.GetDictionary(KnownName.AcroForm)?.GetArray(KnownName.CO)is not { } order)
+        if (form.Document.Catalog.GetDictionary(KnownName.AcroForm)?.GetArray(KnownName.CO) is not { } order)
         {
             return;
         }

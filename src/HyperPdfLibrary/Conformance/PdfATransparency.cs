@@ -91,7 +91,7 @@ internal static class PdfATransparency
             return state.Store.Names.GetString(family);
         }
 
-        var profile = StoreReading.Resolve(state.Store, space.Value.AsArray()!.GetRaw(ProfileIndex)).AsStream();
+        var profile = StoreReading.Resolve(state.Store, space.Value.RequireArray().GetRaw(ProfileIndex)).AsStream();
         return profile is null ? null : PdfAIccProfiles.SpaceText(PdfAIccProfiles.ReadHeader(state, profile).ColourSpace);
     }
 
@@ -118,5 +118,5 @@ internal static class PdfATransparency
     /// <param name="space">The space.</param>
     /// <returns>The component count, or -1.</returns>
     private static long Components(PdfAColourState state, in PdfAColourSpace space) =>
-        StoreReading.Resolve(state.Store, space.Value.AsArray()!.GetRaw(ProfileIndex)).AsStream()?.Dictionary.Get(KnownName.N).AsInteger(-1) ?? -1;
+        StoreReading.Resolve(state.Store, space.Value.RequireArray().GetRaw(ProfileIndex)).AsStream()?.Dictionary.Get(KnownName.N).AsInteger(-1) ?? -1;
 }

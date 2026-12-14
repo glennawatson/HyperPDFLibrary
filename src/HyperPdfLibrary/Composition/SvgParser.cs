@@ -38,6 +38,9 @@ internal sealed partial class SvgParser
     /// <summary>The index of the view box's height.</summary>
     private const int ViewBoxHeight = 3;
 
+    /// <summary>The work a file may make for each character it may have, counting characters and segments.</summary>
+    private const int WorkPerCharacter = 2;
+
     /// <summary>The limits.</summary>
     private readonly PdfSvgOptions _options;
 
@@ -59,6 +62,12 @@ internal sealed partial class SvgParser
     /// <summary>The path commands still allowed.</summary>
     private int _pathBudget;
 
+    /// <summary>The elements that may still be drawn, counting each one a <c>use</c> draws again.</summary>
+    private int _drawBudget;
+
+    /// <summary>The work that may still be done, counting what each <c>use</c> and clip path reads again.</summary>
+    private long _workBudget;
+
     /// <summary>The width of the root's view box in user units, which percentages of widths are of.</summary>
     private float _viewWidth = DefaultWidth;
 
@@ -73,6 +82,10 @@ internal sealed partial class SvgParser
         _options = options;
         _warnings = warnings;
         _pathBudget = options.MaximumPathCommands;
+        _drawBudget = options.MaximumElements;
+
+        // A file that draws nothing twice reads each character once and makes fewer segments than it has characters.
+        _workBudget = (long)options.MaximumLength * WorkPerCharacter;
     }
 
     /// <summary>Gets the length percentages of a length that is neither a width nor a height are of.</summary>
@@ -220,5 +233,52 @@ internal sealed partial class SvgParser
         {
             _warnings.Add(message);
         }
+    }
+
+    /// <summary>Takes the work of reading an element's attributes from the budget.</summary>
+    /// <param name="element">The element about to be read.</param>
+    /// <exception cref="FormatException">The file draws more than its limits allow.</exception>
+    private void SpendOn(XElement element)
+    {
+        var work = 1L;
+        foreach (var attribute in element.Attributes())
+        {
+            work += attribute.Value.Length;
+        }
+
+        Spend(work);
+    }
+
+    /// <summary>Takes the work of writing what an element is drawn with, which is written again for every element drawn.</summary>
+    /// <param name="clips">The clips that apply to the element.</param>
+    /// <param name="fill">The element's fill.</param>
+    /// <param name="dashes">The dash pattern of its stroke.</param>
+    /// <exception cref="FormatException">The file draws more than its limits allow.</exception>
+    private void SpendOnDrawing(List<SvgClip> clips, in SvgPaint fill, float[] dashes)
+    {
+        var work = (long)dashes.Length + (fill.Gradient?.Stops.Count ?? 0);
+        foreach (var clip in clips)
+        {
+            work += clip.Segments.Count;
+        }
+
+        Spend(work);
+    }
+
+    /// <summary>
+    /// Takes work from the budget. A <c>use</c> element or a clip path draws the same content again, so a file of a few
+    /// hundred characters can otherwise ask for any amount of drawing.
+    /// </summary>
+    /// <param name="work">The characters read or segments made.</param>
+    /// <exception cref="FormatException">The file draws more than its limits allow.</exception>
+    private void Spend(long work)
+    {
+        _workBudget -= work;
+        if (_workBudget >= 0 && _drawBudget >= 0)
+        {
+            return;
+        }
+
+        throw new FormatException("The SVG draws more, through its use elements and clip paths, than the options allow.");
     }
 }

@@ -56,7 +56,7 @@ internal static class PdfMacValidator
     /// <summary>Gets the most serious status: invalid, missing, unsupported, valid, then not applicable.</summary>
     /// <param name="results">The results.</param>
     /// <returns>The status.</returns>
-    private static PdfMacStatus Worst(PdfMacRevisionResult[] results)
+    internal static PdfMacStatus Worst(PdfMacRevisionResult[] results)
     {
         foreach (var status in WorstFirst)
         {
@@ -72,6 +72,18 @@ internal static class PdfMacValidator
         return PdfMacStatus.NotApplicable;
     }
 
+    /// <summary>Reads <c>/KDFSalt</c>: a direct 32-byte string, in a handler of version 5 or later.</summary>
+    /// <param name="encrypt">The Encrypt dictionary.</param>
+    /// <param name="names">The names.</param>
+    /// <returns>The salt, or <see langword="null"/> when it is missing or wrong.</returns>
+    internal static byte[]? ReadSalt(PdfDictionary encrypt, PdfMacNames names)
+    {
+        var value = encrypt.GetRaw(names.KdfSalt);
+        return encrypt.GetInt32(KnownName.V) >= PdfMacKeys.MinimumVersion && value.Kind == PdfKind.String && value.AsStringBytes().Length == PdfMacKeys.SaltLength
+            ? value.AsStringBytes().ToArray()
+            : null;
+    }
+
     /// <summary>Checks one revision.</summary>
     /// <param name="store">The document's objects.</param>
     /// <param name="security">The security handler.</param>
@@ -79,31 +91,41 @@ internal static class PdfMacValidator
     /// <param name="index">The revision.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
     /// <returns>The result.</returns>
-    private static PdfMacRevisionResult CheckRevision(PdfObjectStore store, PdfSecurityHandler security, in PdfMacShared shared, int index, CancellationToken cancellationToken)
+    internal static PdfMacRevisionResult CheckRevision(PdfObjectStore store, PdfSecurityHandler security, in PdfMacShared shared, int index, CancellationToken cancellationToken)
     {
-        var revision = shared.Revisions[index];
-        PdfObjectStore raw;
         try
         {
-            raw = StoreRevisions.OpenRawRevision(store, Math.Min(revision.EndOffset, store.Source.Length));
+            var revision = shared.Revisions[index];
+
+            // The revision shares the document's file and has no security handler, so disposing it only frees its own caches.
+            using var raw = StoreRevisions.OpenRawRevision(store, Math.Min(revision.EndOffset, store.Source.Length));
+            var trailer = (revision.XrefOffset >= 0 ? StoreRevisions.ReadSectionTrailer(raw, revision.XrefOffset) : null) ?? raw.Trailer;
+            return CheckTrailer(store, security, in shared, index, raw, trailer, cancellationToken);
         }
         catch (PdfException)
         {
             return new(index, PdfMacStatus.Invalid, PdfMacLocation.None, UnreadableRevision);
         }
+    }
 
-        // The revision shares the document's file and has no security handler, so disposing it only frees its own caches.
-        using var owned = raw;
-        PdfDictionary trailer;
-        try
-        {
-            trailer = (revision.XrefOffset >= 0 ? StoreRevisions.ReadSectionTrailer(raw, revision.XrefOffset) : null) ?? raw.Trailer;
-        }
-        catch (PdfException)
-        {
-            return new(index, PdfMacStatus.Invalid, PdfMacLocation.None, UnreadableRevision);
-        }
-
+    /// <summary>Checks a revision whose structure was read.</summary>
+    /// <param name="store">The document's objects.</param>
+    /// <param name="security">The security handler.</param>
+    /// <param name="shared">What every revision's check shares.</param>
+    /// <param name="index">The revision.</param>
+    /// <param name="raw">The revision's own objects.</param>
+    /// <param name="trailer">The revision's trailer as it wrote it.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    /// <returns>The result.</returns>
+    private static PdfMacRevisionResult CheckTrailer(
+        PdfObjectStore store,
+        PdfSecurityHandler security,
+        in PdfMacShared shared,
+        int index,
+        PdfObjectStore raw,
+        PdfDictionary trailer,
+        CancellationToken cancellationToken)
+    {
         // The revision's objects have their own name table, so the names are interned in it.
         var names = PdfMacNames.From(raw.Names);
         var encrypt = raw.Trailer.GetDictionary(KnownName.Encrypt);
@@ -149,20 +171,8 @@ internal static class PdfMacValidator
             : new(context.Index, PdfMacStatus.Unsupported, PdfMacLocation.Unknown, PdfMacMessages.UnknownLocation);
     }
 
-    /// <summary>Reads <c>/KDFSalt</c>: a direct 32-byte string, in a handler of version 5 or later.</summary>
-    /// <param name="encrypt">The Encrypt dictionary.</param>
-    /// <param name="names">The names.</param>
-    /// <returns>The salt, or <see langword="null"/> when it is missing or wrong.</returns>
-    private static byte[]? ReadSalt(PdfDictionary encrypt, PdfMacNames names)
-    {
-        var value = encrypt.GetRaw(names.KdfSalt);
-        return encrypt.GetInt32(KnownName.V) >= PdfMacKeys.MinimumVersion && value.Kind == PdfKind.String && value.AsStringBytes().Length == PdfMacKeys.SaltLength
-            ? value.AsStringBytes().ToArray()
-            : null;
-    }
-
     /// <summary>What the checks of all revisions share.</summary>
     /// <param name="Revisions">The revisions.</param>
     /// <param name="DocumentRequires">Whether the current Encrypt dictionary requires a PDF MAC in every revision.</param>
-    private readonly record struct PdfMacShared(PdfRevision[] Revisions, bool DocumentRequires);
+    internal readonly record struct PdfMacShared(PdfRevision[] Revisions, bool DocumentRequires);
 }

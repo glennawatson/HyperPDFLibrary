@@ -32,6 +32,21 @@ public sealed partial class PdfPageRenderer
             : RenderAfterAsync(load, request, pixels, width, height, stride, cancellationToken);
     }
 
+    /// <summary>Waits for the page's objects to load, then renders.</summary>
+    /// <param name="load">The load.</param>
+    /// <param name="request">Which part of which page to render.</param>
+    /// <param name="pixels">The pixel buffer.</param>
+    /// <param name="width">The width in pixels.</param>
+    /// <param name="height">The height in pixels.</param>
+    /// <param name="stride">The row stride in bytes.</param>
+    /// <param name="cancellationToken">The token.</param>
+    /// <returns>Whether the tile was drawn.</returns>
+    internal async ValueTask<bool> RenderAfterAsync(ValueTask load, PdfTileRequest request, Memory<byte> pixels, int width, int height, int stride, CancellationToken cancellationToken)
+    {
+        await load.ConfigureAwait(false);
+        return RenderScoped(request, pixels, width, height, stride, cancellationToken);
+    }
+
     /// <summary>Renders once the page's objects are loaded, reporting failures through the task.</summary>
     /// <param name="request">Which part of which page to render.</param>
     /// <param name="pixels">The pixel buffer.</param>
@@ -50,21 +65,6 @@ public sealed partial class PdfPageRenderer
         {
             return ValueTask.FromException<bool>(ex);
         }
-    }
-
-    /// <summary>Waits for the page's objects to load, then renders.</summary>
-    /// <param name="load">The load.</param>
-    /// <param name="request">Which part of which page to render.</param>
-    /// <param name="pixels">The pixel buffer.</param>
-    /// <param name="width">The width in pixels.</param>
-    /// <param name="height">The height in pixels.</param>
-    /// <param name="stride">The row stride in bytes.</param>
-    /// <param name="cancellationToken">The token.</param>
-    /// <returns>Whether the tile was drawn.</returns>
-    private async ValueTask<bool> RenderAfterAsync(ValueTask load, PdfTileRequest request, Memory<byte> pixels, int width, int height, int stride, CancellationToken cancellationToken)
-    {
-        await load.ConfigureAwait(false);
-        return RenderScoped(request, pixels, width, height, stride, cancellationToken);
     }
 
     /// <summary>Renders with the token in force for the synchronous core.</summary>

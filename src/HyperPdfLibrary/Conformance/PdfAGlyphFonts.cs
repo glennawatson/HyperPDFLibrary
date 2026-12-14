@@ -91,8 +91,8 @@ internal static class PdfAGlyphFonts
     /// <param name="font">The font dictionary.</param>
     /// <returns>The metrics, or null.</returns>
     private static StandardFontMetrics? StandardMetrics(PdfObjectStore store, PdfDictionary font) =>
-        PdfAFontFacts.NameText(store, font, KnownName.BaseFont) is { } name && PdfAFontFacts.IsStandardName(name)
-        && StandardFonts.TryGet(Encoding.ASCII.GetBytes(name), out var metrics) ? metrics : null;
+        PdfAFontFacts.NameText(store, font, KnownName.BaseFont) is { } name && StandardFonts.TryGet(Encoding.ASCII.GetBytes(name), out var metrics)
+        && metrics.Name == name ? metrics : null;
 
     /// <summary>Reads a /CIDToGIDMap stream: two bytes per CID, a trailing odd byte ignored.</summary>
     /// <param name="value">The resolved value.</param>

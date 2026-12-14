@@ -58,8 +58,8 @@ public sealed class PdfAccessibilityAgreementTests
 
     /// <summary>Compares one report with veraPDF's result for the same file.</summary>
     /// <param name="expected">veraPDF's result.</param>
-    /// <param name="report">HyperPdf's report.</param>
-    /// <param name="wtpdfClauses">The clauses of HyperPdf's Well-Tagged PDF findings.</param>
+    /// <param name="report">HyperPdfLibrary's report.</param>
+    /// <param name="wtpdfClauses">The clauses of HyperPdfLibrary's Well-Tagged PDF findings.</param>
     /// <param name="disagreements">Receives each mapping that differs.</param>
     /// <returns>The number of mappings compared.</returns>
     internal static int Compare(VeraPdfUaRecordedResult expected, PdfAccessibilityReport report, HashSet<string> wtpdfClauses, List<string> disagreements)
@@ -106,11 +106,11 @@ public sealed class PdfAccessibilityAgreementTests
         return string.Empty;
     }
 
-    /// <summary>Determines whether HyperPdf finds one of a mapping's codes or clauses.</summary>
+    /// <summary>Determines whether HyperPdfLibrary finds one of a mapping's codes or clauses.</summary>
     /// <param name="mapping">The mapping.</param>
-    /// <param name="report">HyperPdf's report.</param>
-    /// <param name="wtpdfClauses">The clauses of HyperPdf's Well-Tagged PDF findings.</param>
-    /// <returns><see langword="true"/> when HyperPdf fails the mapping's rules.</returns>
+    /// <param name="report">HyperPdfLibrary's report.</param>
+    /// <param name="wtpdfClauses">The clauses of HyperPdfLibrary's Well-Tagged PDF findings.</param>
+    /// <returns><see langword="true"/> when HyperPdfLibrary fails the mapping's rules.</returns>
     private static bool Finds(PdfUaRuleMapping mapping, PdfAccessibilityReport report, HashSet<string> wtpdfClauses) =>
         Array.Exists(mapping.Codes, code => report.GetCount(code) > 0) || Array.Exists(mapping.WtpdfClauses, wtpdfClauses.Contains);
 

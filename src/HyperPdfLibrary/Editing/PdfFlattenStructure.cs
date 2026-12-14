@@ -198,9 +198,10 @@ internal sealed class PdfFlattenStructure
 
         var key = page.Dictionary.GetInt32(KnownName.StructParents, -1);
         var stored = key >= 0 ? _tree.Get(key) : default;
-        var marks = key >= 0 && !stored.IsNull
-            ? PageMarks.ForExisting(key, stored, StoreReading.Resolve(_document.Objects, stored).AsArray())
-            : PageMarks.ForNew(_tree.TakeKey(), CountMarkedContent(page));
+        var first = CountMarkedContent(page);
+        var marks = StoreReading.Resolve(_document.Objects, stored).AsArray() is { } owners
+            ? PageMarks.ForExisting(key, stored, owners, first)
+            : PageMarks.ForNew(_tree.TakeKey(), first);
         _pages[pageIndex] = marks;
         return marks;
     }
@@ -215,7 +216,7 @@ internal sealed class PdfFlattenStructure
         var next = 0;
         foreach (var mark in marks)
         {
-            next = Math.Max(next, mark.Mcid + 1);
+            next = Math.Max(next, checked(mark.Mcid + 1));
         }
 
         return next;
@@ -231,12 +232,12 @@ internal sealed class PdfFlattenStructure
             return existing;
         }
 
-        if (StoreReading.GetDictionary(_document.Objects, id)?.Clone() is not { } copy)
+        if (StoreReading.GetDictionary(_document.Objects, id) is not { } dictionary)
         {
             return null;
         }
 
-        var edit = new ElementEdit(id, copy);
+        var edit = new ElementEdit(id, dictionary.Clone());
         _elements[id.Number] = edit;
         return edit;
     }
@@ -347,9 +348,10 @@ internal sealed class PdfFlattenStructure
         /// <summary>Starts the marks of a page that has a parent tree entry.</summary>
         /// <param name="key">The key.</param>
         /// <param name="stored">The entry as stored.</param>
-        /// <param name="existing">The array the entry resolves to, or null.</param>
+        /// <param name="existing">The array the entry resolves to.</param>
+        /// <param name="first">The first id unused by the page's content.</param>
         /// <returns>The marks.</returns>
-        internal static PageMarks ForExisting(int key, PdfValue stored, PdfArray? existing) => new(key, stored, existing, existing?.Count ?? 0, false);
+        internal static PageMarks ForExisting(int key, PdfValue stored, PdfArray existing, int first) => new(key, stored, existing, Math.Max(existing.Count, first), false);
 
         /// <summary>Starts the marks of a page that has no parent tree entry.</summary>
         /// <param name="key">The new key.</param>
@@ -362,7 +364,7 @@ internal sealed class PdfFlattenStructure
         /// <returns>The id.</returns>
         internal int Add(PdfValue owner)
         {
-            var mcid = _first + _added.Count;
+            var mcid = checked(_first + _added.Count);
             _added.Add(owner);
             return mcid;
         }

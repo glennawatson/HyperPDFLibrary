@@ -18,7 +18,7 @@ internal static class PageTreeReader
     internal static PdfPageSet Read(PdfObjectStore objects)
     {
         var root = objects.Catalog.GetRaw(KnownName.Pages);
-        if (StoreReading.Resolve(objects, root).AsDictionary() is null && PageTreeRootSearch.Find(objects) is var found and > 0)
+        if (!NamesPageTree(objects, root) && PageTreeRootSearch.Find(objects) is var found and > 0)
         {
             // A catalog that names no page tree is given the root a save names in it, so the pages shown are the pages saved.
             PdfOpenContext.Report(objects.Context, PdfDiagnosticCode.PageTreeRebuilt, "The catalog did not name the page tree; the one found was used.", found, -1);
@@ -31,7 +31,7 @@ internal static class PageTreeReader
         var walk = default(PageTreeWalk);
         try
         {
-            walk = new(objects.Size);
+            walk = new(objects.Size) { CatalogNumber = CatalogNumber(objects) };
             var node = new PendingNode(root, default, 0, 0);
             var walking = true;
             while (walking)
@@ -61,6 +61,27 @@ internal static class PageTreeReader
         return ScanForPages(objects);
     }
 
+    /// <summary>Gets the object number the trailer names as the catalog.</summary>
+    /// <param name="objects">The document's objects.</param>
+    /// <returns>The number, or 0 when the catalog is written in the trailer.</returns>
+    private static int CatalogNumber(PdfObjectStore objects)
+    {
+        var root = objects.Trailer.GetRaw(KnownName.Root);
+        return root.IsReference ? root.AsReference().Number : 0;
+    }
+
+    /// <summary>
+    /// Determines whether the catalog's /Pages can be a page tree: a reference to a dictionary, or a node written in place with
+    /// kids. Saving chooses the tree by the same rule, so the pages shown are the pages saved.
+    /// </summary>
+    /// <param name="objects">The document's objects.</param>
+    /// <param name="pages">The catalog's /Pages.</param>
+    /// <returns><see langword="true"/> when it can.</returns>
+    private static bool NamesPageTree(PdfObjectStore objects, PdfValue pages) =>
+        pages.IsReference
+            ? StoreReading.Resolve(objects, pages).AsDictionary() is not null
+            : pages.AsDictionary() is { } inline && inline.GetArray(KnownName.Kids) is not null && !inline.IsName(KnownName.Type, KnownName.Page);
+
     /// <summary>Visits one node: adds a page, or enters its first kid.</summary>
     /// <param name="objects">The document's objects.</param>
     /// <param name="node">The node.</param>
@@ -72,7 +93,7 @@ internal static class PageTreeReader
     {
         firstChild = default;
         var id = node.Reference.AsReference();
-        if (id.IsValid && PageLeafProbe.TryRead(objects, id))
+        if (IsPlainPage(objects, id, walk.CatalogNumber))
         {
             // A plain page is recognised from its bytes and parsed when it is first used.
             pages.Add(new(id, null, node.InheritIndex));
@@ -86,15 +107,16 @@ internal static class PageTreeReader
         }
 
         var kids = dictionary.GetArray(KnownName.Kids);
+        var saysPage = SaysPage(dictionary, id, walk.CatalogNumber);
 
         // A kid must be an indirect reference, so a direct dictionary with no kids of its own is only taken as a page when it says
         // it is one. Damage that cuts /Kids short swallows what follows, such as the trailer, as direct dictionaries that are not pages.
-        if (kids is null && !id.IsValid && !dictionary.IsName(KnownName.Type, KnownName.Page))
+        if (kids is null && !id.IsValid && !saysPage)
         {
             return false;
         }
 
-        if (kids is null || dictionary.IsName(KnownName.Type, KnownName.Page))
+        if (kids is null || saysPage)
         {
             // The page itself is made when it is first used; what reading it would report is reported now.
             PdfPage.ReportFaults(dictionary, id);
@@ -104,6 +126,25 @@ internal static class PageTreeReader
 
         return Enter(objects, node, dictionary, kids, ref walk, ref pages, out firstChild);
     }
+
+    /// <summary>Determines whether a kid is an object whose bytes show it to be a page, which the catalog never is.</summary>
+    /// <param name="objects">The document's objects.</param>
+    /// <param name="id">The kid's object, invalid for one written in place.</param>
+    /// <param name="catalogNumber">The catalog's object number, or 0.</param>
+    /// <returns><see langword="true"/> when it is.</returns>
+    private static bool IsPlainPage(PdfObjectStore objects, PdfObjectId id, int catalogNumber) =>
+        id.IsValid && id.Number != catalogNumber && PageLeafProbe.TryRead(objects, id);
+
+    /// <summary>
+    /// Determines whether a node's /Type says it is a page. Saving writes the catalog as the catalog, so what a damaged one
+    /// says of its type is not believed, and its /Kids alone says what it is in the tree.
+    /// </summary>
+    /// <param name="dictionary">The node.</param>
+    /// <param name="id">Its object, invalid for one written in place.</param>
+    /// <param name="catalogNumber">The catalog's object number, or 0.</param>
+    /// <returns><see langword="true"/> when it does.</returns>
+    private static bool SaysPage(PdfDictionary dictionary, PdfObjectId id, int catalogNumber) =>
+        (!id.IsValid || id.Number != catalogNumber) && dictionary.IsName(KnownName.Type, KnownName.Page);
 
     /// <summary>Enters an intermediate node: checks it is not too deep or a repeat, and moves to its first kid.</summary>
     /// <param name="objects">The document's objects.</param>
@@ -184,11 +225,12 @@ internal static class PageTreeReader
         try
         {
             var previous = 0;
+            var catalog = CatalogNumber(objects);
             for (var number = 1; number < objects.Size; number++)
             {
                 PdfOpenContext.ThrowIfCancelled(objects.Context);
                 var id = new PdfObjectId(number, 0);
-                if (StoreReading.GetObject(objects, id).AsDictionary() is not { } dictionary || !dictionary.IsName(KnownName.Type, KnownName.Page))
+                if (number == catalog || StoreReading.GetObject(objects, id).AsDictionary() is not { } dictionary || !dictionary.IsName(KnownName.Type, KnownName.Page))
                 {
                     continue;
                 }

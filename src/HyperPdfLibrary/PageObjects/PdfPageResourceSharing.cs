@@ -2,7 +2,8 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using System.Buffers;
+using HyperPdfLibrary.Content;
+using HyperPdfLibrary.Graphics.Images;
 using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.PageObjects;
@@ -10,127 +11,127 @@ namespace HyperPdfLibrary.PageObjects;
 /// <summary>Makes the resources some content names, such as fonts, pictures and graphics states, available on another page of the same document.</summary>
 internal static class PdfPageResourceSharing
 {
-    /// <summary>The categories of resources a page's content names.</summary>
-    private static readonly KnownName[] Categories =
-    [
-        KnownName.Font, KnownName.XObject, KnownName.ExtGState, KnownName.ColorSpace, KnownName.Pattern, KnownName.Shading,
-    ];
-
-    /// <summary>The white space and delimiters of PDF syntax, which end a name.</summary>
-    private static readonly SearchValues<byte> Delimiters = SearchValues.Create(" \n\r\t\f\0/<>[]()"u8);
-
     /// <summary>Makes the resources some content names available on another page, when none of them means something else there.</summary>
     /// <param name="source">The page content the content came from.</param>
     /// <param name="target">The page content the content goes on.</param>
     /// <param name="bytes">The content.</param>
     /// <returns><see langword="true"/> when the resources are available now; <see langword="false"/> when a name clashes, in which case nothing was added.</returns>
-    internal static bool TryShare(PdfPageContent source, PdfPageContent target, byte[] bytes)
+    internal static bool TryShare(PdfPageContent source, PdfPageContent target, ReadOnlySpan<byte> bytes)
     {
-        var used = Used(source, bytes);
-        foreach (var resource in used)
+        if (!ReferenceEquals(source.Document, target.Document))
         {
-            if (Conflicts(target, resource))
+            return false;
+        }
+
+        var additions = new List<PendingResource>();
+        foreach (var key in Used(source.Document.Objects, bytes))
+        {
+            var resource = Latest(source.Generated, key) ?? Find(source, key);
+            if (resource is null)
+            {
+                continue;
+            }
+
+            if (Latest(target.Generated, key) is { } generated && generated != resource)
+            {
+                return false;
+            }
+
+            var current = Find(target, key);
+            if (current is null)
+            {
+                additions.Add(resource);
+            }
+            else if (current != resource)
             {
                 return false;
             }
         }
 
-        foreach (var resource in used)
-        {
-            if (!Has(target, resource))
-            {
-                PdfPageContentEditing.AddResource(target, resource.Category, resource.Name, resource.Value);
-            }
-        }
-
+        target.Pending.AddRange(additions);
         return true;
     }
 
     /// <summary>Lists the resources of a page that some content names.</summary>
-    /// <param name="source">The page content the resources belong to.</param>
+    /// <param name="store">The document's objects.</param>
     /// <param name="bytes">The content.</param>
     /// <returns>The resources the content names.</returns>
-    private static List<ResourceUse> Used(PdfPageContent source, byte[] bytes)
+    private static HashSet<ResourceKey> Used(PdfObjectStore store, ReadOnlySpan<byte> bytes)
     {
-        var used = new List<ResourceUse>();
-        var names = source.Document.Objects.Names;
-        foreach (var category in Categories)
+        var used = new HashSet<ResourceKey>();
+        Span<ContentOperand> operands = stackalloc ContentOperand[ContentReader.OperandSlots];
+        var reader = new ContentReader(bytes, store.Names, operands);
+        while (reader.Next(out var op))
         {
-            if (source.Resources?.GetDictionary(category) is not { } table)
+            var first = reader.Operand(0).Name;
+            var key = op switch
             {
-                continue;
-            }
-
-            for (var i = 0; i < table.Count; i++)
+                ContentOperator.SetFont => new ResourceKey(KnownName.Font, first),
+                ContentOperator.PaintXObject => new ResourceKey(KnownName.XObject, first),
+                ContentOperator.SetGraphicsState => new ResourceKey(KnownName.ExtGState, first),
+                ContentOperator.SetStrokeColorSpace or ContentOperator.SetFillColorSpace => new ResourceKey(KnownName.ColorSpace, first),
+                ContentOperator.SetStrokeColorN or ContentOperator.SetFillColorN => new ResourceKey(KnownName.Pattern, reader.Operand(reader.OperandCount - 1).Name),
+                ContentOperator.PaintShading => new ResourceKey(KnownName.Shading, first),
+                ContentOperator.BeginMarkedContentProperties or ContentOperator.MarkPointProperties => new ResourceKey(KnownName.Properties, reader.Operand(1).Name),
+                ContentOperator.BeginInlineImage => new ResourceKey(KnownName.ColorSpace, InlineColorSpace(store, reader.Content[reader.InlineImageDictionary])),
+                _ => default,
+            };
+            if (!key.Name.IsNone)
             {
-                var name = table.GetKeyAt(i);
-                if (Names(bytes, names.GetSpelling(name)))
-                {
-                    used.Add(new(category, name, table.GetValueAt(i)));
-                }
+                _ = used.Add(key);
             }
         }
 
         return used;
     }
 
-    /// <summary>Tells whether a page already has a resource, in its resources or among those about to be added.</summary>
-    /// <param name="page">The page content.</param>
-    /// <param name="resource">The resource.</param>
-    /// <returns><see langword="true"/> when it has one by that name.</returns>
-    private static bool Has(PdfPageContent page, in ResourceUse resource) =>
-        page.Resources?.GetDictionary(resource.Category)?.ContainsKey(resource.Name) == true || PdfPageContentEditing.IsPending(page, resource.Category, resource.Name);
-
-    /// <summary>Tells whether a page has a resource by that name that is not the same one.</summary>
-    /// <param name="page">The page content.</param>
-    /// <param name="resource">The resource.</param>
-    /// <returns><see langword="true"/> when the name means something else on the page.</returns>
-    private static bool Conflicts(PdfPageContent page, in ResourceUse resource)
+    /// <summary>Gets the named colour space an inline image refers to.</summary>
+    /// <param name="store">The document's objects.</param>
+    /// <param name="entries">The inline dictionary entries.</param>
+    /// <returns>The colour space's name, including the base space of an indexed image.</returns>
+    private static PdfName InlineColorSpace(PdfObjectStore store, ReadOnlySpan<byte> entries)
     {
-        if (PdfPageContentEditing.IsPending(page, resource.Category, resource.Name))
-        {
-            return true;
-        }
-
-        var table = page.Resources?.GetDictionary(resource.Category);
-        return table is not null && table.ContainsKey(resource.Name) && !table.GetRaw(resource.Name).Equals(resource.Value);
+        var dictionary = PageContentParseXObjects.ReadInlineDictionary(store, entries);
+        var space = ImageHeader.Get(dictionary, KnownName.ColorSpace, KnownName.CS, true);
+        return space.AsArray() is { } array ? array.GetName(1) : space.AsName();
     }
 
-    /// <summary>Tells whether content names a resource.</summary>
-    /// <param name="bytes">The content.</param>
-    /// <param name="name">The resource's name, without the slash.</param>
-    /// <returns><see langword="true"/> when <c>/name</c> stands in the content.</returns>
-    private static bool Names(byte[] bytes, ReadOnlySpan<byte> name)
+    /// <summary>Gets a resource that survives regenerating the page content.</summary>
+    /// <param name="content">The page content.</param>
+    /// <param name="key">The category and resource name.</param>
+    /// <returns>The resource, or null when this page does not have it.</returns>
+    private static PendingResource? Find(PdfPageContent content, ResourceKey key)
     {
-        var from = 0;
-        while (from < bytes.Length)
+        var pending = Latest(content.Pending, key);
+        if (pending is not null)
         {
-            var at = bytes.AsSpan(from).IndexOf((byte)'/');
-            if (at < 0)
-            {
-                return false;
-            }
+            return pending;
+        }
 
-            from += at + 1;
-            if (bytes.AsSpan(from).StartsWith(name) && EndsName(bytes, from + name.Length))
+        var table = content.Resources?.GetDictionary(key.Category);
+        return table is not null && table.ContainsKey(key.Name) ? new(key.Category, key.Name, table.GetRaw(key.Name), null) : null;
+    }
+
+    /// <summary>Looks up the last assignment of a resource in the order the writer applies them.</summary>
+    /// <param name="entries">The resources waiting to be written.</param>
+    /// <param name="key">The resource to find.</param>
+    /// <returns>The latest assignment, or null when there was none.</returns>
+    private static PendingResource? Latest(List<PendingResource> entries, ResourceKey key)
+    {
+        for (var i = entries.Count - 1; i >= 0; i--)
+        {
+            var entry = entries[i];
+            if (entry.Category == key.Category && entry.Name == key.Name)
             {
-                return true;
+                return entry;
             }
         }
 
-        return false;
+        return null;
     }
-
-    /// <summary>Tells whether a name ends at a place in content.</summary>
-    /// <param name="bytes">The content.</param>
-    /// <param name="at">The place just after the name's last byte.</param>
-    /// <returns><see langword="true"/> at the end of the content, or before white space or a delimiter of PDF syntax.</returns>
-    private static bool EndsName(byte[] bytes, int at) =>
-        at >= bytes.Length || Delimiters.Contains(bytes[at]);
 
     /// <summary>A resource a page's content names.</summary>
     /// <param name="Category">The category, such as fonts.</param>
     /// <param name="Name">The name in the category's table.</param>
-    /// <param name="Value">The value in the table, without following references.</param>
-    private readonly record struct ResourceUse(KnownName Category, PdfName Name, PdfValue Value);
+    private readonly record struct ResourceKey(KnownName Category, PdfName Name);
 }

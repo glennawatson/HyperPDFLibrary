@@ -5,7 +5,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using HyperPdf.Cms;
+using HyperPdfLibrary.Cms;
 using HyperPdfLibrary.Signatures;
 
 namespace HyperPdfLibrary.Signing;
@@ -46,7 +46,7 @@ public sealed class PdfCertificateSigner : IPdfSignatureProvider
 
         _certificate = certificate;
         Algorithm = AlgorithmOf(certificate, usePss);
-        _chain = BuildChain(certificate);
+        _chain = Embedded(certificate, PdfCertificateChains.Build(certificate, []));
         Identity = new(_chain, Algorithm);
     }
 
@@ -82,6 +82,34 @@ public sealed class PdfCertificateSigner : IPdfSignatureProvider
         return Algorithm == PdfSignatureAlgorithm.Ecdsa ? SignEcdsa(data, cms) : SignRsa(data, cms);
     }
 
+    /// <summary>Takes a key the certificate must be able to give.</summary>
+    /// <typeparam name="T">The kind of key.</typeparam>
+    /// <param name="key">The key, or <see langword="null"/> when the certificate has none to give.</param>
+    /// <param name="problem">What to say when there is none.</param>
+    /// <returns>The key.</returns>
+    /// <exception cref="NotSupportedException">There is no key.</exception>
+    internal static T RequireKey<T>(T? key, string problem)
+        where T : class =>
+        key ?? throw new NotSupportedException(problem);
+
+    /// <summary>Lists the certificates to embed: the signing certificate, then the others of its chain.</summary>
+    /// <param name="certificate">The signing certificate.</param>
+    /// <param name="chain">The chain built from it.</param>
+    /// <returns>The DER certificates.</returns>
+    internal static byte[][] Embedded(X509Certificate2 certificate, IReadOnlyList<X509Certificate2> chain)
+    {
+        var certificates = new List<byte[]> { certificate.RawData };
+        foreach (var element in chain)
+        {
+            if (!element.RawDataMemory.Span.SequenceEqual(certificate.RawDataMemory.Span))
+            {
+                certificates.Add(element.RawData);
+            }
+        }
+
+        return [.. certificates];
+    }
+
     /// <summary>Gets the algorithm for a certificate's key.</summary>
     /// <param name="certificate">The certificate.</param>
     /// <param name="usePss">Whether an RSA key uses PSS padding.</param>
@@ -94,25 +122,8 @@ public sealed class PdfCertificateSigner : IPdfSignatureProvider
             return PdfSignatureAlgorithm.Ecdsa;
         }
 
-        using var rsa = certificate.GetRSAPublicKey() ?? throw new NotSupportedException("PDF signing here needs an RSA or an elliptic-curve (ECDSA) key; this certificate's key is neither.");
+        using var rsa = RequireKey(certificate.GetRSAPublicKey(), "PDF signing here needs an RSA or an elliptic-curve (ECDSA) key; this certificate's key is neither.");
         return usePss ? PdfSignatureAlgorithm.RsaPss : PdfSignatureAlgorithm.RsaPkcs1;
-    }
-
-    /// <summary>Gets the certificates to embed: the signing certificate, then the chain a verifier builds from it.</summary>
-    /// <param name="certificate">The signing certificate.</param>
-    /// <returns>The DER certificates.</returns>
-    private static byte[][] BuildChain(X509Certificate2 certificate)
-    {
-        var certificates = new List<byte[]> { certificate.RawData };
-        foreach (var element in PdfCertificateChains.Build(certificate, []))
-        {
-            if (!element.RawDataMemory.Span.SequenceEqual(certificate.RawDataMemory.Span))
-            {
-                certificates.Add(element.RawData);
-            }
-        }
-
-        return [.. certificates];
     }
 
     /// <summary>Signs with an RSA key.</summary>
@@ -122,7 +133,7 @@ public sealed class PdfCertificateSigner : IPdfSignatureProvider
     /// <exception cref="NotSupportedException">The private key is not available to sign with.</exception>
     private byte[] SignRsa(ReadOnlySpan<byte> data, CmsDigestAlgorithm digest)
     {
-        using var rsa = _certificate.GetRSAPrivateKey() ?? throw new NotSupportedException("The certificate's RSA private key is not available to sign with.");
+        using var rsa = RequireKey(_certificate.GetRSAPrivateKey(), "The certificate's RSA private key is not available to sign with.");
         var padding = Algorithm == PdfSignatureAlgorithm.RsaPss ? RSASignaturePadding.Pss : RSASignaturePadding.Pkcs1;
         return rsa.SignData(data, CmsDigests.HashName(digest), padding);
     }
@@ -134,7 +145,7 @@ public sealed class PdfCertificateSigner : IPdfSignatureProvider
     /// <exception cref="NotSupportedException">The private key is not available to sign with.</exception>
     private byte[] SignEcdsa(ReadOnlySpan<byte> data, CmsDigestAlgorithm digest)
     {
-        using var ecdsa = _certificate.GetECDsaPrivateKey() ?? throw new NotSupportedException("The certificate's elliptic-curve private key is not available to sign with.");
+        using var ecdsa = RequireKey(_certificate.GetECDsaPrivateKey(), "The certificate's elliptic-curve private key is not available to sign with.");
         if (digest != CmsDigestAlgorithm.Shake256)
         {
             return ecdsa.SignData(data, CmsDigests.HashName(digest), DSASignatureFormat.Rfc3279DerSequence);

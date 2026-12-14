@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Buffers;
+using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Optimizing;
 using HyperPdfLibrary.Structure.Tagged;
 
@@ -165,19 +166,21 @@ internal ref struct WtpdfTableHeaderScan
             return false;
         }
 
+        long width = 0;
         foreach (var kid in _rows[0].KidSpan)
         {
-            _width += kid.Element is { } cell ? Math.Clamp(cell.Attributes.ColumnSpan, 1, MaxSpan) : 0;
+            width += kid.Element is { } cell ? Math.Clamp(cell.Attributes.ColumnSpan, 1, MaxSpan) : 0;
         }
 
-        var size = (long)_rows.Length * _width;
-        if (_width == 0 || size > MaxGridPositions)
+        if (width == 0 || width > MaxGridPositions / _rows.Length)
         {
             return false;
         }
 
-        _cover = ArrayPool<int>.Shared.Rent((int)size);
-        _cover.AsSpan(0, (int)size).Clear();
+        _width = (int)width;
+        var size = _rows.Length * _width;
+        _cover = ArrayPool<int>.Shared.Rent(size);
+        _cover.AsSpan(0, size).Clear();
         for (var row = 0; row < _rows.Length; row++)
         {
             PlaceRow(row);
@@ -198,7 +201,7 @@ internal ref struct WtpdfTableHeaderScan
                 continue;
             }
 
-            while (column < _width && _cover![(row * _width) + column] != 0)
+            while (column < _width && Required.Value(_cover)[(row * _width) + column] != 0)
             {
                 column++;
             }
@@ -326,7 +329,7 @@ internal ref struct WtpdfTableHeaderScan
     {
         for (var column = cell.Column - 1; column >= 0; column--)
         {
-            if (Labels(_cover![(cell.Row * _width) + column], PdfTableScope.Row))
+            if (Labels(Required.Value(_cover)[(cell.Row * _width) + column], PdfTableScope.Row))
             {
                 return true;
             }
@@ -334,7 +337,7 @@ internal ref struct WtpdfTableHeaderScan
 
         for (var row = cell.Row - 1; row >= 0; row--)
         {
-            if (Labels(_cover![(row * _width) + cell.Column], PdfTableScope.Column))
+            if (Labels(Required.Value(_cover)[(row * _width) + cell.Column], PdfTableScope.Column))
             {
                 return true;
             }

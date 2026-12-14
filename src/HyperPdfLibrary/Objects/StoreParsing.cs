@@ -168,7 +168,7 @@ public static class StoreParsing
 
         if (keywordEnd >= 0)
         {
-            value = StoreParsing.ReadStream(self, value.AsDictionary()!, keywordEnd, id);
+            value = StoreParsing.ReadStream(self, value.RequireDictionary(), keywordEnd, id);
         }
 
         return true;
@@ -197,7 +197,7 @@ public static class StoreParsing
 
         if (found && keywordEnd >= 0)
         {
-            value = StoreParsing.ReadStream(self, value.AsDictionary()!, offset + keywordEnd, id);
+            value = StoreParsing.ReadStream(self, value.RequireDictionary(), offset + keywordEnd, id);
         }
 
         return found;

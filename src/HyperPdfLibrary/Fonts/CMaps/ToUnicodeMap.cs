@@ -75,11 +75,12 @@ public sealed class ToUnicodeMap
         var text = _text.AsSpan(start + 1, _text[start]);
         if (offset == 0)
         {
-            charsWritten = text.Length;
-            return text.TryCopyTo(destination);
+            var fits = text.TryCopyTo(destination);
+            charsWritten = fits ? text.Length : 0;
+            return fits;
         }
 
-        return TryWriteIncremented(text, (int)offset, destination, out charsWritten);
+        return TryWriteIncremented(text, offset, destination, out charsWritten);
     }
 
     /// <summary>Maps a code to a single code point.</summary>
@@ -106,7 +107,7 @@ public sealed class ToUnicodeMap
     /// <param name="destination">The destination.</param>
     /// <param name="charsWritten">The number of UTF-16 units written.</param>
     /// <returns><see langword="true"/> when the text fit.</returns>
-    private static bool TryWriteIncremented(ReadOnlySpan<char> text, int offset, Span<char> destination, out int charsWritten)
+    private static bool TryWriteIncremented(ReadOnlySpan<char> text, uint offset, Span<char> destination, out int charsWritten)
     {
         charsWritten = 0;
         var pair = text.Length >= PairLength && char.IsSurrogatePair(text[^PairLength], text[^1]);
@@ -117,7 +118,8 @@ public sealed class ToUnicodeMap
             return false;
         }
 
-        if (!Rune.TryCreate(last + offset, out var rune))
+        var scalar = (long)last + offset;
+        if (scalar > int.MaxValue || !Rune.TryCreate((int)scalar, out var rune))
         {
             rune = Rune.ReplacementChar;
         }

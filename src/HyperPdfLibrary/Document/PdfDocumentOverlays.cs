@@ -5,6 +5,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using HyperPdfLibrary.Editing;
+using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Writing;
 
 namespace HyperPdfLibrary.Document;
@@ -139,8 +140,8 @@ public static class PdfDocumentOverlays
         var forms = new PdfFormImporter(new PdfStoreImporter(transaction, target.Objects, source.Objects, cancellationToken));
         var group = options.LayerName is { } name ? PdfOptionalContentWriter.EnsureGroup(target, transaction, name) : default;
         var marking = PdfStampConformance.GetMarking(target, false);
-        var imported = new Dictionary<int, Objects.PdfObjectId>();
-        var copies = new Dictionary<int, Objects.PdfDictionary>();
+        var imported = new Dictionary<int, PdfObjectId>();
+        var copies = new Dictionary<int, PdfDictionary>();
         foreach (var mapping in mappings)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -159,7 +160,7 @@ public static class PdfDocumentOverlays
             }
 
             var placement = PdfPageStamping.GetPlacement(sourcePage, page, options.Fit);
-            PdfPageStamping.Stamp(target, transaction, page, copy!, new(form, placement, options.Placement == PdfOverlayPlacement.Underlay, default, marking));
+            PdfPageStamping.Stamp(target, transaction, page, Required.Value(copy), new(form, placement, options.Placement == PdfOverlayPlacement.Underlay, default, marking));
         }
 
         PdfPageStamping.StoreAll(target, transaction, copies);

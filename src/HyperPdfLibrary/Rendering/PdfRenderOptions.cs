@@ -58,6 +58,9 @@ public sealed record PdfRenderOptions(long ImageCacheBytes, bool SimulateOverpri
     /// </summary>
     public string[] HiddenColorants { get; init; } = [];
 
-    /// <summary>Gets the ink to render in greyscale for a solid-paint proof.</summary>
-    internal string? ProofColorant { get; init; }
+    /// <summary>
+    /// Gets the one ink to render, in greyscale, for a proof of where that ink prints: a process ink named by
+    /// <see cref="Document.PdfProcessColorants"/> or a spot ink's own name. <see langword="null"/> renders every ink in colour.
+    /// </summary>
+    public string? ProofColorant { get; init; }
 }

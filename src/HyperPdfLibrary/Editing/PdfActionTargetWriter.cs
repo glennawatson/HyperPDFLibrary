@@ -22,12 +22,13 @@ internal static class PdfActionTargetWriter
     /// <exception cref="InvalidOperationException">The target is of a kind this method does not know.</exception>
     internal static void Apply(PdfDocument document, PdfDictionary item, PdfBookmarkTarget target)
     {
-        _ = item.Remove(KnownName.Dest);
-        _ = item.Remove(KnownName.A);
+        var store = item.Owner ?? document.Objects;
         switch (target.Kind)
         {
             case PdfBookmarkTargetKind.None:
                 {
+                    _ = item.Remove(KnownName.Dest);
+                    _ = item.Remove(KnownName.A);
                     break;
                 }
 
@@ -35,24 +36,28 @@ internal static class PdfActionTargetWriter
                 {
                     var destination = target.Destination ?? throw new ArgumentException("The bookmark target needs a destination.", nameof(target));
                     item.Set(KnownName.Dest, PdfValue.FromArray(PdfDestinationWriter.Create(document, destination)));
+                    _ = item.Remove(KnownName.A);
                     break;
                 }
 
             case PdfBookmarkTargetKind.NamedDestination:
                 {
-                    item.Set(KnownName.Dest, PdfValue.FromString(PdfText.Encode(RequireText(target), item.Owner?.Version)));
+                    item.Set(KnownName.Dest, PdfValue.FromString(PdfText.Encode(RequireText(target), store.Version)));
+                    _ = item.Remove(KnownName.A);
                     break;
                 }
 
             case PdfBookmarkTargetKind.Uri:
                 {
-                    item.Set(KnownName.A, PdfValue.FromDictionary(CreateUriAction(item.Owner, RequireText(target))));
+                    item.Set(KnownName.A, PdfValue.FromDictionary(CreateUriAction(store, RequireText(target))));
+                    _ = item.Remove(KnownName.Dest);
                     break;
                 }
 
             case PdfBookmarkTargetKind.NamedAction:
                 {
-                    item.Set(KnownName.A, PdfValue.FromDictionary(CreateNamedAction(item.Owner, RequireText(target))));
+                    item.Set(KnownName.A, PdfValue.FromDictionary(CreateNamedAction(store, RequireText(target))));
+                    _ = item.Remove(KnownName.Dest);
                     break;
                 }
 
@@ -96,7 +101,7 @@ internal static class PdfActionTargetWriter
     /// <param name="name">The command.</param>
     /// <returns>The action.</returns>
     /// <exception cref="ArgumentException">The command is not one the standard defines for every viewer.</exception>
-    private static PdfDictionary CreateNamedAction(PdfObjectStore? store, string name)
+    private static PdfDictionary CreateNamedAction(PdfObjectStore store, string name)
     {
         if (Array.IndexOf(StandardActions, name) < 0)
         {
@@ -105,7 +110,7 @@ internal static class PdfActionTargetWriter
 
         var action = new PdfDictionary(store);
         action.Set(KnownName.S, PdfValue.FromName(KnownName.Named));
-        action.Set(KnownName.N, PdfValue.FromName(store!.Names.Intern(name)));
+        action.Set(KnownName.N, PdfValue.FromName(store.Names.Intern(name)));
         return action;
     }
 }

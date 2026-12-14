@@ -257,7 +257,12 @@ internal sealed class U3dCanvas : IU3dTriangleTarget, IDisposable
 
         var at = pixel * PixelBytes;
         var below = new Vector3(Pixels[at], Pixels[at + SecondChannel], Pixels[at + ThirdChannel]) / ChannelMax;
-        Put(pixel, Vector3.Lerp(below, color, Math.Clamp(alpha, 0, 1)), Pixels[at + FourthChannel] / ChannelMax);
+        var sourceAlpha = Math.Clamp(alpha, 0, 1);
+        var outputAlpha = sourceAlpha + ((Pixels[at + FourthChannel] / ChannelMax) * (1 - sourceAlpha));
+        if (outputAlpha > 0)
+        {
+            Put(pixel, Vector3.Lerp(below, color, sourceAlpha / outputAlpha), outputAlpha);
+        }
     }
 
     /// <summary>A triangle's corners in screen coordinates, and its signed area.</summary>

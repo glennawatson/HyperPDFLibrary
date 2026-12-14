@@ -36,9 +36,6 @@ internal static class OptimizerNames
     /// <summary>Gets <c>/Length1</c>.</summary>
     internal static PdfName Length1 => KnownName.Length1;
 
-    /// <summary>Gets <c>/OutputIntents</c>.</summary>
-    internal static PdfName OutputIntents => KnownName.OutputIntents;
-
     /// <summary>Gets <c>/Figure</c>.</summary>
     internal static PdfName Figure => KnownName.Figure;
 

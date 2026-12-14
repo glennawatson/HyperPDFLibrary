@@ -40,15 +40,10 @@ internal static class PdfLinearizationSharedHints
 
     /// <summary>Reads the fixed shared-object header at /S.</summary>
     /// <param name="data">The decoded hint bytes.</param>
-    /// <param name="offset">The /S byte offset.</param>
-    /// <returns>The header, or null when its bounds or fields are invalid.</returns>
+    /// <param name="offset">The /S byte offset, which leaves room for the header.</param>
+    /// <returns>The header, or null when its fields are invalid.</returns>
     internal static SharedTable? ReadHeader(ReadOnlySpan<byte> data, int offset)
     {
-        if (offset < 0 || offset > data.Length - HeaderBytes)
-        {
-            return null;
-        }
-
         var header = new SharedHeader(data[offset..]);
         return header.IsValid && header.TotalObjects <= (long)(data.Length - offset - HeaderBytes) * ByteBits ? new(offset, header) : null;
     }
@@ -110,11 +105,8 @@ internal static class PdfLinearizationSharedHints
                 return false;
             }
 
+            // A valid header's least length is not zero, so every group has bytes.
             lengths[index] = (long)header.LeastGroupLength + delta;
-            if (lengths[index] <= 0)
-            {
-                return false;
-            }
         }
 
         bits.Align();

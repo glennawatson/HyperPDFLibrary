@@ -51,7 +51,7 @@ public sealed class MemoryPdfByteSource : PdfByteSource
     public MemoryPdfByteSource(ReadOnlyMemory<byte> memory)
     {
         _memory = memory;
-        _array = MemoryMarshal.TryGetArray(memory, out var segment) && segment.Offset == 0 && segment.Array?.Length == segment.Count
+        _array = MemoryMarshal.TryGetArray(memory, out var segment) && segment.Count == segment.Array.AsSpan().Length
             ? segment.Array
             : null;
     }
@@ -81,7 +81,16 @@ public sealed class MemoryPdfByteSource : PdfByteSource
     internal static MemoryPdfByteSource ReadFile(string path)
     {
         using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, FileOptions.SequentialScan);
-        var length = FileLength(handle);
+        return ReadFile(handle, FileLength(RandomAccess.GetLength(handle)));
+    }
+
+    /// <summary>Reads a file measured earlier, detecting early EOF if its length changed.</summary>
+    /// <param name="handle">The readable file handle, owned by the caller.</param>
+    /// <param name="length">The measured length.</param>
+    /// <returns>The source owning the rented buffer.</returns>
+    /// <exception cref="EndOfStreamException">The file ended before the measured length.</exception>
+    internal static MemoryPdfByteSource ReadFile(SafeFileHandle handle, int length)
+    {
         var rented = ArrayPool<byte>.Shared.Rent(length);
         try
         {
@@ -115,7 +124,17 @@ public sealed class MemoryPdfByteSource : PdfByteSource
     internal static async ValueTask<MemoryPdfByteSource> ReadFileAsync(string path, CancellationToken cancellationToken)
     {
         using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        var length = FileLength(handle);
+        return await ReadFileAsync(handle, FileLength(RandomAccess.GetLength(handle)), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Reads a measured file asynchronously, detecting early EOF if its length changed.</summary>
+    /// <param name="handle">The readable file handle, owned by the caller.</param>
+    /// <param name="length">The measured length.</param>
+    /// <param name="cancellationToken">Cancels file I/O.</param>
+    /// <returns>The source owning the rented buffer.</returns>
+    /// <exception cref="EndOfStreamException">The file ended before the measured length.</exception>
+    internal static async ValueTask<MemoryPdfByteSource> ReadFileAsync(SafeFileHandle handle, int length, CancellationToken cancellationToken)
+    {
         var rented = ArrayPool<byte>.Shared.Rent(length);
         try
         {
@@ -138,6 +157,12 @@ public sealed class MemoryPdfByteSource : PdfByteSource
         }
     }
 
+    /// <summary>Checks whether the measured file fits a managed array before renting storage.</summary>
+    /// <param name="length">The length reported by the open file.</param>
+    /// <returns>The length as an array size.</returns>
+    /// <exception cref="IOException">The file is larger than an array can hold.</exception>
+    internal static int FileLength(long length) => length > Array.MaxLength ? throw new IOException("The file is too large to hold in memory.") : (int)length;
+
     /// <summary>Releases the window count a lease took.</summary>
     internal void ReleaseLease()
     {
@@ -150,7 +175,7 @@ public sealed class MemoryPdfByteSource : PdfByteSource
     /// <inheritdoc/>
     protected override void Dispose(bool disposing)
     {
-        if (disposing && _isPooled && (Interlocked.Or(ref _state, DisposedBit) & ~DisposedBit) == 0)
+        if (_isPooled && (Interlocked.Or(ref _state, DisposedBit) & ~DisposedBit) == 0)
         {
             ReturnPooled();
         }
@@ -191,29 +216,18 @@ public sealed class MemoryPdfByteSource : PdfByteSource
         return new(_memory.Span.Slice((int)offset, length), this);
     }
 
-    /// <summary>Gets the length of a file as an array size.</summary>
-    /// <param name="handle">The open file.</param>
-    /// <returns>The length.</returns>
-    /// <exception cref="IOException">The file is larger than an array can hold.</exception>
-    private static int FileLength(SafeFileHandle handle)
-    {
-        var length = RandomAccess.GetLength(handle);
-        return length > Array.MaxLength ? throw new IOException("The file is too large to hold in memory.") : (int)length;
-    }
-
     /// <summary>Counts a window in use, or throws when the source has been disposed.</summary>
     /// <exception cref="ObjectDisposedException">The source was disposed.</exception>
     private void AddLease()
     {
-        var state = Volatile.Read(ref _state);
-        ObjectDisposedException.ThrowIf((state & DisposedBit) != 0, this);
-        var seen = Interlocked.CompareExchange(ref _state, state + 1, state);
-        while (seen != state)
+        // If disposal won the race, undo the reference without accessing the array. The last release returns it.
+        if ((Interlocked.Increment(ref _state) & DisposedBit) == 0)
         {
-            state = seen;
-            ObjectDisposedException.ThrowIf((state & DisposedBit) != 0, this);
-            seen = Interlocked.CompareExchange(ref _state, state + 1, state);
+            return;
         }
+
+        ReleaseLease();
+        throw new ObjectDisposedException(GetType().FullName);
     }
 
     /// <summary>Returns the pooled array once the source is disposed and no window is in use.</summary>

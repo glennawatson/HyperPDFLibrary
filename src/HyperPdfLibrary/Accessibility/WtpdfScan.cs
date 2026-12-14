@@ -53,6 +53,53 @@ internal static class WtpdfScan
             [.. findings]);
     }
 
+    /// <summary>Checks one tag by its type.</summary>
+    /// <param name="element">The tag.</param>
+    /// <param name="findings">Receives the findings.</param>
+    internal static void CheckElement(PdfStructureElement element, List<PdfWtpdfFinding> findings)
+    {
+        WtpdfTextScan.Check(element, findings);
+        switch (element.MappedType)
+        {
+            case "H":
+            {
+                Add(findings, PdfWtpdfProfile.Reuse, "8.2.5.12", "Use a numbered heading (H1 to H6), not H.", element);
+                break;
+            }
+
+            case "Note":
+            {
+                Add(findings, PdfWtpdfProfile.Reuse, "8.2.5.14.1", "Use FENote, not Note.", element);
+                break;
+            }
+
+            case "Figure":
+            {
+                CheckFigure(element, findings);
+                break;
+            }
+
+            case "Formula":
+            {
+                CheckFormula(element, findings);
+                break;
+            }
+
+            case "L":
+            {
+                CheckList(element, findings);
+                WtpdfReferenceScan.CheckContinuedList(element, findings);
+                break;
+            }
+
+            default:
+            {
+                CheckGrouped(element, findings);
+                break;
+            }
+        }
+    }
+
     /// <summary>Requires PDF 2.0 and an XMP metadata stream, as veraPDF's WTPDF profile checks (clauses 6.1 and 8.11.1).</summary>
     /// <param name="document">The document.</param>
     /// <param name="hasMetadata">Whether the catalog has an XMP metadata stream.</param>
@@ -152,53 +199,6 @@ internal static class WtpdfScan
         if (!string.Equals(tree.Roots[0].Namespace, PdfStructureTypes.Pdf20Namespace, StringComparison.Ordinal))
         {
             Add(findings, PdfWtpdfProfile.Reuse, "8.2.5.2", "The Document tag must be in the PDF 2.0 namespace.", tree.Roots[0]);
-        }
-    }
-
-    /// <summary>Checks one tag by its type.</summary>
-    /// <param name="element">The tag.</param>
-    /// <param name="findings">Receives the findings.</param>
-    private static void CheckElement(PdfStructureElement element, List<PdfWtpdfFinding> findings)
-    {
-        WtpdfTextScan.Check(element, findings);
-        switch (element.MappedType)
-        {
-            case "H":
-            {
-                Add(findings, PdfWtpdfProfile.Reuse, "8.2.5.12", "Use a numbered heading (H1 to H6), not H.", element);
-                break;
-            }
-
-            case "Note":
-            {
-                Add(findings, PdfWtpdfProfile.Reuse, "8.2.5.14.1", "Use FENote, not Note.", element);
-                break;
-            }
-
-            case "Figure":
-            {
-                CheckFigure(element, findings);
-                break;
-            }
-
-            case "Formula":
-            {
-                CheckFormula(element, findings);
-                break;
-            }
-
-            case "L":
-            {
-                CheckList(element, findings);
-                WtpdfReferenceScan.CheckContinuedList(element, findings);
-                break;
-            }
-
-            default:
-            {
-                CheckGrouped(element, findings);
-                break;
-            }
         }
     }
 
@@ -382,8 +382,24 @@ internal static class WtpdfScan
             return;
         }
 
-        var names = KidNames(parent);
-        if (names.Count > 1 && !string.Equals(names[0], "Caption", StringComparison.Ordinal) && !string.Equals(names[^1], "Caption", StringComparison.Ordinal))
+        var position = -1;
+        var count = 0;
+        foreach (var kid in parent.KidSpan)
+        {
+            if (kid.Element is not { } child)
+            {
+                continue;
+            }
+
+            if (child == element)
+            {
+                position = count;
+            }
+
+            count++;
+        }
+
+        if (position > 0 && position < count - 1)
         {
             Add(findings, PdfWtpdfProfile.Reuse, "8.2.5.27", "A Caption must be the first or the last tag inside the tag it describes.", element);
         }

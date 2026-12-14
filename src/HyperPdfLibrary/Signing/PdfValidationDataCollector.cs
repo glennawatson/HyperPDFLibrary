@@ -70,8 +70,14 @@ internal static class PdfValidationDataCollector
             cms.Decode(contents.AsSpan(0, length));
             return cms.SignerInfos.Count == 0 ? null : cms;
         }
-        catch (Exception exception) when (exception is CryptographicException or AsnContentException)
+        catch (CryptographicException)
         {
+            // The value is encoded but is not a signature container.
+            return null;
+        }
+        catch (AsnContentException)
+        {
+            // The value is not encoded data at all.
             return null;
         }
     }

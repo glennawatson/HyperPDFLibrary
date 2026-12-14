@@ -78,6 +78,12 @@ internal readonly record struct CmapSelection(int UnicodeFull, int UnicodeBmp, i
         return selection;
     }
 
+    /// <summary>Retains the first supported record of a given kind.</summary>
+    /// <param name="current">The chosen record, or -1.</param>
+    /// <param name="offset">The new record.</param>
+    /// <returns>The chosen offset.</returns>
+    private static int First(int current, int offset) => current < 0 ? offset : current;
+
     /// <summary>Records a subtable in its slot when the slot is still empty.</summary>
     /// <param name="platform">The platform id.</param>
     /// <param name="encoding">The encoding id.</param>
@@ -85,12 +91,10 @@ internal readonly record struct CmapSelection(int UnicodeFull, int UnicodeBmp, i
     /// <returns>The updated selection.</returns>
     private CmapSelection With(int platform, int encoding, int offset) => new CmapEncodingId(platform, encoding) switch
     {
-        (WindowsPlatform, WindowsFull) when UnicodeFull < 0 => this with { UnicodeFull = offset },
-        (WindowsPlatform, WindowsBmp) when UnicodeBmp < 0 => this with { UnicodeBmp = offset },
-        (WindowsPlatform, WindowsSymbol) when Symbol < 0 => this with { Symbol = offset },
-        (MacPlatform, 0) when Mac < 0 => this with { Mac = offset },
-        (UnicodePlatform, >= UnicodeFullEncoding) when UnicodeFull < 0 => this with { UnicodeFull = offset },
-        (UnicodePlatform, _) when UnicodeBmp < 0 => this with { UnicodeBmp = offset },
+        (WindowsPlatform, WindowsFull) or (UnicodePlatform, >= UnicodeFullEncoding) => this with { UnicodeFull = First(UnicodeFull, offset) },
+        (WindowsPlatform, WindowsBmp) or (UnicodePlatform, _) => this with { UnicodeBmp = First(UnicodeBmp, offset) },
+        (WindowsPlatform, WindowsSymbol) => this with { Symbol = First(Symbol, offset) },
+        (MacPlatform, 0) => this with { Mac = First(Mac, offset) },
         _ => this,
     };
 }

@@ -4,6 +4,7 @@
 
 using HyperPdfLibrary.Graphics;
 using HyperPdfLibrary.Graphics.Colors;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Content;
 
@@ -56,9 +57,39 @@ internal static class ContentOverprint
         {
             PdfColorSpaceKind.DeviceCmyk => mode == ContentOverprint.NonzeroMode && ContentOverprint.HasZeroComponent(colour),
             PdfColorSpaceKind.Separation => !ContentOverprint.IsAll(colour.Space),
-            PdfColorSpaceKind.DeviceN => !ContentOverprint.NamesAllProcess(colour.Space),
+            PdfColorSpaceKind.DeviceN => !ContentOverprint.NamesAllProcess(colour.Space.ColorantNames),
             _ => false,
         };
+    }
+
+    /// <summary>Determines whether a DeviceN space names Cyan, Magenta, Yellow and Black.</summary>
+    /// <param name="names">The space's colorant names.</param>
+    /// <returns><see langword="true"/> when all four are named.</returns>
+    internal static bool NamesAllProcess(IReadOnlyList<string>? names)
+    {
+        if (names is null)
+        {
+            return false;
+        }
+
+        const int cyan = 0x1;
+        const int magenta = 0x2;
+        const int yellow = 0x4;
+        const int black = 0x8;
+        var found = 0;
+        for (var i = 0; i < names.Count; i++)
+        {
+            found |= names[i] switch
+            {
+                ContentColorants.Cyan => cyan,
+                ContentColorants.Magenta => magenta,
+                ContentColorants.Yellow => yellow,
+                ContentColorants.Black => black,
+                _ => 0,
+            };
+        }
+
+        return found == (cyan | magenta | yellow | black);
     }
 
     /// <summary>Determines whether a DeviceCMYK colour has a zero component.</summary>
@@ -71,30 +102,8 @@ internal static class ContentOverprint
     }
 
     /// <summary>Determines whether a Separation space is /All.</summary>
-    /// <param name="space">The space.</param>
+    /// <param name="space">The space; a Separation space names its one colorant.</param>
     /// <returns><see langword="true"/> for /All.</returns>
     private static bool IsAll(PdfColorSpace space) =>
-        space.ColorantNames is { Count: > 0 } names && names[0] == ContentColorants.All;
-
-    /// <summary>Determines whether a DeviceN space names Cyan, Magenta, Yellow and Black.</summary>
-    /// <param name="space">The space.</param>
-    /// <returns><see langword="true"/> when all four are named.</returns>
-    private static bool NamesAllProcess(PdfColorSpace space)
-    {
-        if (space.ColorantNames is not { } names)
-        {
-            return false;
-        }
-
-        var found = 0;
-        foreach (var name in names)
-        {
-            if (name is ContentColorants.Cyan or ContentColorants.Magenta or ContentColorants.Yellow or ContentColorants.Black)
-            {
-                found++;
-            }
-        }
-
-        return found == ContentColorants.KeptComponents;
-    }
+        Required.Value(space.ColorantNames)[0] == ContentColorants.All;
 }

@@ -3,8 +3,8 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Numerics;
-using HyperPdf.TestAssets;
 using HyperPdfLibrary.Media.U3d;
+using HyperPdfLibrary.TestAssets;
 using static HyperPdfLibrary.Tests.Media.U3dTestScenes;
 
 namespace HyperPdfLibrary.Tests.Media;

@@ -45,7 +45,8 @@ internal static class PdfTrapNetworkPages
         }
         finally
         {
-            var keep = walk.Visited.EnsureCapacity(0) <= MaxKeptNodes && walk.Pending.EnsureCapacity(0) <= MaxKeptNodes;
+            // Pending holds at most one cursor per level, bounded by MaxPageTreeDepth.
+            var keep = walk.Visited.EnsureCapacity(0) <= MaxKeptNodes;
             walk.Visited.Clear();
             walk.Pending.Clear();
             walk.Found = null;

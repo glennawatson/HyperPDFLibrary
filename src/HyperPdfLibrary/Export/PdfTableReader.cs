@@ -25,6 +25,8 @@ public static class PdfTableReader
     {
         ArgumentNullException.ThrowIfNull(document);
         var settings = options ?? PdfTableReadOptions.Default;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(settings.MaximumColumns, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(settings.MaximumRowSpan, nameof(options));
         var builder = new LogicalTableBuilder(settings);
         var pages = new PageWindow(document, null, (d, i, t) => ReadPage(d, i, settings, t));
         while (pages.MoveNext(cancellationToken))
@@ -35,7 +37,7 @@ public static class PdfTableReader
             {
                 if (blocks[i].Role == PdfSemanticRole.Table && InRegion(blocks[i], settings))
                 {
-                    builder.Add(new(blocks[i], pages.Current.PageIndex, i == 0, i == blocks.Count - 1));
+                    builder.Add(new(blocks[i], pages.Current.PageIndex, i == 0, i == blocks.Count - 1, settings.MaximumColumns));
                 }
             }
         }

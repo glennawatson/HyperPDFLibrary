@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -176,7 +177,7 @@ public sealed class PdfDocumentCreator
         var result = new PdfCanvasFont[DefaultFallbackFamilies.Length];
         for (var i = 0; i < DefaultFallbackFamilies.Length; i++)
         {
-            var source = PdfBundledFonts.Open(resources, DefaultFallbackFamilies[i], false, false).Source!;
+            var source = Required.Value(PdfBundledFonts.Open(resources, DefaultFallbackFamilies[i], false, false).Source);
             result[i] = _defaultFallbackFonts[i] ??= EmbedFallbackFontWithoutDefaultHost(source);
         }
 
@@ -261,13 +262,20 @@ public sealed class PdfDocumentCreator
     /// <param name="width">The page width in points.</param>
     /// <param name="height">The page height in points.</param>
     /// <returns>The canvas to draw on; call <see cref="PdfPageCanvas.Finish"/> to add the page.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">A size is not positive.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A size is not positive and finite.</exception>
     /// <exception cref="InvalidOperationException">The document is finished.</exception>
     public PdfPageCanvas BeginPage(float width, float height)
     {
         ThrowIfFinished();
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+
+        // A size that is not a number passes the checks above and would be written as a page with no area.
+        if (!float.IsFinite(width) || !float.IsFinite(height))
+        {
+            throw new ArgumentOutOfRangeException(float.IsFinite(width) ? nameof(height) : nameof(width), "A page size must be finite.");
+        }
+
         return new(this, _builder.Reserve(), width, height);
     }
 
@@ -668,12 +676,12 @@ public sealed class PdfDocumentCreator
     /// <param name="cluster">The UTF-16 grapheme cluster slice.</param>
     /// <param name="fallbackFont">Receives the embedded fallback font when resolved.</param>
     /// <returns><see langword="true"/> when a bundled backup font supports <paramref name="cluster"/>.</returns>
-    internal bool TryResolveDefaultFallback(ReadOnlySpan<char> cluster, out PdfCanvasFont fallbackFont)
+    internal bool TryResolveDefaultFallback(ReadOnlySpan<char> cluster, [NotNullWhen(true)] out PdfCanvasFont? fallbackFont)
     {
         var resources = _defaultFallbackResources ??= new();
         for (var i = 0; i < DefaultFallbackFamilies.Length; i++)
         {
-            var source = PdfBundledFonts.Open(resources, DefaultFallbackFamilies[i], false, false).Source!;
+            var source = Required.Value(PdfBundledFonts.Open(resources, DefaultFallbackFamilies[i], false, false).Source);
             if (!FontFallbackResolver.SupportsCluster(source, cluster))
             {
                 continue;
@@ -697,7 +705,7 @@ public sealed class PdfDocumentCreator
             return true;
         }
 
-        fallbackFont = null!;
+        fallbackFont = null;
         return false;
     }
 

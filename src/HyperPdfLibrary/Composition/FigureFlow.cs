@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Creation;
 
 namespace HyperPdfLibrary.Composition;
@@ -57,7 +58,7 @@ internal sealed class FigureFlow : Flowable
             return PlaceResult.NeedsPage;
         }
 
-        var available = cursor.Width - _indent;
+        var available = GetAvailableWidth(cursor);
         var x = cursor.Left + _indent + _spec.Alignment switch
         {
             PdfTextAlignment.Center => (available - size.Width) * Half,
@@ -75,14 +76,21 @@ internal sealed class FigureFlow : Flowable
     /// <returns>The node, or <see langword="null"/>.</returns>
     private StructNode? CreateNode() => _env.Tagged ? new("Figure", _parent, PdfTagOptions.Default with { AlternativeText = _spec.AlternativeText }) : null;
 
+    /// <summary>Gets the width beside the indent. An indent can use up a narrow column, so it is never below a point.</summary>
+    /// <param name="cursor">The cursor.</param>
+    /// <returns>The width in points.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private float GetAvailableWidth(FlowCursor cursor) => MathF.Max(1F, cursor.Width - _indent);
+
     /// <summary>Works out the size of the figure: the size asked for, or its natural size, shrunk to fit the text area and the page.</summary>
     /// <param name="cursor">The cursor.</param>
     /// <returns>The width and height in points.</returns>
     private FigureSize Resolve(FlowCursor cursor)
     {
-        var available = cursor.Width - _indent;
+        // A page can be all margins; without a floor on the space the scale would turn negative and the figure inside out.
+        var available = GetAvailableWidth(cursor);
         var (width, height) = GetRequested(available);
-        var scale = MathF.Min(1F, MathF.Min(available / width, (cursor.Top - cursor.BottomBase) / height));
+        var scale = MathF.Min(1F, MathF.Min(available / width, MathF.Max(1F, cursor.Top - cursor.BottomBase) / height));
         return new(width * scale, height * scale);
     }
 

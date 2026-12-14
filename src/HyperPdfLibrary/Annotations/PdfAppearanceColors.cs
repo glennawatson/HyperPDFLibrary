@@ -34,8 +34,19 @@ public static class PdfAppearanceColors
     /// <summary>The index of the fourth operand.</summary>
     private const int Fourth = 3;
 
-    /// <summary>The longest colour operator, <c>scn</c>.</summary>
-    private const int MaxColorOperator = 3;
+    /// <summary>Operators that change the stroking colour or colour space.</summary>
+    private static readonly ContentOperator[] StrokeColors =
+    [
+        ContentOperator.SetStrokeGray, ContentOperator.SetStrokeCmyk, ContentOperator.SetStrokeRgb,
+        ContentOperator.SetStrokeColorSpace, ContentOperator.SetStrokeColor, ContentOperator.SetStrokeColorN,
+    ];
+
+    /// <summary>Operators that change the nonstroking colour or colour space.</summary>
+    private static readonly ContentOperator[] FillColors =
+    [
+        ContentOperator.SetFillGray, ContentOperator.SetFillCmyk, ContentOperator.SetFillRgb,
+        ContentOperator.SetFillColorSpace, ContentOperator.SetFillColor, ContentOperator.SetFillColorN,
+    ];
 
     /// <summary>
     /// Reads the first colour an appearance sets, gray, RGB or CMYK, as readers that take an appearance's colour from
@@ -242,23 +253,14 @@ public static class PdfAppearanceColors
     /// <returns><see langword="true"/> for a stroke colour, <see langword="false"/> for a fill colour, <see langword="null"/> for other operators.</returns>
     private static bool? ColorTarget(ReadOnlySpan<byte> keyword)
     {
-        if (keyword.IsEmpty || keyword.Length > MaxColorOperator)
+        var op = OperatorTable.Lookup(keyword);
+        if (Array.IndexOf(StrokeColors, op) >= 0)
         {
-            return null;
+            return true;
         }
 
-        // Fill operators are the lower case spellings of the stroke ones.
-        Span<byte> lower = stackalloc byte[MaxColorOperator];
-        _ = System.Text.Ascii.ToLower(keyword, lower, out var written);
-        return IsColorOperator(lower[..written]) ? keyword[0] is >= (byte)'A' and <= (byte)'Z' : null;
+        return Array.IndexOf(FillColors, op) >= 0 ? false : null;
     }
-
-    /// <summary>Determines whether a lower case operator sets a colour or colour space.</summary>
-    /// <param name="lower">The operator in lower case.</param>
-    /// <returns><see langword="true"/> for <c>g</c>, <c>k</c>, <c>rg</c>, <c>cs</c>, <c>sc</c> and <c>scn</c>.</returns>
-    private static bool IsColorOperator(ReadOnlySpan<byte> lower) =>
-        lower.SequenceEqual("g"u8) || lower.SequenceEqual("k"u8) || lower.SequenceEqual("rg"u8)
-        || lower.SequenceEqual("cs"u8) || lower.SequenceEqual("sc"u8) || lower.SequenceEqual("scn"u8);
 
     /// <summary>Determines whether a keyword is an operand: <c>true</c>, <c>false</c> or <c>null</c>.</summary>
     /// <param name="keyword">The keyword.</param>

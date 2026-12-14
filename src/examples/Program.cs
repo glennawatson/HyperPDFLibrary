@@ -4,9 +4,9 @@
 
 using Microsoft.Extensions.Logging;
 
-namespace HyperPdf.Examples;
+namespace HyperPdfLibrary.Examples;
 
-/// <summary>Command-line entry point for the end-to-end HyperPDF example.</summary>
+/// <summary>Command-line entry point for the end-to-end HyperPdfLibrary example.</summary>
 public static partial class Program
 {
     /// <summary>Runs the end-to-end document creation and rendering example.</summary>
@@ -16,7 +16,7 @@ public static partial class Program
     {
         ArgumentNullException.ThrowIfNull(args);
         using var logging = LoggerFactory.Create(static builder => builder.AddSimpleConsole());
-        var logger = logging.CreateLogger("HyperPdf.Examples");
+        var logger = logging.CreateLogger("HyperPdfLibrary.Examples");
         var report = await EndToEndExample.RunAsync(CancellationToken.None).ConfigureAwait(false);
         LogCreated(logger, report.PdfBytes.Length, report.PageCount);
         LogRendered(logger, report.RenderedWidth, report.RenderedHeight, report.FirstPagePngBytes.Length);

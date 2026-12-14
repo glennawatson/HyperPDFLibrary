@@ -14,6 +14,15 @@ public sealed record PdfMarkdownOptions
     /// <summary>The default deepest nesting of lists and quotes.</summary>
     private const int DefaultNesting = 16;
 
+    /// <summary>The default most columns of a table.</summary>
+    private const int DefaultTableColumns = 256;
+
+    /// <summary>The default most empty cells filled in.</summary>
+    private const int DefaultEmptyTableCells = 10_000;
+
+    /// <summary>The default most characters copied by repeats.</summary>
+    private const int DefaultRepeatedCharacters = 1 << 20;
+
     /// <summary>The default grey behind code blocks.</summary>
     private const float CodeGray = 0.95F;
 
@@ -62,4 +71,16 @@ public sealed record PdfMarkdownOptions
 
     /// <summary>Gets the deepest lists and quotes may nest.</summary>
     public int MaximumNesting { get; init; } = DefaultNesting;
+
+    /// <summary>Gets the most columns a table may have; a wider delimiter row is read as text. The default is 256.</summary>
+    public int MaximumTableColumns { get; init; } = DefaultTableColumns;
+
+    /// <summary>Gets the most empty cells that short table rows are filled with, in one document; the default is 10,000.</summary>
+    public int MaximumEmptyTableCells { get; init; } = DefaultEmptyTableCells;
+
+    /// <summary>
+    /// Gets the most characters that repeated link references and footnotes copy, in one document; the default is 1,048,576.
+    /// A short reference can stand for a long address or note, so raise it only for Markdown you trust.
+    /// </summary>
+    public int MaximumRepeatedCharacters { get; init; } = DefaultRepeatedCharacters;
 }

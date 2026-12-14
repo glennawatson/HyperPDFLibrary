@@ -88,25 +88,16 @@ public sealed class ScratchPools
     }
 
     /// <summary>Gets this owner's byte array pool.</summary>
-    internal ScratchPool<byte> Bytes => Volatile.Read(ref _bytes) ?? Get<byte>();
+    public ScratchPool<byte> Bytes => Volatile.Read(ref _bytes) ?? Get<byte>();
 
     /// <summary>Gets this owner's integer array pool.</summary>
-    internal ScratchPool<int> Ints => Volatile.Read(ref _ints) ?? Get<int>();
+    public ScratchPool<int> Ints => Volatile.Read(ref _ints) ?? Get<int>();
 
     /// <summary>Gets the lock that guards this owner's budget and the arrays all of its pools keep.</summary>
     internal Lock Gate => _gate;
 
     /// <summary>Gets a value indicating whether document close has ended this owner's retention.</summary>
-    internal bool IsClosed
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return _closed;
-            }
-        }
-    }
+    internal bool IsClosed => Volatile.Read(ref _closed);
 
     /// <summary>Releases every buffer this owner keeps. Arrays in use are unaffected.</summary>
     public void Trim()
@@ -149,58 +140,30 @@ public sealed class ScratchPools
     /// <typeparam name="T">The kind of object.</typeparam>
     /// <returns>The owned slots.</returns>
     internal ScratchObjects<T> Objects<T>()
-        where T : class, IDisposable
-    {
-        // Pools are only added at the head and never unlinked, so the chain from this snapshot stays valid without the lock.
-        for (var pool = Volatile.Read(ref _head); pool is not null; pool = pool.Next)
-        {
-            if (pool is ScratchObjects<T> existing)
-            {
-                return existing;
-            }
-        }
-
-        lock (_gate)
-        {
-            for (var pool = _head; pool is not null; pool = pool.Next)
-            {
-                if (pool is ScratchObjects<T> existing)
-                {
-                    return existing;
-                }
-            }
-
-            var created = new ScratchObjects<T>(this) { Next = _head };
-            Volatile.Write(ref _head, created);
-            return created;
-        }
-    }
+        where T : class, IDisposable => Find<ScratchObjects<T>>() ?? Register(static owner => new ScratchObjects<T>(owner));
 
     /// <summary>Gets cleared working objects owned by this document or shared service.</summary>
     /// <typeparam name="T">The working object type.</typeparam>
     /// <returns>The owned slots.</returns>
     internal ScratchSlots<T> Slots<T>()
-        where T : class
+        where T : class => Find<ScratchSlots<T>>() ?? Register(static owner => new ScratchSlots<T>(owner));
+
+    /// <summary>Publishes one pool of a given type, reusing one registered since the caller's lookup.</summary>
+    /// <typeparam name="TPool">The working object pool type.</typeparam>
+    /// <param name="create">Creates a pool on the first registration.</param>
+    /// <returns>The pool for this owner.</returns>
+    internal TPool Register<TPool>(Func<ScratchPools, TPool> create)
+        where TPool : ScratchPoolBase
     {
-        for (var pool = Volatile.Read(ref _head); pool is not null; pool = pool.Next)
+        lock (_gate)
         {
-            if (pool is ScratchSlots<T> existing)
+            if (Find<TPool>() is { } existing)
             {
                 return existing;
             }
-        }
 
-        lock (_gate)
-        {
-            for (var pool = _head; pool is not null; pool = pool.Next)
-            {
-                if (pool is ScratchSlots<T> existing)
-                {
-                    return existing;
-                }
-            }
-
-            var created = new ScratchSlots<T>(this) { Next = _head };
+            var created = create(this);
+            created.Next = _head;
             Volatile.Write(ref _head, created);
             return created;
         }
@@ -211,7 +174,7 @@ public sealed class ScratchPools
     {
         lock (_gate)
         {
-            _closed = true;
+            Volatile.Write(ref _closed, true);
         }
 
         Trim();
@@ -242,6 +205,23 @@ public sealed class ScratchPools
         {
             _retained -= bytes;
         }
+    }
+
+    /// <summary>Finds a pool in a snapshot of the append-only chain.</summary>
+    /// <typeparam name="TPool">The registered pool type.</typeparam>
+    /// <returns>The pool, or null if none was in the snapshot.</returns>
+    private TPool? Find<TPool>()
+        where TPool : ScratchPoolBase
+    {
+        for (var pool = Volatile.Read(ref _head); pool is not null; pool = pool.Next)
+        {
+            if (pool is TPool existing)
+            {
+                return existing;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Reads a common element pool without taking the registration lock.</summary>

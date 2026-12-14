@@ -2,11 +2,11 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using System.Formats.Asn1;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using HyperPdfLibrary.Document;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Signatures;
 
@@ -66,7 +66,7 @@ public static class PdfPadesReader
     /// <param name="all">Every signature's report, for later document time stamps.</param>
     /// <param name="store">The document security store.</param>
     /// <returns>The report.</returns>
-    private static PdfPadesReport Classify(PdfSignatureValidationReport report, IReadOnlyList<PdfSignatureValidationReport> all, PdfSecurityStore store)
+    internal static PdfPadesReport Classify(PdfSignatureValidationReport report, IReadOnlyList<PdfSignatureValidationReport> all, PdfSecurityStore store)
     {
         var findings = new List<PdfPadesFinding>();
         AddBaselineB(report, findings);
@@ -81,6 +81,45 @@ public static class PdfPadesReader
 
         return new(report.Signature.FieldName, level, report.Cms is { Status: PdfCmsStatus.Checked, DigestValid: true, SignatureValid: true }, [.. findings], NotPerformedChecks);
     }
+
+    /// <summary>Reads the OIDs of the first signer's signed attributes.</summary>
+    /// <param name="contents">The padded /Contents bytes.</param>
+    /// <returns>The attribute OIDs; empty when the container cannot be read.</returns>
+    internal static HashSet<string> ReadSignedAttributes(byte[] contents)
+    {
+        var oids = new HashSet<string>(StringComparer.Ordinal);
+        if (!PdfCmsVerifier.TryGetEncodedLength(contents, out var length))
+        {
+            return oids;
+        }
+
+        try
+        {
+            var cms = new SignedCms();
+            cms.Decode(contents.AsSpan(0, length));
+            if (cms.SignerInfos.Count == 0)
+            {
+                return oids;
+            }
+
+            foreach (var attribute in cms.SignerInfos[0].SignedAttributes)
+            {
+                // A decoded attribute always has its dotted identifier.
+                _ = oids.Add(Required.Value(attribute.Oid.Value));
+            }
+        }
+        catch (CryptographicException)
+        {
+            return oids;
+        }
+
+        return oids;
+    }
+
+    /// <summary>Checks for the two signed attributes every CMS signature with attributes must carry.</summary>
+    /// <param name="oids">The signed attribute identifiers.</param>
+    /// <returns><see langword="true"/> when both are present.</returns>
+    internal static bool HasContentTypeAndDigest(HashSet<string> oids) => oids.Contains(ContentTypeOid) && oids.Contains(MessageDigestOid);
 
     /// <summary>Checks whether every finding at a level passed.</summary>
     /// <param name="findings">The findings.</param>
@@ -109,7 +148,7 @@ public static class PdfPadesReader
         var subFilterFailure = cades ? string.Empty : $"The sub-filter is {report.Signature.Format}; PAdES needs ETSI.CAdES.detached.";
         Add(findings, Level, "SubFilter", cades, "The sub-filter is ETSI.CAdES.detached.", subFilterFailure);
         var signed = ReadSignedAttributes(report.Signature.Field.Contents);
-        var required = signed.Contains(ContentTypeOid) && signed.Contains(MessageDigestOid);
+        var required = HasContentTypeAndDigest(signed);
         Add(findings, Level, "ContentTypeAndDigest", required, "The content-type and message-digest attributes are present.", "Both the content-type and message-digest attributes are required.");
         var certificate = signed.Contains(SigningCertificateV2Oid) || signed.Contains(SigningCertificateOid);
         Add(findings, Level, "SigningCertificate", certificate, "The signing-certificate attribute is present.", "The signing-certificate attribute is missing.");
@@ -135,7 +174,7 @@ public static class PdfPadesReader
     private static void AddBaselineT(PdfSignatureValidationReport report, IReadOnlyList<PdfSignatureValidationReport> all, List<PdfPadesFinding> findings)
     {
         var embedded = report.Cms.Timestamp is { IsValid: true };
-        var documentStamp = FindLaterDocumentTimestamp(report, all) is not null;
+        var documentStamp = HasLaterDocumentTimestamp(report, all, false);
         var passMessage = embedded ? "A valid signature time stamp is in the signature." : "A later valid document time stamp covers the signature.";
         Add(findings, PdfPadesLevel.BaselineT, "TimeStamp", embedded || documentStamp, passMessage, "There is no valid time stamp over the signature.");
     }
@@ -157,62 +196,27 @@ public static class PdfPadesReader
     /// <param name="findings">Receives the findings.</param>
     private static void AddBaselineLta(PdfSignatureValidationReport report, IReadOnlyList<PdfSignatureValidationReport> all, List<PdfPadesFinding> findings)
     {
-        var stamp = FindLaterDocumentTimestamp(report, all);
-        var passed = stamp is { CoversWholeDocument: true };
+        var passed = HasLaterDocumentTimestamp(report, all, true);
         Add(findings, PdfPadesLevel.BaselineLta, "ArchiveTimeStamp", passed, "A later document time stamp covers the whole file.", "No later valid document time stamp covers the whole file.");
     }
 
     /// <summary>Finds a valid document time stamp that closes a revision after a signature's.</summary>
     /// <param name="report">The signature's report.</param>
     /// <param name="all">Every signature's report.</param>
-    /// <returns>The time stamp's report, or <see langword="null"/>.</returns>
-    private static PdfSignatureValidationReport? FindLaterDocumentTimestamp(PdfSignatureValidationReport report, IReadOnlyList<PdfSignatureValidationReport> all)
+    /// <param name="requireWhole">Whether the stamp must also cover the latest revision.</param>
+    /// <returns>Whether a time stamp provides the requested coverage.</returns>
+    private static bool HasLaterDocumentTimestamp(PdfSignatureValidationReport report, IReadOnlyList<PdfSignatureValidationReport> all, bool requireWhole)
     {
         foreach (var candidate in all)
         {
             var later = candidate.ByteRange.IsValid && report.ByteRange.IsValid && candidate.ByteRange.SignedEnd > report.ByteRange.SignedEnd;
-            if (candidate.Signature.IsDocumentTimestamp && later && candidate.Cms is { Status: PdfCmsStatus.Checked, SignatureValid: true, DigestValid: true })
+            if (candidate.Signature.IsDocumentTimestamp && later && candidate.Cms is { Status: PdfCmsStatus.Checked, SignatureValid: true, DigestValid: true }
+                && (!requireWhole || candidate.CoversWholeDocument))
             {
-                return candidate;
+                return true;
             }
         }
 
-        return null;
-    }
-
-    /// <summary>Reads the OIDs of the first signer's signed attributes.</summary>
-    /// <param name="contents">The padded /Contents bytes.</param>
-    /// <returns>The attribute OIDs; empty when the container cannot be read.</returns>
-    private static HashSet<string> ReadSignedAttributes(byte[] contents)
-    {
-        var oids = new HashSet<string>(StringComparer.Ordinal);
-        if (!PdfCmsVerifier.TryGetEncodedLength(contents, out var length))
-        {
-            return oids;
-        }
-
-        try
-        {
-            var cms = new SignedCms();
-            cms.Decode(contents.AsSpan(0, length));
-            if (cms.SignerInfos.Count == 0)
-            {
-                return oids;
-            }
-
-            foreach (var attribute in cms.SignerInfos[0].SignedAttributes)
-            {
-                if (attribute.Oid.Value is { } oid)
-                {
-                    _ = oids.Add(oid);
-                }
-            }
-        }
-        catch (Exception ex) when (ex is CryptographicException or AsnContentException)
-        {
-            return oids;
-        }
-
-        return oids;
+        return false;
     }
 }

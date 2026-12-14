@@ -19,10 +19,15 @@ public static class PdfDocumentPageContent
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static PdfPageContent GetPageContent(PdfDocument document, int pageIndex) => PdfPageContentReader.Read(document, pageIndex);
 
-    /// <summary>Drops what the document cached about page content and tells renderers to redraw, after an edit changed a page's content.</summary>
+    /// <summary>
+    /// Drops what the document cached about page content, including the text read from its pages, and tells renderers to
+    /// redraw, after a change made outside an edit transaction, such as a text layer written onto a scanned page.
+    /// </summary>
     /// <param name="document">The document.</param>
-    internal static void InvalidatePageContent(PdfDocument document)
+    /// <exception cref="ArgumentNullException"><paramref name="document"/> is <see langword="null"/>.</exception>
+    public static void InvalidatePageContent(PdfDocument document)
     {
+        ArgumentNullException.ThrowIfNull(document);
         Volatile.Write(ref document.State.TextPages, null);
 
         // A layer set that was dropped is read again at the version floor, which is already past every version handed out,

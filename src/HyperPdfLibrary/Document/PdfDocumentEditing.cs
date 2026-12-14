@@ -28,6 +28,20 @@ public static class PdfDocumentEditing
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static PdfEditTransaction BeginEdit(PdfDocument document, string label) => Started(document, StoreTransactions.BeginTransaction(document.Objects, label));
 
+    /// <summary>
+    /// Starts an edit transaction whose changes are known to affect only some parts of the document, so committing it, or
+    /// undoing it later, keeps the caches built from the other parts.
+    /// </summary>
+    /// <param name="document">The document.</param>
+    /// <param name="label">A short description of the edit, shown for undo.</param>
+    /// <param name="scopes">The parts of the document the transaction's changes can affect.</param>
+    /// <returns>The transaction.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="label"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">A transaction is already open.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static PdfEditTransaction BeginEdit(PdfDocument document, string label, PdfCacheScopes scopes) =>
+        Started(document, StoreTransactions.BeginTransaction(document.Objects, label, scopes));
+
     /// <summary>Reverts the most recent committed edit; pages, links, labels and the outline are read again.</summary>
     /// <param name="document">The document.</param>
     /// <returns><see langword="true"/> when an edit was reverted.</returns>
@@ -41,20 +55,6 @@ public static class PdfDocumentEditing
     /// <exception cref="InvalidOperationException">A transaction is open.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool Redo(PdfDocument document) => PdfDocumentPageContent.AfterHistory(document, StoreTransactions.GetHistory(document.Objects).Redo());
-
-    /// <summary>
-    /// Starts an edit transaction whose changes are known to affect only some parts of the document, so committing it, or
-    /// undoing it later, keeps the caches built from the other parts.
-    /// </summary>
-    /// <param name="document">The document.</param>
-    /// <param name="label">A short description of the edit, shown for undo.</param>
-    /// <param name="scopes">The parts of the document the transaction's changes can affect.</param>
-    /// <returns>The transaction.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="label"/> is <see langword="null"/>.</exception>
-    /// <exception cref="InvalidOperationException">A transaction is already open.</exception>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static PdfEditTransaction BeginEdit(PdfDocument document, string label, PdfCacheScopes scopes) =>
-        Started(document, StoreTransactions.BeginTransaction(document.Objects, label, scopes));
 
     /// <summary>Drops every cache read from the objects, so the next reads see the current edits.</summary>
     /// <param name="document">The document.</param>
@@ -70,7 +70,10 @@ public static class PdfDocumentEditing
     internal static void InvalidateCaches(PdfDocument document, PdfCacheScopes scopes)
     {
         // Every edit path ends here, so generated appearances compare this count to know the objects they were drawn from changed.
-        _ = Interlocked.Increment(ref document.State.ObjectsRevision);
+        lock (document.Objects.Gate)
+        {
+            _ = Interlocked.Increment(ref document.State.ObjectsRevision);
+        }
 
         // An edit that changed the page tree left the pages it produced. An edit that moved no page and changed no content,
         // resources or boxes left every entry and inherited attribute as it was, so only its pages are made again. Any other

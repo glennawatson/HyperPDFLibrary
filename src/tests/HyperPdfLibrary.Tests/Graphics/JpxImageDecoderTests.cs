@@ -17,6 +17,9 @@ namespace HyperPdfLibrary.Tests.Graphics;
 /// </summary>
 public sealed class JpxImageDecoderTests
 {
+    /// <summary>The image size.</summary>
+    internal static readonly ImageSize Size = new(Width, Height);
+
     /// <summary>The image width.</summary>
     private const int Width = 20;
 
@@ -61,9 +64,6 @@ public sealed class JpxImageDecoderTests
 
     /// <summary>The first pixel's bit in a packed byte.</summary>
     private const int TopBit = 0x80;
-
-    /// <summary>The image size.</summary>
-    private static readonly ImageSize Size = new(Width, Height);
 
     /// <summary>The palette of the Indexed case: red then green.</summary>
     private static readonly byte[] Palette = [0xFF, 0x00, 0x00, 0x00, 0xFF, 0x00];
@@ -258,7 +258,7 @@ public sealed class JpxImageDecoderTests
     /// <param name="alpha">How the last channel is opacity, if it is.</param>
     /// <param name="cancellationToken">Cancels encoding.</param>
     /// <returns>The file.</returns>
-    private static byte[] Encode(byte[] samples, int components, int levels, Jpeg2000AlphaAssociation alpha, CancellationToken cancellationToken) =>
+    internal static byte[] Encode(byte[] samples, int components, int levels, Jpeg2000AlphaAssociation alpha, CancellationToken cancellationToken) =>
         Encode(samples, components, levels, new Jpeg2000FileOptions(Jpeg2000ColorSpace.Automatic, alpha, ReadOnlyMemory<byte>.Empty), cancellationToken);
 
     /// <summary>Encodes 8-bit samples losslessly as JP2 with the given colour boxes.</summary>
@@ -268,7 +268,7 @@ public sealed class JpxImageDecoderTests
     /// <param name="file">The declared colour space, opacity and ICC profile.</param>
     /// <param name="cancellationToken">Cancels encoding.</param>
     /// <returns>The file.</returns>
-    private static byte[] Encode(byte[] samples, int components, int levels, in Jpeg2000FileOptions file, CancellationToken cancellationToken)
+    internal static byte[] Encode(byte[] samples, int components, int levels, in Jpeg2000FileOptions file, CancellationToken cancellationToken)
     {
         var layout = new Jpeg2000PackedLayout(Size, components, SampleBits);
         var options = Jpeg2000EncodingOptions.Default with { DecompositionLevels = levels, TileSize = Size };

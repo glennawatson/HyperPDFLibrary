@@ -17,9 +17,6 @@ internal static class FormFieldMerge
     /// <summary>The width of a rectangle used to check a widget that has none.</summary>
     private const float FallbackSize = 1;
 
-    /// <summary>The text that starts a parameter name in an argument exception's message.</summary>
-    private const string ParameterMarker = " (Parameter";
-
     /// <summary>Plans a change.</summary>
     /// <param name="document">The document.</param>
     /// <param name="details">The field as it is.</param>
@@ -50,6 +47,17 @@ internal static class FormFieldMerge
         }
 
         return parts;
+    }
+
+    /// <summary>Removes the runtime's parameter suffix, without cutting an option or field name out of the reason.</summary>
+    /// <param name="message">The validation message.</param>
+    /// <param name="parameter">The parameter name recorded by the runtime.</param>
+    /// <returns>The message before the final parameter suffix, or the original message when the suffix is absent.</returns>
+    internal static string ReadReason(string message, string? parameter)
+    {
+        var suffix = new ArgumentException(string.Empty, parameter).Message;
+        var at = message.LastIndexOf(suffix, StringComparison.Ordinal);
+        return at < 0 ? message : message[..at];
     }
 
     /// <summary>Gets the parts of the field dictionary that change.</summary>
@@ -102,8 +110,7 @@ internal static class FormFieldMerge
         }
         catch (ArgumentException exception)
         {
-            var at = exception.Message.IndexOf(ParameterMarker, StringComparison.Ordinal);
-            throw new ArgumentException(at < 0 ? exception.Message : exception.Message[..at]);
+            throw new ArgumentException(ReadReason(exception.Message, exception.ParamName));
         }
     }
 

@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using HyperPdfLibrary.Content;
 
 namespace HyperPdfLibrary.Structure.Tagged;
 
@@ -25,6 +26,9 @@ internal sealed class ScanState
     /// <summary>Initializes a new instance of the <see cref="ScanState"/> class.</summary>
     /// <param name="output">Receives the operators.</param>
     internal ScanState(List<ScannedMark> output) => _output = output;
+
+    /// <summary>Gets the forms being scanned, which follow the interpreter's rule for what it draws.</summary>
+    internal DrawNesting Nesting { get; } = new();
 
     /// <summary>Gets or sets a value indicating whether the page paints an image.</summary>
     internal bool Images { get; set; }

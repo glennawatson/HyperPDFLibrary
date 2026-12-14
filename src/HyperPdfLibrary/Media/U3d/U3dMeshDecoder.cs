@@ -116,7 +116,7 @@ internal static class U3dMeshDecoder
     /// <param name="remaining">The bytes left in the block.</param>
     /// <returns><see langword="true"/> when the vertex data alone fits.</returns>
     private static bool Fits(BaseCounts counts, int remaining) =>
-        (((long)(counts.Positions + counts.Normals) * VectorBytes) + ((long)(counts.DiffuseColors + counts.SpecularColors + counts.TextureCoordinates) * Vector4Bytes)) <= remaining;
+        ((((long)counts.Positions + counts.Normals) * VectorBytes) + (((long)counts.DiffuseColors + counts.SpecularColors + counts.TextureCoordinates) * Vector4Bytes)) <= remaining;
 
     /// <summary>Reads three-component vectors.</summary>
     /// <param name="reader">The block's reader.</param>

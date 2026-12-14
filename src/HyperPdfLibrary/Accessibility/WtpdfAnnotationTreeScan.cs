@@ -34,6 +34,27 @@ internal static class WtpdfAnnotationTreeScan
     /// <returns><see langword="true"/> for a markup annotation.</returns>
     internal static bool IsMarkup(KnownName subtype) => IsTextMarkup(subtype) || IsDrawnMarkup(subtype);
 
+    /// <summary>Determines whether an element is, or is inside, an Artifact tag.</summary>
+    /// <param name="element">The element.</param>
+    /// <returns><see langword="true"/> when it is.</returns>
+    internal static bool InArtifact(PdfStructureElement element)
+    {
+        for (var current = element; current is not null; current = current.Parent)
+        {
+            if (current.MappedType == "Artifact")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Determines whether an Lbl tag sits in an element or its parent.</summary>
+    /// <param name="element">The element that holds the widget.</param>
+    /// <returns><see langword="true"/> when one does.</returns>
+    internal static bool HasLabel(PdfStructureElement element) => HoldsLabel(element) || (element.Parent is { } parent && HoldsLabel(parent));
+
     /// <summary>Determines whether a subtype is a markup annotation that marks up text or notes.</summary>
     /// <param name="subtype">The annotation's subtype.</param>
     /// <returns><see langword="true"/> for one.</returns>
@@ -140,11 +161,6 @@ internal static class WtpdfAnnotationTreeScan
         }
     }
 
-    /// <summary>Determines whether an Lbl tag sits in an element or its parent.</summary>
-    /// <param name="element">The element that holds the widget.</param>
-    /// <returns><see langword="true"/> when one does.</returns>
-    private static bool HasLabel(PdfStructureElement element) => HoldsLabel(element) || (element.Parent is { } parent && HoldsLabel(parent));
-
     /// <summary>Determines whether an element has an Lbl tag as a child.</summary>
     /// <param name="element">The element.</param>
     /// <returns><see langword="true"/> when it has.</returns>
@@ -153,22 +169,6 @@ internal static class WtpdfAnnotationTreeScan
         foreach (var kid in element.KidSpan)
         {
             if (kid.Element is { MappedType: "Lbl" })
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>Determines whether an element is, or is inside, an Artifact tag.</summary>
-    /// <param name="element">The element.</param>
-    /// <returns><see langword="true"/> when it is.</returns>
-    private static bool InArtifact(PdfStructureElement element)
-    {
-        for (var current = element; current is not null; current = current.Parent)
-        {
-            if (current.MappedType == "Artifact")
             {
                 return true;
             }

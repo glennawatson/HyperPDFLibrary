@@ -23,9 +23,6 @@ internal sealed record VerticalMetrics(float[] Advances, float[] OriginsY)
     /// <summary>The offset of the glyph-offset format in the 'head' table.</summary>
     private const int HeadLocaFormat = 50;
 
-    /// <summary>The bytes of the 'head' table up to and including the glyph-offset format.</summary>
-    private const int HeadSize = 54;
-
     /// <summary>The bytes of a TrueType glyph header.</summary>
     private const int GlyphHeaderSize = 10;
 
@@ -50,7 +47,7 @@ internal sealed record VerticalMetrics(float[] Advances, float[] OriginsY)
         for (var i = 0; i < glyphs.Length; i++)
         {
             advances[i] = -MathF.Round(source.GetAdvanceAlong(glyphs[i], PdfWritingMode.Vertical));
-            var origin = tops is null || glyphs[i] >= tops.Length ? source.Facts.Ascent : tops[glyphs[i]] + source.GetTopSideBearing(glyphs[i]);
+            var origin = tops is null || (uint)glyphs[i] >= (uint)tops.Length ? source.Facts.Ascent : tops[glyphs[i]] + source.GetTopSideBearing(glyphs[i]);
             origins[i] = MathF.Round(origin * scale);
         }
 
@@ -70,7 +67,7 @@ internal sealed record VerticalMetrics(float[] Advances, float[] OriginsY)
         var font = source.Font;
         var glyf = font.Table(SfntTags.Glyf);
         var head = font.Table(SfntTags.Head);
-        var longLoca = head.Length >= HeadSize && BinaryPrimitives.ReadInt16BigEndian(head[HeadLocaFormat..]) == 1;
+        var longLoca = BinaryPrimitives.ReadInt16BigEndian(head[HeadLocaFormat..]) == 1;
         if (!TrueTypeLocations.TryRead(font.Table(SfntTags.Loca), glyf.Length, source.GlyphCount, longLoca, out var offsets))
         {
             return null;

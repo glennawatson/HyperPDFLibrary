@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Editing;
@@ -109,6 +110,20 @@ internal sealed class PdfObjectEdits
         _order.Add(id);
         return copy;
     }
+
+    /// <summary>Gets the editable copy of a dictionary object that has to be there.</summary>
+    /// <param name="id">The object.</param>
+    /// <returns>The copy.</returns>
+    /// <exception cref="PdfException">The object is not a dictionary.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal PdfDictionary RequireEdit(PdfObjectId id) => Required.Value(Edit(id));
+
+    /// <summary>Gets a dictionary object that has to be there, for reading.</summary>
+    /// <param name="id">The object.</param>
+    /// <returns>The dictionary.</returns>
+    /// <exception cref="PdfException">The object is not a dictionary.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal PdfDictionary RequirePeek(PdfObjectId id) => Required.Value(Peek(id));
 
     /// <summary>Gets a dictionary object for reading: its working copy when it has one, else the stored object.</summary>
     /// <param name="id">The object.</param>

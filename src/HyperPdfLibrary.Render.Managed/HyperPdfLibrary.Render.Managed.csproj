@@ -19,9 +19,10 @@
     <ProjectReference Include="../HyperPdfLibrary/HyperPdfLibrary.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\Shared\Checks\*.cs" LinkBase="Shared\Checks" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="HyperPdfLibrary.Tests" />
-    <InternalsVisibleTo Include="HyperPdf.Engine.Tests" />
-    <InternalsVisibleTo Include="HyperPdf.Benchmarks" />
     <InternalsVisibleTo Include="HyperPdfLibrary.Benchmarks" />
   </ItemGroup>
   <ItemGroup>

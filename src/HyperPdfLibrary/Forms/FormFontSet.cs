@@ -5,6 +5,7 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using HyperPdfLibrary.IO;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Forms;
 
@@ -30,9 +31,10 @@ internal ref struct FormFontSet
     {
         for (var i = 0; i < Count; i++)
         {
-            if (string.Equals(_fonts![i].Name, name, StringComparison.Ordinal))
+            var font = Required.Value(_fonts)[i];
+            if (string.Equals(font.Name, name, StringComparison.Ordinal))
             {
-                return _fonts[i];
+                return font;
             }
         }
 

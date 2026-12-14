@@ -30,6 +30,9 @@ internal static class ZLibCodec
 
     /// <summary>The zlib level of <see cref="PdfCompressionLevel.Smallest"/>.</summary>
     private const int SmallestQuality = 9;
+#else
+    /// <summary>Gets the zlib stream of no data: its header, an empty final block and the checksum (RFC 1950).</summary>
+    private static ReadOnlySpan<byte> EmptyZLibStream => [0x78, 0x9C, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01];
 #endif
 
     /// <summary>Decompresses with operation-local decoder state.</summary>
@@ -347,6 +350,13 @@ internal static class ZLibCodec
     /// <param name="scratchPools">The explicit owner, or null for an operation-local wrapper.</param>
     private static void CompressStream(ReadOnlySpan<byte> input, PdfCompressionLevel level, ref PooledBuffer output, ScratchPools? scratchPools)
     {
+        // ZLibStream writes nothing at all for no input, which is not zlib data.
+        if (input.IsEmpty)
+        {
+            output.Write(EmptyZLibStream);
+            return;
+        }
+
         var idle = scratchPools?.Objects<PooledWriteStream>();
         var stream = idle?.Take() ?? new();
         try
@@ -503,8 +513,10 @@ internal static class ZLibCodec
         {
             return inflater.Read(destination);
         }
-        catch (InvalidDataException)
+        catch (Exception exception) when (exception is InvalidDataException or IOException)
         {
+            // Damage zlib has no name for, such as a header asking for a preset dictionary, arrives as ZLibException, an
+            // IOException. The input is in memory, so nothing else here does any input or output.
             clean = false;
             return 0;
         }

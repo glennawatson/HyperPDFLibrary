@@ -161,8 +161,7 @@ internal static class StructureContainment
     /// <summary>Gets the table's spelling of a type name.</summary>
     /// <param name="type">The type as a file spells it, such as <c>H2</c>.</param>
     /// <returns><c>Hn</c> for a numbered heading; otherwise the name itself.</returns>
-    internal static string NameOf(string type) =>
-        type.Length > 1 && type[0] == 'H' && char.IsAsciiDigit(type[1]) ? NumberedHeading : type;
+    internal static string NameOf(string type) => NumberedHeadings.IsName(type) ? NumberedHeading : type;
 
     /// <summary>Gets the flag of a child type that a parent may hold at most once (occurrence 0..1 in Table 5).</summary>
     /// <param name="parent">The parent's table spelling, or <see langword="null"/>.</param>

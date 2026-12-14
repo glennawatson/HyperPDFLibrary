@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 using System.Buffers;
+using HyperPdfLibrary.Structure;
 
 namespace HyperPdfLibrary.Objects;
 
@@ -19,38 +20,44 @@ public static class StoreExtents
     /// <returns><see langword="false"/> when the object is not in the file.</returns>
     internal static bool TryGetExtent(PdfObjectStore self, int number, out long offset, out long length)
     {
-        offset = StoreRevisions.GetDefinitionOffset(self, number);
+        var table = Volatile.Read(ref self.XrefState);
+        offset = StoreRevisions.GetDefinitionOffset(table, number);
         length = 0;
-        if (offset < 0)
+        var fileLength = self.Source.Length;
+        if (offset < 0 || offset >= fileLength)
         {
             return false;
         }
 
-        var offsets = StoreExtents.SortedOffsets(self);
-        var at = Array.BinarySearch(offsets, offset);
-        var end = at >= 0 && at + 1 < offsets.Length ? offsets[at + 1] : self.Source.Length;
-        length = Math.Max(0, end - offset);
-        return length > 0;
+        var offsets = SortedOffsets(self, table);
+
+        // Compressed objects share the offset of their container. Skip every occurrence of that offset.
+        var next = Array.BinarySearch(offsets, offset + 1);
+        var index = next < 0 ? ~next : next;
+        var end = index < offsets.Length ? Math.Min(offsets[index], fileLength) : fileLength;
+        length = end - offset;
+        return true;
     }
 
     /// <summary>Gets the sorted offsets of every object in the original file.</summary>
     /// <param name = "self">The owned object-store state.</param>
+    /// <param name="table">The cross-reference table from which the starting offset was read.</param>
     /// <returns>The offsets.</returns>
-    internal static long[] SortedOffsets(PdfObjectStore self)
+    internal static long[] SortedOffsets(PdfObjectStore self, XrefTable table)
     {
-        if (Volatile.Read(ref self.SortedOffsetsState) is { } existing)
+        if (Volatile.Read(ref self.SortedOffsetsState) is { } existing && existing.Table == table)
         {
-            return existing;
+            return existing.Offsets;
         }
 
-        var size = self.XrefSize;
+        var size = table.Size;
         var offsets = ArrayPool<long>.Shared.Rent(size);
         try
         {
             var count = 0;
             for (var number = 1; number < size; number++)
             {
-                var offset = StoreRevisions.GetDefinitionOffset(self, number);
+                var offset = StoreRevisions.GetDefinitionOffset(table, number);
                 if (offset < 0)
                 {
                     continue;
@@ -62,11 +69,17 @@ public static class StoreExtents
 
             Array.Sort(offsets, 0, count);
             var sorted = offsets.AsSpan(0, count).ToArray();
-            return Interlocked.CompareExchange(ref self.SortedOffsetsState, sorted, null) ?? sorted;
+            Volatile.Write(ref self.SortedOffsetsState, new(table, sorted));
+            return sorted;
         }
         finally
         {
             ArrayPool<long>.Shared.Return(offsets);
         }
     }
+
+    /// <summary>Pairs the sorted offsets with the table that supplied them, so a repair cannot leave stale extents.</summary>
+    /// <param name="Table">The source table.</param>
+    /// <param name="Offsets">Its sorted physical offsets.</param>
+    internal sealed record OffsetIndex(XrefTable Table, long[] Offsets);
 }

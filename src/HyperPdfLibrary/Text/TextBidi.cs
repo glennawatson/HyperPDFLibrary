@@ -90,7 +90,7 @@ internal static class TextBidi
             lowestOdd = (levels[i] & 1) != 0 ? Math.Min(lowestOdd, levels[i]) : lowestOdd;
         }
 
-        for (var level = highest; level >= lowestOdd && level > 0; level--)
+        for (var level = highest; level >= lowestOdd; level--)
         {
             ReverseRuns(levels, order, level);
         }

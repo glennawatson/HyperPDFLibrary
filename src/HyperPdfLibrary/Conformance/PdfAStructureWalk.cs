@@ -57,7 +57,7 @@ internal static class PdfAStructureWalk
         var array = children.AsArray();
         for (var i = (array?.Count ?? 0) - 1; i >= 0; i--)
         {
-            if (IsElement(array!.Get(i)) is { } child)
+            if (IsElement(Required.Value(array).Get(i)) is { } child)
             {
                 pending.Push(child);
             }

@@ -156,7 +156,7 @@ internal static class PdfAResourceLookup
     /// <returns><see langword="true"/> for Type 1, multiple master, TrueType, Type 3 and Type 0 fonts.</returns>
     private static bool IsFont(PdfValue value) =>
         value.Kind == PdfKind.Dictionary
-        && value.AsDictionary()!.GetName(KnownName.Subtype).ToKnownName() is KnownName.Type1 or KnownName.MMType1 or KnownName.TrueType or KnownName.Type3 or KnownName.Type0;
+        && value.RequireDictionary().GetName(KnownName.Subtype).ToKnownName() is KnownName.Type1 or KnownName.MMType1 or KnownName.TrueType or KnownName.Type3 or KnownName.Type0;
 
     /// <summary>Determines whether an XObject resource has a subtype veraPDF reads.</summary>
     /// <param name="value">The resolved resource.</param>

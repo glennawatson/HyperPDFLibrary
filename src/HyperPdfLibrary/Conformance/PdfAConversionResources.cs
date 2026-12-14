@@ -35,7 +35,7 @@ internal static class PdfAConversionResources
     /// <param name="depth">The bits per component.</param>
     /// <param name="wideAllowed">Whether the sixteen-bit form is permitted.</param>
     /// <returns>Whether the part allows this component depth.</returns>
-    internal static bool IsAllowedBitDepth(int depth, bool wideAllowed) =>
+    internal static bool IsAllowedBitDepth(long depth, bool wideAllowed) =>
         depth is 1 or PairBits or QuarterBits or ByteBits || (depth == WideBits && wideAllowed);
 
     /// <summary>Recognises a blend-mode name or array, including legacy Compatible.</summary>
@@ -82,7 +82,7 @@ internal static class PdfAConversionResources
     /// <param name="dictionary">The dictionary.</param>
     /// <param name="tally">The counts.</param>
     /// <returns>A changed copy, or <see langword="null"/>.</returns>
-    private static PdfDictionary? Fix(PdfAConversionSession session, PdfDictionary dictionary, PdfAConversionResourceTally tally)
+    internal static PdfDictionary? Fix(PdfAConversionSession session, PdfDictionary dictionary, PdfAConversionResourceTally tally)
     {
         PdfDictionary? copy = null;
         DropDeviceEntries(session, dictionary, ref copy);
@@ -180,8 +180,8 @@ internal static class PdfAConversionResources
         }
 
         // One rule allows 1, 2, 4 and 8 bits; the other adds 16. The level applies one of them.
-        var depth = image.GetInt32(KnownName.BitsPerComponent);
-        var allowed = IsAllowedBitDepth(depth, !session.Applies(PdfARule.ImageBitsPerComponent));
+        var depth = image.Get(KnownName.BitsPerComponent).AsInteger();
+        var allowed = IsAllowedBitDepth(depth, session.Part != PdfAClaim.Part1);
         tally.BadBitDepths += allowed ? 0 : 1;
     }
 

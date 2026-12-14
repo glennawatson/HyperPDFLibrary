@@ -118,7 +118,7 @@ public static class PdfDocumentDeclarations
             throw new InvalidOperationException("The document's XMP metadata is not UTF-8, so a declaration was not added.");
         }
 
-        if (PdfDeclarationWriter.Holds(original, declaration.ConformsTo!))
+        if (PdfDeclarationWriter.Holds(original, Required.Value(declaration.ConformsTo)))
         {
             return;
         }
@@ -144,7 +144,9 @@ public static class PdfDocumentDeclarations
     {
         var packet = PdfDeclarationWriter.Add(original, declaration)
             ?? throw new InvalidOperationException("The document's XMP metadata could not take the declaration safely, so it was not added.");
-        var part = PdfDocumentMetadata.GetXmp(document)?.PdfAPart ?? 0;
+
+        // The catalog's XMP stream has just been read and takes the declaration, so it parses.
+        var part = Required.Value(PdfDocumentMetadata.GetXmp(document)).PdfAPart ?? 0;
         var needsSchema = part is >= 1 and <= MaxPartNeedingSchema && !PdfDeclarationWriter.HasExtensionSchema(original);
 
         // PDF/A parts 1 to 3 must describe the declarations namespace in an extension schema, or the file stops meeting its claim.
@@ -167,10 +169,9 @@ public static class PdfDocumentDeclarations
         dictionary.Set(KnownName.Type, PdfValue.FromName(KnownName.Metadata));
         dictionary.Set(KnownName.Subtype, PdfValue.FromName(store.Names.Intern("XML"u8)));
         var id = transaction.Add(PdfValue.FromStream(new(dictionary, packet)));
-        var rootRef = store.Trailer.GetRaw(KnownName.Root);
-        var catalog = transaction.CloneDictionary(rootRef.AsReference()) ?? throw new InvalidOperationException("The document's catalog cannot be edited.");
+        var catalog = document.Catalog.Clone();
         catalog.Set(KnownName.Metadata, PdfValue.FromReference(id));
-        transaction.Replace(rootRef.AsReference(), PdfValue.FromDictionary(catalog));
+        PdfPageTreeWriter.ReplaceCatalog(transaction, store, catalog);
     }
 
     /// <summary>The arguments of a removal.</summary>

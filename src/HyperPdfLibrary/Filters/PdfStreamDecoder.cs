@@ -57,7 +57,7 @@ internal static class PdfStreamDecoder
 
         var filters = dictionary.Get(KnownName.Filter);
         var expected = IsOnlyDictionaryCoder(filters) ? DecodedLengthEstimate.ForImage(dictionary, data.Length) : 0;
-        return Apply(data, filters, dictionary.Get(KnownName.DecodeParms), new(context, stream.Id.Number, cancellationToken), expected, ref output);
+        return Apply(data, filters, dictionary.Get(KnownName.DecodeParms), new(context, stream.Id.Number, cancellationToken), expected, ref output, out _);
     }
 
     /// <summary>Applies a filter chain to data.</summary>
@@ -80,7 +80,7 @@ internal static class PdfStreamDecoder
     /// <returns>The image codec still to apply, if any.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static PdfImageCodec Apply(ReadOnlySpan<byte> data, PdfValue filters, PdfValue parameters, in DecodeSource source, ref PooledBuffer output) =>
-        Apply(data, filters, parameters, source, 0, ref output);
+        Apply(data, filters, parameters, source, 0, ref output, out _);
 
     /// <summary>Applies a filter chain to data whose decoded length the caller can estimate.</summary>
     /// <param name="data">The encoded data.</param>
@@ -89,17 +89,18 @@ internal static class PdfStreamDecoder
     /// <param name="source">The cancellation and diagnostics context, and the stream's object number.</param>
     /// <param name="expectedLength">The bytes the first filter is expected to produce, or 0 when unknown. The first buffer is rented at this size.</param>
     /// <param name="output">The buffer receiving the decoded data.</param>
+    /// <param name="imageIndex">The position of the image codec still to apply, or -1 when there is none.</param>
     /// <returns>The image codec still to apply, if any.</returns>
-    internal static PdfImageCodec Apply(ReadOnlySpan<byte> data, PdfValue filters, PdfValue parameters, in DecodeSource source, int expectedLength, ref PooledBuffer output)
+    internal static PdfImageCodec Apply(ReadOnlySpan<byte> data, PdfValue filters, PdfValue parameters, in DecodeSource source, int expectedLength, ref PooledBuffer output, out int imageIndex)
     {
+        imageIndex = -1;
         var filterArray = filters.AsArray();
         var declared = filterArray?.Count ?? (filters.Kind == PdfKind.Name ? 1 : 0);
         var count = Math.Min(declared, PdfLimits.MaxFilters);
         ReportExtraFilters(declared, count, source);
-        var maximumLength = ConfiguredOutputLength(source);
-        var scratch = FirstBuffer(expectedLength, maximumLength);
-        output.MaximumLength = maximumLength;
-        scratch.MaximumLength = maximumLength;
+        var limit = source.OutputLimit;
+        var scratch = limit.CreateBuffer(expectedLength);
+        output.Limit = limit;
         try
         {
             var current = data;
@@ -114,6 +115,7 @@ internal static class PdfStreamDecoder
                     // Image codecs decode to pixels; hand over the bytes still encoded.
                     output.Length = 0;
                     output.Write(current);
+                    imageIndex = i;
                     return codec;
                 }
 
@@ -191,16 +193,6 @@ internal static class PdfStreamDecoder
     /// <returns>0 or 1.</returns>
     internal static int EarlyChange(PdfDictionary? parms) => parms?.GetInt32(KnownName.EarlyChange, 1) == 0 ? 0 : 1;
 
-    /// <summary>Makes the buffer the first filter decodes into, with room for the expected output when that is known.</summary>
-    /// <param name="expectedLength">The bytes expected, or 0 when unknown.</param>
-    /// <param name="maximumLength">The configured output bound, or 0 for the general limit.</param>
-    /// <returns>The buffer; empty when nothing is expected, so the filter sizes it.</returns>
-    private static PooledBuffer FirstBuffer(int expectedLength, int maximumLength)
-    {
-        var capacity = maximumLength > 0 ? Math.Min(expectedLength, maximumLength) : expectedLength;
-        return capacity > 0 ? new(capacity) : default;
-    }
-
     /// <summary>
     /// Determines whether a stream's only filter is FlateDecode or LZWDecode, so what the filter produces is the image's
     /// samples and the image's size predicts its length. In a longer chain the filter produces another codec's data.
@@ -212,13 +204,6 @@ internal static class PdfStreamDecoder
         var only = filters.AsArray() is { Count: 1 } array ? array.GetName(0) : filters.AsName();
         return only.ToKnownName() is KnownName.FlateDecode or KnownName.Fl or KnownName.LZWDecode or KnownName.LZW;
     }
-
-    /// <summary>Gets the output byte bound for this decoding operation.</summary>
-    /// <param name="source">The context carrying the configured byte bound.</param>
-    /// <returns>A narrower configured bound, or zero for the recoverable general-purpose limit.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int ConfiguredOutputLength(in DecodeSource source) =>
-        source.Context is { MaxDecompressedBytes: < PdfLimits.MaxDecodedLength } context ? context.MaxDecompressedBytes : 0;
 
     /// <summary>Gets one filter's parameters.</summary>
     /// <param name="filterArray">The filter array, or <see langword="null"/> for a single filter.</param>

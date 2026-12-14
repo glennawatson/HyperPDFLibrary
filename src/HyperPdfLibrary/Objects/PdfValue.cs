@@ -68,8 +68,9 @@ public readonly struct PdfValue : IEquatable<PdfValue>
             byte[] => PdfKind.String,
             PdfArray => PdfKind.Array,
             PdfDictionary => PdfKind.Dictionary,
-            PdfStream => PdfKind.Stream,
-            _ => throw new InvalidOperationException("The PDF value has an unknown payload kind."),
+
+            // FromStream is the only remaining factory that stores an object rather than an inline tag.
+            _ => PdfKind.Stream,
         };
     }
 
@@ -269,7 +270,7 @@ public readonly struct PdfValue : IEquatable<PdfValue>
     /// <returns>The bytes.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ReadOnlySpan<byte> AsStringBytes() =>
-        Kind == PdfKind.String ? Unsafe.As<byte[]>(_object!).AsSpan((int)(_bits & LowHalf), (int)(_bits >>> HighShift)) : [];
+        Kind == PdfKind.String ? Unsafe.As<byte[]>(_object).AsSpan((int)(_bits & LowHalf), (int)(_bits >>> HighShift)) : [];
 
     /// <summary>Gets the array, or <see langword="null"/> for other kinds.</summary>
     /// <returns>The array.</returns>
@@ -279,10 +280,10 @@ public readonly struct PdfValue : IEquatable<PdfValue>
     /// <summary>Gets the dictionary, including a stream's dictionary, or <see langword="null"/> for other kinds.</summary>
     /// <returns>The dictionary.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public PdfDictionary? AsDictionary() => Kind switch
+    public PdfDictionary? AsDictionary() => _object switch
     {
-        PdfKind.Dictionary => Unsafe.As<PdfDictionary>(_object),
-        PdfKind.Stream => Unsafe.As<PdfStream>(_object)!.Dictionary,
+        PdfDictionary dictionary => dictionary,
+        PdfStream stream => stream.Dictionary,
         _ => null,
     };
 
@@ -290,6 +291,24 @@ public readonly struct PdfValue : IEquatable<PdfValue>
     /// <returns>The stream.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public PdfStream? AsStream() => Kind == PdfKind.Stream ? Unsafe.As<PdfStream>(_object) : null;
+
+    /// <summary>Gets an array that has to be there.</summary>
+    /// <returns>The array.</returns>
+    /// <exception cref="PdfException">This is not an array.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public PdfArray RequireArray() => Required.Value(AsArray());
+
+    /// <summary>Gets a dictionary, or a stream's dictionary, that has to be there.</summary>
+    /// <returns>The dictionary.</returns>
+    /// <exception cref="PdfException">This is not a dictionary or a stream.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public PdfDictionary RequireDictionary() => Required.Value(AsDictionary());
+
+    /// <summary>Gets a stream that has to be there.</summary>
+    /// <returns>The stream.</returns>
+    /// <exception cref="PdfException">This is not a stream.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public PdfStream RequireStream() => Required.Value(AsStream());
 
     /// <summary>Gets the referenced object's id, or an invalid id for other kinds.</summary>
     /// <returns>The id.</returns>

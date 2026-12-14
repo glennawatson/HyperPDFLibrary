@@ -34,12 +34,25 @@ internal static class RecipientCertificates
     /// <summary>Makes an elliptic curve recipient on a named curve that allows key agreement.</summary>
     /// <param name="curve">The curve.</param>
     /// <returns>The certificate with its private key as an ECDH key.</returns>
-    internal static X509Certificate2 EllipticCurve(ECCurve curve)
+    internal static X509Certificate2 EllipticCurve(ECCurve curve) => EllipticCurve(curve, X509KeyUsageFlags.KeyAgreement | X509KeyUsageFlags.DigitalSignature);
+
+    /// <summary>Creates an elliptic curve certificate with a key usage.</summary>
+    /// <param name="curve">The curve.</param>
+    /// <param name="usage">The key usage.</param>
+    /// <returns>The certificate, with its private key when the usage allows key agreement.</returns>
+    internal static X509Certificate2 EllipticCurve(ECCurve curve, X509KeyUsageFlags usage)
     {
         using var signing = ECDsa.Create(curve);
         var request = new CertificateRequest("CN=EC Recipient", signing, HashAlgorithmName.SHA256);
-        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyAgreement | X509KeyUsageFlags.DigitalSignature, true));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(usage, true));
         using var signed = Sign(request);
+
+        // The platform refuses an ECDH key for a certificate that does not allow key agreement.
+        if ((usage & X509KeyUsageFlags.KeyAgreement) == 0)
+        {
+            return PublicOnly(signed);
+        }
+
         using var publicOnly = PublicOnly(signed);
 
         // Every platform can use an ECDH key for key agreement; a key made for signing is not always usable for it.

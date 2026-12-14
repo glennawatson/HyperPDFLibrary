@@ -118,7 +118,7 @@ public static class PdfFormImport
         var edit = new FormEdit(form.Document.Objects);
         try
         {
-            if (!widget.FieldId.IsValid || edit.Edit(widget.FieldId)is not { } field)
+            if (edit.Edit(widget.FieldId) is not { } field)
             {
                 return false;
             }

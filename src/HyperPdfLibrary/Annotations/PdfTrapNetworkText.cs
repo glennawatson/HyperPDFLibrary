@@ -10,7 +10,7 @@ namespace HyperPdfLibrary.Annotations;
 internal static class PdfTrapNetworkText
 {
     /// <summary>What a print shop can do about traps that were removed.</summary>
-    private const string Advice = "HyperPDF cannot make new traps. Ask your print shop to add traps again before the file is printed on a press.";
+    private const string Advice = "This program cannot make new traps. Ask your print shop to add traps again before the file is printed on a press.";
 
     /// <summary>The reasons, in the order the most useful one is chosen.</summary>
     private static readonly Reason[] Reasons =
@@ -35,14 +35,14 @@ internal static class PdfTrapNetworkText
         var reason = Explain(problems);
         return action switch
         {
-            PdfTrapNetworkAction.Removed => string.Create(CultureInfo.InvariantCulture, $"HyperPDF removed the trap network on page {page}, because {reason}. {Advice}"),
+            PdfTrapNetworkAction.Removed => string.Create(CultureInfo.InvariantCulture, $"The trap network on page {page} was removed, because {reason}. {Advice}"),
             PdfTrapNetworkAction.Repaired => string.Create(
                 CultureInfo.InvariantCulture,
-                $"HyperPDF fixed how the trap network on page {page} is stored, so it still prints after the page's other marks."),
-            PdfTrapNetworkAction.LeftOut => string.Create(CultureInfo.InvariantCulture, $"HyperPDF did not copy the trap network of page {page}, because {reason}. {Advice}"),
+                $"How the trap network on page {page} is stored was fixed, so it still prints after the page's other marks."),
+            PdfTrapNetworkAction.LeftOut => string.Create(CultureInfo.InvariantCulture, $"The trap network of page {page} was not copied, because {reason}. {Advice}"),
             PdfTrapNetworkAction.Unchanged => string.Create(
                 CultureInfo.InvariantCulture,
-                $"The trap network on page {page} should be removed, because {reason}, but HyperPDF could not change the page. {Advice}"),
+                $"The trap network on page {page} should be removed, because {reason}, but the page could not be changed. {Advice}"),
             _ => string.Empty,
         };
     }

@@ -19,17 +19,20 @@ namespace HyperPdfLibrary.Content;
 [DebuggerDisplay("ContentInterpreter: depth {_depth}, stack {_stack.Count}")]
 internal sealed class ContentInterpreter : IDisposable
 {
+    /// <summary>The record of streams being drawn that this interpreter owns.</summary>
+    private readonly DrawNesting _ownNesting = new();
+
     /// <summary>The document's caches; null while the interpreter sits idle.</summary>
-    private PdfRenderCache _cache = null!;
+    private PdfRenderCache? _cache;
 
     /// <summary>The device everything is drawn on; null while the interpreter sits idle.</summary>
-    private IContentDevice _device = null!;
+    private IContentDevice? _device;
 
     /// <summary>The device as a text collector told where each text-showing operator starts; null for other devices.</summary>
     private ITextObjectDevice? _textObjects;
 
     /// <summary>The document's layers; null while the interpreter sits idle.</summary>
-    private PdfOptionalContent _layers = null!;
+    private PdfOptionalContent? _layers;
 
     /// <summary>The reused path handed to devices that keep no paths; made on first use.</summary>
     private PdfPath? _scratchPath;
@@ -85,8 +88,11 @@ internal sealed class ContentInterpreter : IDisposable
     /// <param name = "depth">The nesting depth already in use, for streams run from inside others.</param>
     /// <param name="imageScale">The upper device scale for selecting decoded image resolution.</param>
     /// <param name="cancellationToken">Cancels content and image decoding.</param>
-    internal ContentInterpreter(PdfRenderCache cache, IContentDevice device, int depth, float imageScale = float.PositiveInfinity, CancellationToken cancellationToken = default) =>
+    internal ContentInterpreter(PdfRenderCache cache, IContentDevice device, int depth, float imageScale = float.PositiveInfinity, CancellationToken cancellationToken = default)
+    {
+        Nesting = _ownNesting;
         Attach(cache, device, depth, imageScale, cancellationToken);
+    }
 
     /// <summary>Gets the upper device scale for decoded images in this recording.</summary>
     internal float ImageScale { get; private set; }
@@ -100,17 +106,23 @@ internal sealed class ContentInterpreter : IDisposable
     /// <summary>Gets or sets the knockout page group the device is inside, or null.</summary>
     internal GroupInfo? PageGroup { get; set; }
 
+    /// <summary>
+    /// Gets or sets the streams being drawn. An interpreter started from inside another shares its parent's, and gets its own
+    /// back when it is reset.
+    /// </summary>
+    internal DrawNesting Nesting { get; set; }
+
     /// <summary>Gets the interpreter's Cache state.</summary>
-    internal PdfRenderCache Cache => _cache;
+    internal PdfRenderCache Cache => Required.Value(_cache);
 
     /// <summary>Gets the interpreter's Device state.</summary>
-    internal IContentDevice Device => _device;
+    internal IContentDevice Device => Required.Value(_device);
 
     /// <summary>Gets the interpreter's TextObjects state.</summary>
     internal ITextObjectDevice? TextObjects => _textObjects;
 
     /// <summary>Gets the interpreter's Layers state.</summary>
-    internal PdfOptionalContent Layers => _layers;
+    internal PdfOptionalContent Layers => Required.Value(_layers);
 
     /// <summary>Gets the interpreter's Stack state.</summary>
     internal List<GraphicsState> Stack { get; } = [with(ContentExecution.StackCapacity)];
@@ -182,7 +194,7 @@ internal sealed class ContentInterpreter : IDisposable
     internal int ZoomClass { get; set; } = OptionalContentZoom.NoZoom;
 
     /// <summary>Gets the layer version, zoom class and print mode that decide what content shows, which cached recordings are keyed by.</summary>
-    internal RecordingMode Mode => new(_layers.Version, ZoomClass, Printing);
+    internal RecordingMode Mode => new(Layers.Version, ZoomClass, Printing);
 
     /// <summary>Gets or sets the collector told which colorants the content paints, or <see langword="null"/> when nothing collects them.</summary>
     internal IColorantSink? Colorants { get; set; }
@@ -281,6 +293,8 @@ internal sealed class ContentInterpreter : IDisposable
         _tlm = Matrix3x2.Identity;
         _patternBase = Matrix3x2.Identity;
         _depth = 0;
+        _ownNesting.Clear();
+        Nesting = _ownNesting;
         _stackFloor = 0;
         _markedFloor = 0;
         _hidden = 0;
@@ -295,8 +309,8 @@ internal sealed class ContentInterpreter : IDisposable
         CancellationToken = default;
         _textObjects = null;
         LendsPaths = false;
-        _cache = null!;
-        _device = null!;
-        _layers = null!;
+        _cache = null;
+        _device = null;
+        _layers = null;
     }
 }

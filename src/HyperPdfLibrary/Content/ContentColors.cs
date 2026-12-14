@@ -132,8 +132,8 @@ internal static class ContentColors
     /// <returns>The exponent, clamped to a sane range.</returns>
     internal static int PatternScaleBucket(Matrix3x2 matrix)
     {
-        var scale = (MathF.Sqrt((matrix.M11 * matrix.M11) + (matrix.M12 * matrix.M12)) + MathF.Sqrt((matrix.M21 * matrix.M21) + (matrix.M22 * matrix.M22))) / ContentColors.PatternScaleBase;
-        var exponent = scale > 0 && float.IsFinite(scale) ? (int)MathF.Ceiling(MathF.Log2(scale)) : 0;
+        var scale = (double.Hypot(matrix.M11, matrix.M12) + double.Hypot(matrix.M21, matrix.M22)) / ContentColors.PatternScaleBase;
+        var exponent = scale > 0 && double.IsFinite(scale) ? (int)Math.Ceiling(double.Log2(scale)) : 0;
         return Math.Clamp(exponent, ContentColors.MinPatternExponent, ContentColors.MaxPatternExponent);
     }
 
@@ -331,11 +331,12 @@ internal static class ContentColors
     /// <param name = "source">The <see cref = "PatternCell"/> or <see cref = "PdfShading"/>.</param>
     /// <param name = "matrix">The matrix from pattern space to the stream's default space.</param>
     /// <returns>The paint, shared by every selection of the same pattern at the same place.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static PdfPatternPaint GetPaint(ContentInterpreter self, object source, Matrix3x2 matrix) =>
-        self.Cache.PatternPaints.GetOrCreate(
+        Required.Value(self.Cache.PatternPaints.GetOrCreate(
             new(source, matrix),
             0,
-            static (key, _) => key.Source is PatternCell cell ? new PdfPatternPaint(cell, key.Matrix) : new PdfPatternPaint((PdfShading)key.Source, key.Matrix))!;
+            static (key, _) => key.Source is PatternCell cell ? new PdfPatternPaint(cell, key.Matrix) : new PdfPatternPaint((PdfShading)key.Source, key.Matrix)));
 
     /// <summary>Gets a parsed shading.</summary>
     /// <param name = "self">The owned interpreter state.</param>
@@ -384,8 +385,13 @@ internal static class ContentColors
         child.Printing = self.Printing;
         child.ZoomClass = self.ZoomClass;
         child.Colorants = self.Colorants;
+        child.Nesting = self.Nesting;
         ContentExecution.RunPattern(child, pattern, uncolored, rgb);
         using var cell = recorder.Finish();
-        return self.Cache.Document.DrawingServices.Backend.ComposeTile(cell, box, stepX, stepY, scale);
+
+        // A device that only walks content records nothing, and a backend composes only the pictures it recorded itself.
+        return cell is PdfEmptyPicture
+            ? new(cell, null, new(box.Left, box.Bottom, box.Right, box.Top), Matrix3x2.Identity)
+            : self.Cache.Document.DrawingServices.Backend.ComposeTile(cell, box, stepX, stepY, scale);
     }
 }

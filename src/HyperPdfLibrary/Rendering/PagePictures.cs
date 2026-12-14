@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Numerics;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Drawing;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Rendering;
 
@@ -178,7 +179,7 @@ internal sealed class PagePictures
             if (_recording is { } partial && partial.Printing == printing)
             {
                 _ = ContinueLocked(cache, page, printing, CancellationToken.None);
-                return (printing ? _printContent : _content)!;
+                return Required.Value((printing ? _printContent : _content));
             }
 
             var recorded = PageRecorder.RecordContent(cache, page, printing, new(UpperScale, ZoomClass) { Device = Device }, out var bytes, out var images);

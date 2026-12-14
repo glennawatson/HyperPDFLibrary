@@ -40,6 +40,9 @@ internal sealed class LaidOutParagraph
     /// <summary>Gets the footnotes in the paragraph, in order.</summary>
     internal List<NoteRef> Notes { get; }
 
+    /// <summary>Gets the most dots or dashes drawn in one of the paragraph's tab leaders.</summary>
+    internal int MaximumLeaderMarks { get; init; }
+
     /// <summary>Gets or sets the structure node the paragraph's text belongs to, or <see langword="null"/> when the document is not tagged.</summary>
     internal StructNode? Node { get; set; }
 

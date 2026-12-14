@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using HyperPdfLibrary.Content;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Optimizing;
@@ -39,6 +40,40 @@ internal static class PdfAConversionStreams
         }
 
         Report(session, tally);
+    }
+
+    /// <summary>Decodes the general filters without accepting a partial result from a damaged stream.</summary>
+    /// <param name="session">The conversion and its decoding limit.</param>
+    /// <param name="stream">The input stream.</param>
+    /// <param name="buffer">Receives the decoded bytes.</param>
+    /// <returns>The remaining image codec, or none when all filters have been decoded.</returns>
+    /// <exception cref="InvalidDataException">The filters could decode only part of the data.</exception>
+    internal static PdfImageCodec Decode(PdfAConversionSession session, PdfStream stream, ref PooledBuffer buffer)
+    {
+        var filters = stream.Dictionary.Get(KnownName.Filter);
+        if (filters.IsNull)
+        {
+            return stream.Decode(ref buffer, session.CancellationToken);
+        }
+
+        if (PdfStreamDecoder.HasUnknownFilter(filters))
+        {
+            throw new InvalidDataException("The stream uses a filter whose data cannot be decoded.");
+        }
+
+        var limit = session.Store.Context?.MaxDecompressedBytes ?? PdfLimits.MaxDecodedLength;
+        var decoder = new PdfOpenContext(null, session.Document.DrawingServices, true, false, limit, session.CancellationToken);
+        try
+        {
+            var codec = PdfStreamDecoder.Decode(stream, decoder, ref buffer, session.CancellationToken);
+
+            // A size cap or skipped filter is diagnostic even when opening the input did not require a repair.
+            return decoder.Snapshot().Length == 0 ? codec : throw new InvalidDataException("The stream filters did not decode the complete data.");
+        }
+        finally
+        {
+            decoder.CloseScratchPools();
+        }
     }
 
     /// <summary>Checks one stream's filters and compresses an LZW stream again.</summary>
@@ -105,9 +140,9 @@ internal static class PdfAConversionStreams
             PdfImageCodec codec;
             try
             {
-                codec = stream.Decode(ref decoded, session.CancellationToken);
+                codec = Decode(session, stream, ref decoded);
             }
-            catch (Exception ex) when (ex is InvalidDataException or PdfException or NotSupportedException)
+            catch (Exception ex) when (ContentExecution.IsRecoverable(ex))
             {
                 session.Refuse("A compressed stream could not be read, so it could not be compressed again without LZW.", PdfARule.FilterLzwForbidden, PdfARule.FilterAllowed);
                 return null;

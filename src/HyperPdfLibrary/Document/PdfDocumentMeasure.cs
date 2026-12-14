@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using HyperPdfLibrary.Annotations;
 using HyperPdfLibrary.Features;
 using HyperPdfLibrary.Objects;
 
@@ -26,7 +27,7 @@ public static class PdfDocumentMeasure
     public static ValueTask<PdfViewport[]> GetViewportsAsync(PdfDocument document, int pageIndex, CancellationToken cancellationToken)
     {
         var page = PdfDocumentPages.GetPage(document, pageIndex);
-        var load = PdfPrefetcher.PrefetchAsync(document.Objects, page.Dictionary, PdfPrefetchKind.Page, cancellationToken);
+        var load = PdfPrefetcher.PrefetchAsync(document.Objects, PdfPageAnnotations.GetPageDictionary(document.Objects, page), PdfPrefetchKind.Page, cancellationToken);
         return load.IsCompletedSuccessfully ? PdfDocumentMeasure.ViewportsReady(document, page, cancellationToken) : PdfDocumentMeasure.ViewportsAfterAsync(document, load, page, cancellationToken);
     }
 
@@ -38,7 +39,7 @@ public static class PdfDocumentMeasure
     public static PdfViewport[] GetViewports(PdfDocument document, PdfPage page)
     {
         ArgumentNullException.ThrowIfNull(page);
-        var list = page.Dictionary.Array("VP");
+        var list = PdfPageAnnotations.GetPageDictionary(document.Objects, page).Array("VP");
         var viewports = new List<PdfViewport>(list?.Count ?? 0);
         for (var i = 0; list is not null && i < list.Count; i++)
         {
@@ -78,6 +79,24 @@ PdfDocumentMeasure.ReadNumberFormats(measure.Array("S")),
 measure.Array("O").Numbers(),
 measure.Num("CYX", 1),
 subtype == "GEO" ? PdfDocumentMeasure.ReadGeospatial(measure) : null);
+    }
+
+    /// <summary>Reads the viewports after prefetch without losing cancellation between reading and decoding.</summary>
+    /// <param name="document">The document.</param>
+    /// <param name="page">The loaded page.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The completed viewports, or a faulted task.</returns>
+    internal static ValueTask<PdfViewport[]> ViewportsReady(PdfDocument document, PdfPage page, CancellationToken cancellationToken)
+    {
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return new(PdfDocumentMeasure.GetViewports(document, page));
+        }
+        catch (Exception ex) when (PdfDocumentAsyncTasks.IsTaskFault(ex))
+        {
+            return ValueTask.FromException<PdfViewport[]>(ex);
+        }
     }
 
     /// <summary>Reads an array of number format dictionaries.</summary>
@@ -173,24 +192,6 @@ format.NameText("O") ?? "S");
         }
 
         return numbers;
-    }
-
-    /// <summary>Reads a page's viewports once its objects are loaded, reporting failures through the task.</summary>
-    /// <param name="document">The document.</param>
-    /// <param name="page">The page.</param>
-    /// <param name="cancellationToken">The token.</param>
-    /// <returns>The completed viewports, or a faulted task.</returns>
-    private static ValueTask<PdfViewport[]> ViewportsReady(PdfDocument document, PdfPage page, CancellationToken cancellationToken)
-    {
-        try
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return new(PdfDocumentMeasure.GetViewports(document, page));
-        }
-        catch (Exception ex) when (PdfDocumentAsyncTasks.IsTaskFault(ex))
-        {
-            return ValueTask.FromException<PdfViewport[]>(ex);
-        }
     }
 
     /// <summary>Waits for a load, then reads a page's viewports.</summary>

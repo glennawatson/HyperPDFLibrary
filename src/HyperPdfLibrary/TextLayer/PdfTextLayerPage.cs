@@ -71,15 +71,13 @@ internal static class PdfTextLayerPage
     /// <param name="numbers">The number in the resource name of each font.</param>
     /// <param name="used">Which fonts the content uses.</param>
     /// <param name="content">The text layer's content.</param>
-    /// <returns><see langword="true"/> when the page was changed.</returns>
-    internal static bool Install(PdfObjectStore store, PdfPage page, ReadOnlySpan<IPdfTextLayerFont> fonts, ReadOnlySpan<int> numbers, ReadOnlySpan<bool> used, ReadOnlySpan<byte> content)
+    internal static void Install(PdfObjectStore store, PdfPage page, ReadOnlySpan<IPdfTextLayerFont> fonts, ReadOnlySpan<int> numbers, ReadOnlySpan<bool> used, ReadOnlySpan<byte> content)
     {
         var current = PdfPageAnnotations.GetPageDictionary(store, page);
         var copy = current.Clone();
         copy.Set(KnownName.Resources, PdfValue.FromDictionary(WithFonts(store, Resources(store, page), fonts, numbers, used)));
         copy.Set(KnownName.Contents, PdfValue.FromArray(WrapContents(store, current, content)));
         StoreEditing.Replace(store, page.Id, PdfValue.FromDictionary(copy), PdfCacheScopes.PageContent);
-        return true;
     }
 
     /// <summary>Gets the page's resources as they are now, including any inherited from the page tree.</summary>

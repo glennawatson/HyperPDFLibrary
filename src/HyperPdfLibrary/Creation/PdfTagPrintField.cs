@@ -26,7 +26,7 @@ internal static class PdfTagPrintField
 
         ValidateRole(field);
         ValidateState(field);
-        var version = OutputVersion(sink);
+        var version = PdfTagAttributes.OutputVersion(sink);
         if (version == PdfHeaderVersion.Pdf14)
         {
             throw new ArgumentException("PrintField attributes require PDF 1.7 or later output.", nameof(field));
@@ -95,44 +95,6 @@ internal static class PdfTagPrintField
         {
             throw new ArgumentException("A checked state describes a radio button or checkbox, not this field role.", nameof(field));
         }
-    }
-
-    /// <summary>Gets the supported output version, including a catalog version upgrade on an edited document.</summary>
-    /// <param name="sink">The output document.</param>
-    /// <returns>The supported output version; unknown sinks cannot assert PrintField support.</returns>
-    private static PdfHeaderVersion OutputVersion(IPdfObjectSink sink)
-    {
-        PdfHeaderVersion header;
-        PdfDictionary catalog;
-        if (sink is PdfDocumentBuilder builder)
-        {
-            header = builder.Version;
-            catalog = builder.CatalogEntries;
-        }
-        else if (sink.Owner is { } store)
-        {
-            header = store.Version switch
-            {
-                "2.0" => PdfHeaderVersion.Pdf20,
-                "1.7" => PdfHeaderVersion.Pdf17,
-                _ => PdfHeaderVersion.Pdf14,
-            };
-            catalog = store.Catalog;
-        }
-        else
-        {
-            return PdfHeaderVersion.Pdf14;
-        }
-
-        var version = catalog.Get(KnownName.Version);
-        if (header == PdfHeaderVersion.Pdf20 || (version.Kind == PdfKind.Name && sink.Names.NameEquals(version.AsName(), "2.0"u8)))
-        {
-            return PdfHeaderVersion.Pdf20;
-        }
-
-        return header == PdfHeaderVersion.Pdf17 || (version.Kind == PdfKind.Name && sink.Names.NameEquals(version.AsName(), "1.7"u8))
-            ? PdfHeaderVersion.Pdf17
-            : PdfHeaderVersion.Pdf14;
     }
 
     /// <summary>Returns the validated role's fixed byte spelling.</summary>

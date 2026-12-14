@@ -64,11 +64,7 @@ internal static class GlyphMaskRaster
             return true;
         }
 
-        var left = (int)MathF.Floor(bounds.Left) - Padding;
-        var top = (int)MathF.Floor(bounds.Top) - Padding;
-        var width = (int)MathF.Ceiling(bounds.Right) + Padding - left;
-        var height = (int)MathF.Ceiling(bounds.Bottom) + Padding - top;
-        if (width > MaxSide || height > MaxSide)
+        if (!TryGetExtent(bounds.Left, bounds.Right, out var left, out var width) || !TryGetExtent(bounds.Top, bounds.Bottom, out var top, out var height))
         {
             return false;
         }
@@ -87,6 +83,28 @@ internal static class GlyphMaskRaster
         }
 
         return true;
+    }
+
+    /// <summary>Checks a mask's padded origin and extent before narrowing coordinates to integers.</summary>
+    /// <param name="low">The lower edge.</param>
+    /// <param name="high">The upper edge.</param>
+    /// <param name="origin">Receives the first pixel, including padding.</param>
+    /// <param name="size">Receives the padded pixel count.</param>
+    /// <returns>Whether this dimension fits the mask buffer.</returns>
+    internal static bool TryGetExtent(float low, float high, out int origin, out int size)
+    {
+        var first = Math.Floor(low) - Padding;
+        var span = Math.Ceiling(high) + Padding - first;
+        if (first is >= int.MinValue and <= int.MaxValue && span is > 0 and <= MaxSide)
+        {
+            origin = (int)first;
+            size = (int)span;
+            return true;
+        }
+
+        origin = 0;
+        size = 0;
+        return false;
     }
 
     /// <summary>Draws a glyph into a byte for each sub-pixel of coverage.</summary>

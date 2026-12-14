@@ -108,9 +108,10 @@ public static class PdfDocumentLabels
             NameTree.EnumerateNumbers(document.Catalog.GetDictionary(KnownName.PageLabels), entries);
             foreach (var entry in entries)
             {
-                if (entry.Key.IsNumber && entry.Value.AsDictionary() is { } label)
+                var start = entry.Key.AsNumber(-1);
+                if (start is >= 0 and <= int.MaxValue && double.IsInteger(start) && entry.Value.AsDictionary() is { } label)
                 {
-                    list.Add(new(entry.Key.AsInt32(), label));
+                    list.Add(new((int)start, label));
                 }
             }
 
@@ -128,7 +129,7 @@ public static class PdfDocumentLabels
     /// <param name="document">The owner of the working lists.</param>
     /// <param name="entries">The temporary tree entries.</param>
     /// <param name="ranges">The temporary ranges.</param>
-    private static void ReturnLists(PdfDocument document, List<NameTreeEntry> entries, List<PageLabelRange> ranges)
+    internal static void ReturnLists(PdfDocument document, List<NameTreeEntry> entries, List<PageLabelRange> ranges)
     {
         var keep = entries.Capacity <= MaxKeptRanges && ranges.Capacity <= MaxKeptRanges;
         entries.Clear();
@@ -146,7 +147,7 @@ public static class PdfDocumentLabels
     /// <param name="document">The document.</param>
     /// <param name="index">The zero based page index.</param>
     /// <returns>The label, or <see langword="null"/> when the document defines no labels or the label is empty.</returns>
-    private static string? ReadPageLabel(PdfDocument document, int index)
+    internal static string? ReadPageLabel(PdfDocument document, int index)
     {
         if (document.Catalog.GetDictionary(KnownName.PageLabels) is null)
         {

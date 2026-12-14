@@ -42,6 +42,38 @@ internal static class FontStreamCache
     internal static byte[] GetOrCompress(ref FontStreamCacheState state, ReadOnlySpan<byte> data, int maxEntries, long maxBytes) =>
         GetOrCompress(ref state, data, maxEntries, maxBytes, null);
 
+    /// <summary>Publishes a compressed program unless another thread already published the same bytes.</summary>
+    /// <param name="state">The shared cache.</param>
+    /// <param name="current">The snapshot in which the program was missing before compression.</param>
+    /// <param name="entry">The newly compressed program.</param>
+    /// <param name="maxEntries">The entry limit.</param>
+    /// <param name="maxBytes">The retained byte limit.</param>
+    /// <returns>The retained compressed bytes, or the uncached bytes for an oversized program.</returns>
+    internal static byte[] Publish(ref FontStreamCacheState state, FontStreamCacheState current, FontStreamCacheEntry entry, int maxEntries, long maxBytes)
+    {
+        var size = (long)entry.Source.Length + entry.Compressed.Length;
+        if (size > maxBytes)
+        {
+            return entry.Compressed;
+        }
+
+        while (true)
+        {
+            var seen = Interlocked.CompareExchange(ref state, Append(current, entry, size, maxEntries, maxBytes), current);
+            if (ReferenceEquals(seen, current))
+            {
+                return entry.Compressed;
+            }
+
+            if (Find(seen, entry.Hash, entry.Source) is { } winner)
+            {
+                return winner;
+            }
+
+            current = seen;
+        }
+    }
+
     /// <summary>Compresses a program, sharing owned immutable source storage when supplied.</summary>
     /// <param name="state">The cache snapshot.</param>
     /// <param name="data">The source bytes.</param>
@@ -57,13 +89,14 @@ internal static class FontStreamCache
         }
 
         var hash = Hash(data);
-        if (Find(Volatile.Read(ref state), hash, data) is { } cached)
+        var snapshot = Volatile.Read(ref state);
+        if (Find(snapshot, hash, data) is { } cached)
         {
             return cached;
         }
 
         var entry = new FontStreamCacheEntry(hash, owned ?? data.ToArray(), Compress(data));
-        return Publish(ref state, entry, maxEntries, maxBytes);
+        return Publish(ref state, snapshot, entry, maxEntries, maxBytes);
     }
 
     /// <summary>Compresses a program.</summary>
@@ -109,37 +142,6 @@ internal static class FontStreamCache
         }
 
         return null;
-    }
-
-    /// <summary>Adds an entry to a snapshot, dropping the oldest entries that no longer fit.</summary>
-    /// <param name="state">The snapshot to publish to.</param>
-    /// <param name="entry">The new entry.</param>
-    /// <param name="maxEntries">The most programs kept.</param>
-    /// <param name="maxBytes">The most bytes kept.</param>
-    /// <returns>The compressed bytes of the program: the entry's, or an equal entry another thread published first.</returns>
-    private static byte[] Publish(ref FontStreamCacheState state, FontStreamCacheEntry entry, int maxEntries, long maxBytes)
-    {
-        var size = (long)entry.Source.Length + entry.Compressed.Length;
-        if (size > maxBytes)
-        {
-            return entry.Compressed;
-        }
-
-        var current = Volatile.Read(ref state);
-        var existing = Find(current, entry.Hash, entry.Source);
-        while (existing is null)
-        {
-            var seen = Interlocked.CompareExchange(ref state, Append(current, entry, size, maxEntries, maxBytes), current);
-            if (ReferenceEquals(seen, current))
-            {
-                return entry.Compressed;
-            }
-
-            current = seen;
-            existing = Find(current, entry.Hash, entry.Source);
-        }
-
-        return existing;
     }
 
     /// <summary>Builds the snapshot that holds a new entry first and as many older entries as fit.</summary>

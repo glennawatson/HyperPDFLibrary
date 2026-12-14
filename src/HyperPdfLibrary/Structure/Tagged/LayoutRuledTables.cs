@@ -86,6 +86,76 @@ internal static class LayoutRuledTables
         }
     }
 
+    /// <summary>Reads one drawing: a table when its lines frame a grid, a frame for the alignment search when they are horizontal only.</summary>
+    /// <param name="members">The drawing's lines.</param>
+    /// <param name="source">The text, items and lines.</param>
+    /// <param name="lineCount">The number of lines; updated.</param>
+    /// <param name="tables">Receives a table.</param>
+    /// <param name="frames">Receives a frame.</param>
+    internal static void Examine(ReadOnlySpan<LayoutRuling> members, in TableSource source, ref int lineCount, ref List<LayoutTable>? tables, ref List<PdfViewerRect>? frames)
+    {
+        var xs = Edges(members, false);
+        var ys = Edges(members, true);
+        var box = default(PdfViewerRect);
+        var horizontal = 0;
+        foreach (var ruling in members)
+        {
+            box = box.Union(ruling.Bounds);
+            horizontal += ruling.IsHorizontal ? 1 : 0;
+        }
+
+        var framed = xs.Length > MinAcross && ys.Length > MinAcross && Frames(members, xs, ys);
+        if (framed && TryGrid(members, xs, ys, box, source, ref lineCount, ref tables))
+        {
+            return;
+        }
+
+        if (xs.Length <= 1 && horizontal >= MinFrameRulings)
+        {
+            (frames ??= []).Add(box);
+        }
+    }
+
+    /// <summary>Joins squares that no line separates into cells.</summary>
+    /// <param name="members">The lines.</param>
+    /// <param name="xs">The vertical lines' positions.</param>
+    /// <param name="ys">The horizontal lines' heights.</param>
+    /// <returns>The anchor of each square.</returns>
+    internal static int[] Anchors(ReadOnlySpan<LayoutRuling> members, float[] xs, float[] ys)
+    {
+        var columns = xs.Length - 1;
+        var rows = ys.Length - 1;
+        var anchors = new int[rows * columns];
+        for (var i = 0; i < anchors.Length; i++)
+        {
+            anchors[i] = i;
+        }
+
+        for (var row = 0; row < rows; row++)
+        {
+            for (var column = 0; column < columns; column++)
+            {
+                var square = (row * columns) + column;
+                if (column + 1 < columns && !Covered(members, false, xs[column + 1], ys[row], ys[row + 1]))
+                {
+                    Join(anchors, square, square + 1);
+                }
+
+                if (row + 1 < rows && !Covered(members, true, ys[row + 1], xs[column], xs[column + 1]))
+                {
+                    Join(anchors, square, square + columns);
+                }
+            }
+        }
+
+        for (var i = 0; i < anchors.Length; i++)
+        {
+            anchors[i] = Leader(anchors, i);
+        }
+
+        return anchors;
+    }
+
     /// <summary>Joins lines that touch into groups; each group's root is its first line.</summary>
     /// <param name="merged">The lines.</param>
     /// <param name="parent">Receives, for each line, the line that leads its group.</param>
@@ -164,36 +234,6 @@ internal static class LayoutRuledTables
         }
 
         return size;
-    }
-
-    /// <summary>Reads one drawing: a table when its lines frame a grid, a frame for the alignment search when they are horizontal only.</summary>
-    /// <param name="members">The drawing's lines.</param>
-    /// <param name="source">The text, items and lines.</param>
-    /// <param name="lineCount">The number of lines; updated.</param>
-    /// <param name="tables">Receives a table.</param>
-    /// <param name="frames">Receives a frame.</param>
-    private static void Examine(ReadOnlySpan<LayoutRuling> members, in TableSource source, ref int lineCount, ref List<LayoutTable>? tables, ref List<PdfViewerRect>? frames)
-    {
-        var xs = Edges(members, false);
-        var ys = Edges(members, true);
-        var box = default(PdfViewerRect);
-        var horizontal = 0;
-        foreach (var ruling in members)
-        {
-            box = box.Union(ruling.Bounds);
-            horizontal += ruling.IsHorizontal ? 1 : 0;
-        }
-
-        var framed = xs.Length > MinAcross && ys.Length > MinAcross && Frames(members, xs, ys);
-        if (framed && TryGrid(members, xs, ys, box, source, ref lineCount, ref tables))
-        {
-            return;
-        }
-
-        if (xs.Length <= 1 && horizontal >= MinFrameRulings)
-        {
-            (frames ??= []).Add(box);
-        }
     }
 
     /// <summary>Lists the distinct positions of the horizontal or vertical lines, in order.</summary>
@@ -349,46 +389,6 @@ internal static class LayoutRuledTables
         }
 
         lineCount = kept;
-    }
-
-    /// <summary>Joins squares that no line separates into cells.</summary>
-    /// <param name="members">The lines.</param>
-    /// <param name="xs">The vertical lines' positions.</param>
-    /// <param name="ys">The horizontal lines' heights.</param>
-    /// <returns>The anchor of each square.</returns>
-    private static int[] Anchors(ReadOnlySpan<LayoutRuling> members, float[] xs, float[] ys)
-    {
-        var columns = xs.Length - 1;
-        var rows = ys.Length - 1;
-        var anchors = new int[rows * columns];
-        for (var i = 0; i < anchors.Length; i++)
-        {
-            anchors[i] = i;
-        }
-
-        for (var row = 0; row < rows; row++)
-        {
-            for (var column = 0; column < columns; column++)
-            {
-                var square = (row * columns) + column;
-                if (column + 1 < columns && !Covered(members, false, xs[column + 1], ys[row], ys[row + 1]))
-                {
-                    Join(anchors, square, square + 1);
-                }
-
-                if (row + 1 < rows && !Covered(members, true, ys[row + 1], xs[column], xs[column + 1]))
-                {
-                    Join(anchors, square, square + columns);
-                }
-            }
-        }
-
-        for (var i = 0; i < anchors.Length; i++)
-        {
-            anchors[i] = Leader(anchors, i);
-        }
-
-        return anchors;
     }
 
     /// <summary>Joins the groups of two squares, keeping the earlier square as the leader.</summary>

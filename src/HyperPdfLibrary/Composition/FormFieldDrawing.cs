@@ -57,7 +57,8 @@ internal static class FormFieldDrawing
             return commands;
         }
 
-        var text = field.Value ?? string.Empty;
+        // A password is never written into the file, printed or not.
+        var text = (field.Flags & PdfFieldFlags.Password) != 0 ? string.Empty : field.Value ?? string.Empty;
         if (text.Length == 0)
         {
             return commands;

@@ -4,8 +4,7 @@
 
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
-using System.Security.Cryptography.Pkcs;
-using HyperPdf.Cms;
+using HyperPdfLibrary.Cms;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Security;
@@ -34,8 +33,8 @@ internal static class PdfSigningMac
     {
         _ = PdfMacSeal.Create(store);
         var names = PdfMacNames.From(store.Names);
-        var salt = store.Trailer.GetDictionary(KnownName.Encrypt)!.GetStringBytes(names.KdfSalt).ToArray();
-        return new(store.Security!.FileKey.ToArray(), salt);
+        var salt = store.Trailer.RequireDictionary(KnownName.Encrypt).GetStringBytes(names.KdfSalt).ToArray();
+        return new(Required.Value(store.Security).FileKey.ToArray(), salt);
     }
 
     /// <summary>Builds the trailer entry that points at the signature that carries the MAC.</summary>
@@ -61,11 +60,9 @@ internal static class PdfSigningMac
     internal static byte[] Attach(PdfMacKeyMaterial keys, PdfSigningFile file, byte[] container, ScratchPools scratchPools, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var cms = new SignedCms();
-        cms.Decode(container);
+        var signatureDigest = SHA256.HashData(PdfExternalContainers.SignatureValue(container));
         Span<byte> data = stackalloc byte[CmsDigests.MaxLength];
         var dataLength = PdfSigningFileWriter.HashSigned(file, CmsDigestAlgorithm.Sha256, data, scratchPools, cancellationToken);
-        var signatureDigest = SHA256.HashData(cms.SignerInfos[0].GetSignature());
         var token = PdfMacTokenWriter.Create(keys.FileKey, keys.Salt, CmsDigestAlgorithm.Sha256, data[..dataLength], signatureDigest);
         return PdfMacSignatureAttachment.Attach(container, token);
     }

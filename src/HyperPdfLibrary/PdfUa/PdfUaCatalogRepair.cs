@@ -60,6 +60,34 @@ internal static class PdfUaCatalogRepair
         }
     }
 
+    /// <summary>Searches an element and its descendants for the first <c>/Lang</c>.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="budget">How many more elements may be searched.</param>
+    /// <returns>The language, or <see langword="null"/>.</returns>
+    internal static string? FindElementLanguage(PdfStructureElement element, ref int budget)
+    {
+        if (budget <= 0)
+        {
+            return null;
+        }
+
+        budget--;
+        if (element.Dictionary.GetText(KnownName.Lang) is { Length: > 0 } own)
+        {
+            return own;
+        }
+
+        foreach (var kid in element.Kids)
+        {
+            if (kid.Kind == PdfStructureKidKind.Element && kid.Element is { } child && FindElementLanguage(child, ref budget) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Sets a boolean entry to true in a dictionary the catalog holds, creating the dictionary when it is missing.</summary>
     /// <param name="transaction">The edit.</param>
     /// <param name="store">The document's objects.</param>
@@ -103,34 +131,6 @@ internal static class PdfUaCatalogRepair
                 {
                     return found;
                 }
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>Searches an element and its descendants for the first <c>/Lang</c>.</summary>
-    /// <param name="element">The element.</param>
-    /// <param name="budget">How many more elements may be searched.</param>
-    /// <returns>The language, or <see langword="null"/>.</returns>
-    private static string? FindElementLanguage(PdfStructureElement element, ref int budget)
-    {
-        if (budget <= 0)
-        {
-            return null;
-        }
-
-        budget--;
-        if (element.Dictionary.GetText(KnownName.Lang) is { Length: > 0 } own)
-        {
-            return own;
-        }
-
-        foreach (var kid in element.Kids)
-        {
-            if (kid.Kind == PdfStructureKidKind.Element && kid.Element is { } child && FindElementLanguage(child, ref budget) is { } found)
-            {
-                return found;
             }
         }
 

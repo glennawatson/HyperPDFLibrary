@@ -68,7 +68,7 @@ internal static class FormFieldValues
     /// <returns>The state name; <c>Off</c> when no button has the value.</returns>
     internal static string GetStateFor(FormFieldSpec spec, string? exportValue)
     {
-        var buttons = spec.Buttons!;
+        var buttons = Required.Value(spec.Buttons);
         var at = exportValue is null ? -1 : Array.IndexOf(buttons.Exports, exportValue);
         return at < 0 ? FormValues.OffState : buttons.States[at];
     }
@@ -164,7 +164,7 @@ internal static class FormFieldValues
     private static void WriteButtons(PdfObjectStore store, PdfDictionary target, FormFieldSpec spec)
     {
         var definition = spec.Definition;
-        var buttons = spec.Buttons!;
+        var buttons = Required.Value(spec.Buttons);
         if (buttons.UsesOptions)
         {
             var options = new PdfArray(store, buttons.Exports.Length);

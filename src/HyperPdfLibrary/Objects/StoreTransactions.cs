@@ -20,7 +20,7 @@ public static class StoreTransactions
         }
 
         _ = Interlocked.CompareExchange(ref self.HistoryState, new(self), null);
-        return Volatile.Read(ref self.HistoryState)!;
+        return Required.Value(Volatile.Read(ref self.HistoryState));
     }
 
     /// <summary>Gets the open transaction, or <see langword="null"/> when none is open.</summary>

@@ -75,6 +75,15 @@ public sealed unsafe class MappedPdfByteSource : PdfByteSource
         }
 
         var map = MemoryMappedFile.CreateFromFile(handle, null, 0, MemoryMappedFileAccess.Read, HandleInheritability.None, true);
+        return OpenView(map, length);
+    }
+
+    /// <summary>Takes ownership of a mapping and opens its read-only view.</summary>
+    /// <param name="map">The mapping to close if the view cannot be created.</param>
+    /// <param name="length">The measured extent of the file.</param>
+    /// <returns>The source that owns the view.</returns>
+    internal static MappedPdfByteSource OpenView(MemoryMappedFile map, long length)
+    {
         try
         {
             return new(map, length);
@@ -89,13 +98,10 @@ public sealed unsafe class MappedPdfByteSource : PdfByteSource
     /// <inheritdoc/>
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
-        {
-            // The view unmaps once the last window releases its reference.
-            _handle.ReleasePointer();
-            _view.Dispose();
-            _map.Dispose();
-        }
+        // The view unmaps once the last window releases its reference.
+        _handle.ReleasePointer();
+        _view.Dispose();
+        _map.Dispose();
 
         base.Dispose(disposing);
     }

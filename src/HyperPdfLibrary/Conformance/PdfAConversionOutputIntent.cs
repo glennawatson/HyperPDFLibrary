@@ -3,6 +3,8 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Text;
+using HyperPdfLibrary.Content;
+using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Conformance;
@@ -81,6 +83,23 @@ internal static class PdfAConversionOutputIntent
 
         WriteIntents(session, key, intents, pdfa, profileRef);
         return space;
+    }
+
+    /// <summary>Reads an output profile's colour space when PDF/A accepts the profile.</summary>
+    /// <param name="session">The conversion.</param>
+    /// <param name="profile">The /DestOutputProfile value.</param>
+    /// <returns>"RGB ", "CMYK" or "GRAY", or <see langword="null"/> when the profile is missing or not acceptable.</returns>
+    internal static string? ReadProfileSpace(PdfAConversionSession session, PdfValue profile)
+    {
+        var bytes = ReadProfile(session, profile);
+        if (bytes.Length < IccHeaderSize || bytes[VersionOffset] > (session.Part == PdfAClaim.Part1 ? Pdf1MaxVersion : MaxVersion))
+        {
+            return null;
+        }
+
+        var deviceClass = Encoding.ASCII.GetString(bytes, ClassOffset, SignatureLength);
+        var space = Encoding.ASCII.GetString(bytes, SpaceOffset, SignatureLength);
+        return deviceClass is "prtr" or "mntr" && space is Rgb or Cmyk or "GRAY" ? space : null;
     }
 
     /// <summary>
@@ -220,41 +239,30 @@ internal static class PdfAConversionOutputIntent
         return default;
     }
 
-    /// <summary>Reads an output profile's colour space when PDF/A accepts the profile.</summary>
-    /// <param name="session">The conversion.</param>
-    /// <param name="profile">The /DestOutputProfile value.</param>
-    /// <returns>"RGB ", "CMYK" or "GRAY", or <see langword="null"/> when the profile is missing or not acceptable.</returns>
-    private static string? ReadProfileSpace(PdfAConversionSession session, PdfValue profile)
-    {
-        var bytes = ReadProfile(session, profile);
-        if (bytes.Length < IccHeaderSize || bytes[VersionOffset] > (session.Part == PdfAClaim.Part1 ? Pdf1MaxVersion : MaxVersion))
-        {
-            return null;
-        }
-
-        var deviceClass = Encoding.ASCII.GetString(bytes, ClassOffset, SignatureLength);
-        var space = Encoding.ASCII.GetString(bytes, SpaceOffset, SignatureLength);
-        return deviceClass is "prtr" or "mntr" && space is Rgb or Cmyk or "GRAY" ? space : null;
-    }
-
     /// <summary>Reads a profile stream's bytes.</summary>
     /// <param name="session">The conversion.</param>
     /// <param name="profile">The /DestOutputProfile value.</param>
     /// <returns>The bytes; empty when the profile is missing, direct or unreadable.</returns>
     private static byte[] ReadProfile(PdfAConversionSession session, PdfValue profile)
     {
-        if (!profile.IsReference || StoreReading.Resolve(session.Store, profile).AsStream() is not { } stream)
+        if (!profile.IsReference || StoreReading.Resolve(session.Store, profile).AsStream() is not { } stream
+            || PdfStreamDecoder.HasUnknownFilter(stream.Dictionary.Get(KnownName.Filter)))
         {
             return [];
         }
 
+        var decoded = default(PooledBuffer);
         try
         {
-            return stream.DecodeToArray(session.CancellationToken);
+            return PdfAConversionStreams.Decode(session, stream, ref decoded) == PdfImageCodec.None ? decoded.ToArray() : [];
         }
-        catch (Exception ex) when (ex is InvalidDataException or PdfException or NotSupportedException)
+        catch (Exception ex) when (ContentExecution.IsRecoverable(ex))
         {
             return [];
+        }
+        finally
+        {
+            decoded.Dispose();
         }
     }
 

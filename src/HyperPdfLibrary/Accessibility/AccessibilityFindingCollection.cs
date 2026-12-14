@@ -16,17 +16,11 @@ internal static class AccessibilityFindingCollection
     /// <returns>Exclusively owned storage, returned with Release.</returns>
     internal static AccessibilityFindings Rent(ScratchPools pools)
     {
+        // Acquire the managed list before renting the array so nothing that allocates follows the rental.
+        var findings = pools.Slots<List<PdfAccessibilityFinding>>().Take() ?? [];
         var counts = pools.Ints.Rent(PdfAccessibilityMessages.CodeCount);
         counts.AsSpan().Clear();
-        try
-        {
-            return new(pools.Slots<List<PdfAccessibilityFinding>>().Take() ?? [], counts);
-        }
-        catch
-        {
-            pools.Ints.Return(counts);
-            throw;
-        }
+        return new(findings, counts);
     }
 
     /// <summary>Clears and returns working storage without altering detached results.</summary>

@@ -5,7 +5,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace HyperPdf.Scripts;
+namespace HyperPdfLibrary.Tools;
 
 /// <summary>
 /// Builds the compact Unicode tables that text extraction and search need from Unicode Character Database files:

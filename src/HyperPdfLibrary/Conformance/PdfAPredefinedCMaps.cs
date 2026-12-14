@@ -15,42 +15,6 @@ internal static class PdfAPredefinedCMaps
     /// <summary>The registry of every predefined character collection.</summary>
     internal const string Registry = "Adobe";
 
-    /// <summary>The length of a 1-character CMap name.</summary>
-    private const int NameLength1 = 1;
-
-    /// <summary>The length of a 5-character CMap name.</summary>
-    private const int NameLength5 = 5;
-
-    /// <summary>The length of a 6-character CMap name.</summary>
-    private const int NameLength6 = 6;
-
-    /// <summary>The length of a 7-character CMap name.</summary>
-    private const int NameLength7 = 7;
-
-    /// <summary>The length of a 8-character CMap name.</summary>
-    private const int NameLength8 = 8;
-
-    /// <summary>The length of a 9-character CMap name.</summary>
-    private const int NameLength9 = 9;
-
-    /// <summary>The length of a 10-character CMap name.</summary>
-    private const int NameLength10 = 10;
-
-    /// <summary>The length of a 11-character CMap name.</summary>
-    private const int NameLength11 = 11;
-
-    /// <summary>The length of a 12-character CMap name.</summary>
-    private const int NameLength12 = 12;
-
-    /// <summary>The length of a 13-character CMap name.</summary>
-    private const int NameLength13 = 13;
-
-    /// <summary>The length of a 14-character CMap name.</summary>
-    private const int NameLength14 = 14;
-
-    /// <summary>The length of a 16-character CMap name.</summary>
-    private const int NameLength16 = 16;
-
     /// <summary>The SimplifiedChinese character collection.</summary>
     private const string SimplifiedChinese = "GB1";
 
@@ -90,11 +54,77 @@ internal static class PdfAPredefinedCMaps
     /// <summary>The ordering of the Korean collection before PDF 2.0.</summary>
     private const string Korean = "Korea1";
 
+    /// <summary>The character collection and supplements for each case-sensitive CMap name.</summary>
+    private static readonly Dictionary<string, CollectionRow> Rows = new(StringComparer.Ordinal)
+    {
+        ["83pv-RKSJ-H"] = new(Japanese, 1, 1, Supplement7),
+        ["90ms-RKSJ-H"] = new(Japanese, Supplement2, Supplement2, Supplement7),
+        ["90ms-RKSJ-V"] = new(Japanese, Supplement2, Supplement2, Supplement7),
+        ["90msp-RKSJ-H"] = new(Japanese, Supplement2, Supplement2, Supplement7),
+        ["90msp-RKSJ-V"] = new(Japanese, Supplement2, Supplement2, Supplement7),
+        ["90pv-RKSJ-H"] = new(Japanese, 1, 1, Supplement7),
+        ["Add-RKSJ-H"] = new(Japanese, 1, 1, Supplement7),
+        ["Add-RKSJ-V"] = new(Japanese, 1, 1, Supplement7),
+        ["B5pc-H"] = new(TraditionalChinese, 0, 0, Supplement7),
+        ["B5pc-V"] = new(TraditionalChinese, 0, 0, Supplement7),
+        ["CNS-EUC-H"] = new(TraditionalChinese, 0, 0, Supplement7),
+        ["CNS-EUC-V"] = new(TraditionalChinese, 0, 0, Supplement7),
+        ["ETen-B5-H"] = new(TraditionalChinese, 0, 0, Supplement7),
+        ["ETen-B5-V"] = new(TraditionalChinese, 0, 0, Supplement7),
+        ["ETenms-B5-H"] = new(TraditionalChinese, 0, 0, Supplement7),
+        ["ETenms-B5-V"] = new(TraditionalChinese, 0, 0, Supplement7),
+        ["EUC-H"] = new(Japanese, 1, 1, Supplement7),
+        ["EUC-V"] = new(Japanese, 1, 1, Supplement7),
+        ["Ext-RKSJ-H"] = new(Japanese, Supplement2, Supplement2, Supplement7),
+        ["Ext-RKSJ-V"] = new(Japanese, Supplement2, Supplement2, Supplement7),
+        ["GB-EUC-H"] = new(SimplifiedChinese, 0, 0, Supplement5),
+        ["GB-EUC-V"] = new(SimplifiedChinese, 0, 0, Supplement5),
+        ["GBK-EUC-H"] = new(SimplifiedChinese, Supplement2, Supplement2, Supplement5),
+        ["GBK-EUC-V"] = new(SimplifiedChinese, Supplement2, Supplement2, Supplement5),
+        ["GBK2K-H"] = new(SimplifiedChinese, Supplement4, Supplement4, Supplement5),
+        ["GBK2K-V"] = new(SimplifiedChinese, Supplement4, Supplement4, Supplement5),
+        ["GBKp-EUC-H"] = new(SimplifiedChinese, Supplement2, Supplement2, Supplement5),
+        ["GBKp-EUC-V"] = new(SimplifiedChinese, Supplement2, Supplement2, Supplement5),
+        ["GBpc-EUC-H"] = new(SimplifiedChinese, 0, 0, Supplement5),
+        ["GBpc-EUC-V"] = new(SimplifiedChinese, 0, 0, Supplement5),
+        ["H"] = new(Japanese, 1, 1, Supplement7),
+        ["HKscs-B5-H"] = new(TraditionalChinese, Supplement3, Supplement3, Supplement7),
+        ["HKscs-B5-V"] = new(TraditionalChinese, Supplement3, Supplement3, Supplement7),
+        ["Identity-H"] = new("Identity", 0, 0, 0),
+        ["Identity-V"] = new("Identity", 0, 0, 0),
+        ["KSC-EUC-H"] = new(Korean, 0, 0, Supplement9),
+        ["KSC-EUC-V"] = new(Korean, 0, 0, Supplement9),
+        ["KSCms-UHC-H"] = new(Korean, 1, 1, Supplement9),
+        ["KSCms-UHC-HW-H"] = new(Korean, 1, 1, Supplement9),
+        ["KSCms-UHC-HW-V"] = new(Korean, 1, 1, Supplement9),
+        ["KSCms-UHC-V"] = new(Korean, 1, 1, Supplement9),
+        ["KSCpc-EUC-H"] = new(Korean, 0, 0, Supplement9),
+        ["UniCNS-UCS2-H"] = new(TraditionalChinese, Supplement3, Supplement3, Supplement7),
+        ["UniCNS-UCS2-V"] = new(TraditionalChinese, Supplement3, Supplement3, Supplement7),
+        ["UniCNS-UTF16-H"] = new(TraditionalChinese, -1, Supplement4, Supplement7),
+        ["UniCNS-UTF16-V"] = new(TraditionalChinese, -1, Supplement4, Supplement7),
+        ["UniGB-UCS2-H"] = new(SimplifiedChinese, Supplement4, Supplement4, Supplement5),
+        ["UniGB-UCS2-V"] = new(SimplifiedChinese, Supplement4, Supplement4, Supplement5),
+        ["UniGB-UTF16-H"] = new(SimplifiedChinese, -1, Supplement4, Supplement5),
+        ["UniGB-UTF16-V"] = new(SimplifiedChinese, -1, Supplement4, Supplement5),
+        ["UniJIS-UCS2-H"] = new(Japanese, Supplement4, Supplement4, Supplement7),
+        ["UniJIS-UCS2-HW-H"] = new(Japanese, Supplement4, Supplement4, Supplement7),
+        ["UniJIS-UCS2-HW-V"] = new(Japanese, Supplement4, Supplement4, Supplement7),
+        ["UniJIS-UCS2-V"] = new(Japanese, Supplement4, Supplement4, Supplement7),
+        ["UniJIS-UTF16-H"] = new(Japanese, -1, Supplement5, Supplement7),
+        ["UniJIS-UTF16-V"] = new(Japanese, -1, Supplement5, Supplement7),
+        ["UniKS-UCS2-H"] = new(Korean, 1, 1, Supplement9),
+        ["UniKS-UCS2-V"] = new(Korean, 1, 1, Supplement9),
+        ["UniKS-UTF16-H"] = new(Korean, -1, Supplement2, Supplement9),
+        ["UniKS-UTF16-V"] = new(Korean, -1, Supplement2, Supplement9),
+        ["V"] = new(Japanese, 1, 1, Supplement7),
+    };
+
     /// <summary>Determines whether a name is a predefined CMap.</summary>
     /// <param name="name">The CMap name.</param>
     /// <returns><see langword="true"/> when it is.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static bool IsPredefined(string name) => FindRow(name) is not null;
+    internal static bool IsPredefined(string name) => Rows.ContainsKey(name);
 
     /// <summary>Gets the character collection a predefined CMap uses for a PDF/A part.</summary>
     /// <param name="name">The CMap name.</param>
@@ -102,7 +132,7 @@ internal static class PdfAPredefinedCMaps
     /// <returns>The collection, or null when the name is not predefined in that version.</returns>
     internal static PdfACMapCollection? Collection(string name, int part)
     {
-        if (FindRow(name) is not { } row)
+        if (!Rows.TryGetValue(name, out var row))
         {
             return null;
         }
@@ -121,192 +151,6 @@ internal static class PdfAPredefinedCMaps
         var ordering = part == Part4 && row.Ordering == Korean ? Pdf20Korean : row.Ordering;
         return new(ordering, supplement);
     }
-
-    /// <summary>Gets the fixed collection row for a CMap.</summary>
-    /// <param name="name">The case-sensitive CMap name.</param>
-    /// <returns>The row, or null for an unknown name.</returns>
-    private static CollectionRow? FindRow(string name) => name.Length <= NameLength10 ? FindShortRow(name) : FindLongRow(name);
-
-    /// <summary>Selects a CMap row by exact name length.</summary>
-    /// <param name="name">The case-sensitive CMap name.</param>
-    /// <returns>The row, or null for an unknown name.</returns>
-    private static CollectionRow? FindShortRow(string name) => name.Length switch
-    {
-        NameLength1 => FindRowLength1(name),
-        NameLength5 => FindRowLength5(name),
-        NameLength6 => FindRowLength6(name),
-        NameLength7 => FindRowLength7(name),
-        NameLength8 => FindRowLength8(name),
-        NameLength9 => FindRowLength9(name),
-        NameLength10 => FindRowLength10(name),
-        _ => null,
-    };
-
-    /// <summary>Selects a CMap row by exact name length.</summary>
-    /// <param name="name">The case-sensitive CMap name.</param>
-    /// <returns>The row, or null for an unknown name.</returns>
-    private static CollectionRow? FindLongRow(string name) => name.Length switch
-    {
-        NameLength11 => FindRowLength11(name),
-        NameLength12 => FindRowLength12(name),
-        NameLength13 => FindRowLength13(name),
-        NameLength14 => FindRowLength14(name),
-        NameLength16 => FindRowLength16(name),
-        _ => null,
-    };
-
-    /// <summary>Matches an exact CMap name.</summary>
-    /// <param name="name">The case-sensitive CMap name.</param>
-    /// <returns>The row, or null for an unknown name.</returns>
-    private static CollectionRow? FindRowLength1(string name) => name switch
-    {
-        "H" or "V" => new(Japanese, 1, 1, Supplement7),
-        _ => null,
-    };
-
-    /// <summary>Matches an exact CMap name.</summary>
-    /// <param name="name">The case-sensitive CMap name.</param>
-    /// <returns>The row, or null for an unknown name.</returns>
-    private static CollectionRow? FindRowLength5(string name) => name switch
-    {
-        "EUC-H" or "EUC-V" => new(Japanese, 1, 1, Supplement7),
-        _ => null,
-    };
-
-    /// <summary>Matches an exact CMap name.</summary>
-    /// <param name="name">The case-sensitive CMap name.</param>
-    /// <returns>The row, or null for an unknown name.</returns>
-    private static CollectionRow? FindRowLength6(string name) => name switch
-    {
-        "B5pc-H" or "B5pc-V" => new(TraditionalChinese, 0, 0, Supplement7),
-        _ => null,
-    };
-
-    /// <summary>Matches an exact CMap name.</summary>
-    /// <param name="name">The case-sensitive CMap name.</param>
-    /// <returns>The row, or null for an unknown name.</returns>
-    private static CollectionRow? FindRowLength7(string name) => name switch
-    {
-        "GBK2K-H" or "GBK2K-V" => new(SimplifiedChinese, Supplement4, Supplement4, Supplement5),
-        _ => null,
-    };
-
-    /// <summary>Matches an exact CMap name.</summary>
-    /// <param name="name">The case-sensitive CMap name.</param>
-    /// <returns>The row, or null for an unknown name.</returns>
-    private static CollectionRow? FindRowLength8(string name) => name switch
-    {
-        "GB-EUC-H" or "GB-EUC-V" => new(SimplifiedChinese, 0, 0, Supplement5),
-        _ => null,
-    };
-
-    /// <summary>Matches an exact CMap name.</summary>
-    /// <param name="name">The case-sensitive CMap name.</param>
-    /// <returns>The row, or null for an unknown name.</returns>
-    private static CollectionRow? FindRowLength9(string name) => name switch
-    {
-        "GBK-EUC-H" or "GBK-EUC-V" => new(SimplifiedChinese, Supplement2, Supplement2, Supplement5),
-        "ETen-B5-H" or "ETen-B5-V" or "CNS-EUC-H" or "CNS-EUC-V" => new(TraditionalChinese, 0, 0, Supplement7),
-        "KSC-EUC-H" or "KSC-EUC-V" => new(Korean, 0, 0, Supplement9),
-        _ => null,
-    };
-
-    /// <summary>Matches a CMap name within its length group.</summary>
-    /// <param name="name">The case-sensitive CMap name.</param>
-    /// <returns>The row, or null for an unknown name.</returns>
-    private static CollectionRow? FindRowLength10(string name) => FindRowLength10Part1(name) ?? FindRowLength10Part2(name);
-
-    /// <summary>Matches an exact CMap name.</summary>
-    /// <param name="name">The case-sensitive CMap name.</param>
-    /// <returns>The row, or null for an unknown name.</returns>
-    private static CollectionRow? FindRowLength10Part1(string name) => name switch
-    {
-        "GBpc-EUC-H" or "GBpc-EUC-V" => new(SimplifiedChinese, 0, 0, Supplement5),
-        "GBKp-EUC-H" or "GBKp-EUC-V" => new(SimplifiedChinese, Supplement2, Supplement2, Supplement5),
-        "HKscs-B5-H" or "HKscs-B5-V" => new(TraditionalChinese, Supplement3, Supplement3, Supplement7),
-        "Add-RKSJ-H" or "Add-RKSJ-V" => new(Japanese, 1, 1, Supplement7),
-        _ => null,
-    };
-
-    /// <summary>Matches an exact CMap name.</summary>
-    /// <param name="name">The case-sensitive CMap name.</param>
-    /// <returns>The row, or null for an unknown name.</returns>
-    private static CollectionRow? FindRowLength10Part2(string name) => name switch
-    {
-        "Ext-RKSJ-H" or "Ext-RKSJ-V" => new(Japanese, Supplement2, Supplement2, Supplement7),
-        "Identity-H" or "Identity-V" => new("Identity", 0, 0, 0),
-        _ => null,
-    };
-
-    /// <summary>Matches a CMap name within its length group.</summary>
-    /// <param name="name">The case-sensitive CMap name.</param>
-    /// <returns>The row, or null for an unknown name.</returns>
-    private static CollectionRow? FindRowLength11(string name) => FindRowLength11Part1(name) ?? FindRowLength11Part2(name);
-
-    /// <summary>Matches an exact CMap name.</summary>
-    /// <param name="name">The case-sensitive CMap name.</param>
-    /// <returns>The row, or null for an unknown name.</returns>
-    private static CollectionRow? FindRowLength11Part1(string name) => name switch
-    {
-        "ETenms-B5-H" or "ETenms-B5-V" => new(TraditionalChinese, 0, 0, Supplement7),
-        "83pv-RKSJ-H" or "90pv-RKSJ-H" => new(Japanese, 1, 1, Supplement7),
-        "90ms-RKSJ-H" or "90ms-RKSJ-V" => new(Japanese, Supplement2, Supplement2, Supplement7),
-        "KSCpc-EUC-H" => new(Korean, 0, 0, Supplement9),
-        "KSCms-UHC-H" => new(Korean, 1, 1, Supplement9),
-        _ => null,
-    };
-
-    /// <summary>Matches an exact CMap name.</summary>
-    /// <param name="name">The case-sensitive CMap name.</param>
-    /// <returns>The row, or null for an unknown name.</returns>
-    private static CollectionRow? FindRowLength11Part2(string name) => name switch
-    {
-        "KSCms-UHC-V" => new(Korean, 1, 1, Supplement9),
-        _ => null,
-    };
-
-    /// <summary>Matches an exact CMap name.</summary>
-    /// <param name="name">The case-sensitive CMap name.</param>
-    /// <returns>The row, or null for an unknown name.</returns>
-    private static CollectionRow? FindRowLength12(string name) => name switch
-    {
-        "UniGB-UCS2-H" or "UniGB-UCS2-V" => new(SimplifiedChinese, Supplement4, Supplement4, Supplement5),
-        "90msp-RKSJ-H" or "90msp-RKSJ-V" => new(Japanese, Supplement2, Supplement2, Supplement7),
-        "UniKS-UCS2-H" or "UniKS-UCS2-V" => new(Korean, 1, 1, Supplement9),
-        _ => null,
-    };
-
-    /// <summary>Matches an exact CMap name.</summary>
-    /// <param name="name">The case-sensitive CMap name.</param>
-    /// <returns>The row, or null for an unknown name.</returns>
-    private static CollectionRow? FindRowLength13(string name) => name switch
-    {
-        "UniGB-UTF16-H" or "UniGB-UTF16-V" => new(SimplifiedChinese, -1, Supplement4, Supplement5),
-        "UniCNS-UCS2-H" or "UniCNS-UCS2-V" => new(TraditionalChinese, Supplement3, Supplement3, Supplement7),
-        "UniJIS-UCS2-H" or "UniJIS-UCS2-V" => new(Japanese, Supplement4, Supplement4, Supplement7),
-        "UniKS-UTF16-H" or "UniKS-UTF16-V" => new(Korean, -1, Supplement2, Supplement9),
-        _ => null,
-    };
-
-    /// <summary>Matches an exact CMap name.</summary>
-    /// <param name="name">The case-sensitive CMap name.</param>
-    /// <returns>The row, or null for an unknown name.</returns>
-    private static CollectionRow? FindRowLength14(string name) => name switch
-    {
-        "UniCNS-UTF16-H" or "UniCNS-UTF16-V" => new(TraditionalChinese, -1, Supplement4, Supplement7),
-        "UniJIS-UTF16-H" or "UniJIS-UTF16-V" => new(Japanese, -1, Supplement5, Supplement7),
-        "KSCms-UHC-HW-H" or "KSCms-UHC-HW-V" => new(Korean, 1, 1, Supplement9),
-        _ => null,
-    };
-
-    /// <summary>Matches an exact CMap name.</summary>
-    /// <param name="name">The case-sensitive CMap name.</param>
-    /// <returns>The row, or null for an unknown name.</returns>
-    private static CollectionRow? FindRowLength16(string name) => name switch
-    {
-        "UniJIS-UCS2-HW-H" or "UniJIS-UCS2-HW-V" => new(Japanese, Supplement4, Supplement4, Supplement7),
-        _ => null,
-    };
 
     /// <summary>A predefined collection's supplements in the three PDF editions.</summary>
     /// <param name="Ordering">The collection name.</param>

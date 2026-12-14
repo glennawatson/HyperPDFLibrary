@@ -15,9 +15,6 @@ internal static class ToUnicodeWriter
     /// <summary>The entries written in one bfchar or bfrange block.</summary>
     private const int BlockSize = 100;
 
-    /// <summary>The widest code range expanded entry by entry; wider ranges are kept as ranges.</summary>
-    private const long MaxExpand = 1 << 20;
-
     /// <summary>The bits in a byte.</summary>
     private const int ByteBits = 8;
 
@@ -63,9 +60,18 @@ internal static class ToUnicodeWriter
             }
         }
 
+        var ordered = new uint[removed.Count];
+        var position = 0;
+        foreach (var code in removed)
+        {
+            ordered[position] = unchecked((uint)code);
+            position++;
+        }
+
+        Array.Sort(ordered);
         foreach (var range in parsed.Ranges)
         {
-            dropped += Split(range, removed, chars, ranges);
+            dropped += range.Targets is { } targets ? CopyTargets(range, targets, removed, chars) : Split(range, ordered, chars, ranges);
         }
 
         return dropped == 0 ? null : Build(parsed.CodeSpace, chars, ranges);
@@ -193,68 +199,81 @@ internal static class ToUnicodeWriter
     /// <param name="chars">Receives single mappings.</param>
     /// <param name="ranges">Receives ranges.</param>
     /// <returns>The number of mapped codes dropped.</returns>
-    private static int Split(RangeEntry range, HashSet<int> removed, List<CharEntry> chars, List<RangeEntry> ranges)
+    private static int Split(RangeEntry range, uint[] removed, List<CharEntry> chars, List<RangeEntry> ranges)
     {
-        var dropped = 0;
-        var start = -1;
-        for (var code = range.Low; code <= range.High && (code - range.Low) <= MaxExpand; code++)
+        var low = unchecked((uint)range.Low);
+        var high = unchecked((uint)range.High);
+        var found = Array.BinarySearch(removed, low);
+        var first = found >= 0 ? found : ~found;
+        var index = first;
+        long start = low;
+        while (index < removed.Length && removed[index] <= high)
         {
+            var code = (long)removed[index];
+            FlushRun(range, start, code - 1, chars, ranges);
+            start = code + 1;
+            index++;
+        }
+
+        FlushRun(range, start, high, chars, ranges);
+        return index - first;
+    }
+
+    /// <summary>Copies the mapped codes of an array-valued range, preserving each surviving target verbatim.</summary>
+    /// <param name="range">The source code range.</param>
+    /// <param name="targets">The explicit targets in source order.</param>
+    /// <param name="removed">The codes to drop.</param>
+    /// <param name="chars">Receives the surviving mappings.</param>
+    /// <returns>The number of mapped codes removed.</returns>
+    private static int CopyTargets(RangeEntry range, List<byte[]> targets, HashSet<int> removed, List<CharEntry> chars)
+    {
+        var low = (long)unchecked((uint)range.Low);
+        var high = unchecked((uint)range.High);
+        var dropped = 0;
+        for (var i = 0; i < targets.Count && low + i <= high; i++)
+        {
+            var code = unchecked((int)(low + i));
             if (removed.Contains(code))
             {
                 dropped++;
-                FlushRun(range, start, code - 1, chars, ranges);
-                start = -1;
-                continue;
             }
-
-            if (range.Targets is not null)
+            else
             {
-                FlushRun(range, start, code - 1, chars, ranges);
-                start = -1;
-                var index = code - range.Low;
-                if (index < range.Targets.Count)
-                {
-                    chars.Add(new(code, range.Width, range.Targets[index]));
-                }
-
-                continue;
+                chars.Add(new(code, range.Width, targets[i]));
             }
-
-            start = start < 0 ? code : start;
         }
 
-        FlushRun(range, start, Math.Min(range.High, range.Low + (int)MaxExpand), chars, ranges);
         return dropped;
     }
 
     /// <summary>Writes a run of kept codes of a range as a range of its own.</summary>
     /// <param name="range">The original range.</param>
-    /// <param name="start">The first kept code, or -1 when no run is open.</param>
+    /// <param name="start">The first kept code.</param>
     /// <param name="end">The last kept code.</param>
     /// <param name="chars">Receives single mappings.</param>
     /// <param name="ranges">Receives ranges.</param>
-    private static void FlushRun(RangeEntry range, int start, int end, List<CharEntry> chars, List<RangeEntry> ranges)
+    private static void FlushRun(RangeEntry range, long start, long end, List<CharEntry> chars, List<RangeEntry> ranges)
     {
-        if (start < 0 || end < start)
+        if (end < start)
         {
             return;
         }
 
-        var target = Add(range.Target, start - range.Low);
+        var target = Add(range.Target, start - unchecked((uint)range.Low));
         if (start == end)
         {
-            chars.Add(new(start, range.Width, target));
+            chars.Add(new(unchecked((int)start), range.Width, target));
             return;
         }
 
-        ranges.Add(new(start, end, range.Width, target, null));
+        ranges.Add(new(unchecked((int)start), unchecked((int)end), range.Width, target, null));
     }
 
     /// <summary>Adds to the last bytes of a big-endian target, as a range steps through its targets.</summary>
     /// <param name="target">The target.</param>
     /// <param name="step">The steps.</param>
     /// <returns>The new target.</returns>
-    private static byte[] Add(byte[] target, int step)
+    private static byte[] Add(byte[] target, long step)
     {
         var result = (byte[])target.Clone();
         var carry = step;

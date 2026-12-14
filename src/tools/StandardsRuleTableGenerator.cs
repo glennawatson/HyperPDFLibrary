@@ -8,7 +8,7 @@
 
 // Usage: dotnet run --file src/tools/StandardsRuleTableGenerator.cs -- <folder of veraPDF PDF_UA profile XML files> [repository root]
 using System.Text;
-using HyperPdf.Scripts;
+using HyperPdfLibrary.Tools;
 
 const string OutputPath = "src/HyperPdfLibrary/Accessibility/Data/StandardsRules.tsv";
 

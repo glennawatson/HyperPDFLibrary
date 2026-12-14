@@ -56,6 +56,27 @@ internal static class WtpdfArtifactAnnotationScan
         }
     }
 
+    /// <summary>Determines whether an annotation's rectangle has no width and no height.</summary>
+    /// <param name="annotation">The annotation.</param>
+    /// <returns><see langword="true"/> when it has none.</returns>
+    internal static bool HasNoSize(PdfDictionary annotation) =>
+        annotation.GetArray(KnownName.Rect) is { Count: RectLength } rect
+        && Math.Abs(rect.GetNumber(RightIndex) - rect.GetNumber(0)) < SizeTolerance
+        && Math.Abs(rect.GetNumber(TopIndex) - rect.GetNumber(1)) < SizeTolerance;
+
+    /// <summary>Determines whether an annotation must be an artifact.</summary>
+    /// <param name="annotation">The annotation.</param>
+    /// <returns><see langword="true"/> when it must.</returns>
+    internal static bool MustBeArtifact(PdfDictionary annotation)
+    {
+        var flags = annotation.GetInt32(KnownName.F, 0);
+        var subtype = annotation.GetName(KnownName.Subtype).ToKnownName();
+        return (flags & Invisible) != 0
+            || ((flags & NoView) != 0 && (flags & ToggleNoView) == 0)
+            || subtype == KnownName.PrinterMark
+            || (subtype == KnownName.Widget && HasNoSize(annotation));
+    }
+
     /// <summary>Collects the object numbers the tree references outside Artifact tags.</summary>
     /// <param name="tree">The tree.</param>
     /// <param name="cancellationToken">Cancels the walk.</param>
@@ -72,7 +93,7 @@ internal static class WtpdfArtifactAnnotationScan
     /// <param name="numbers">Receives the object numbers.</param>
     private static void AddObjects(PdfStructureElement element, HashSet<int> numbers)
     {
-        if (element.MappedType == "Artifact")
+        if (WtpdfAnnotationTreeScan.InArtifact(element))
         {
             return;
         }
@@ -106,25 +127,4 @@ internal static class WtpdfArtifactAnnotationScan
             }
         }
     }
-
-    /// <summary>Determines whether an annotation must be an artifact.</summary>
-    /// <param name="annotation">The annotation.</param>
-    /// <returns><see langword="true"/> when it must.</returns>
-    private static bool MustBeArtifact(PdfDictionary annotation)
-    {
-        var flags = annotation.GetInt32(KnownName.F, 0);
-        var subtype = annotation.GetName(KnownName.Subtype).ToKnownName();
-        return (flags & Invisible) != 0
-            || ((flags & NoView) != 0 && (flags & ToggleNoView) == 0)
-            || subtype == KnownName.PrinterMark
-            || (subtype == KnownName.Widget && HasNoSize(annotation));
-    }
-
-    /// <summary>Determines whether an annotation's rectangle has no width and no height.</summary>
-    /// <param name="annotation">The annotation.</param>
-    /// <returns><see langword="true"/> when it has none.</returns>
-    private static bool HasNoSize(PdfDictionary annotation) =>
-        annotation.GetArray(KnownName.Rect) is { Count: RectLength } rect
-        && Math.Abs(rect.GetNumber(RightIndex) - rect.GetNumber(0)) < SizeTolerance
-        && Math.Abs(rect.GetNumber(TopIndex) - rect.GetNumber(1)) < SizeTolerance;
 }

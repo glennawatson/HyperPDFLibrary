@@ -86,8 +86,9 @@ internal static class PdfTreeEditing
     /// <summary>Lists the object ids of every node below a root, so they can be deleted when the tree is rebuilt.</summary>
     /// <param name="store">The document's objects.</param>
     /// <param name="root">The root node.</param>
+    /// <param name="maxEntries">The maximum number of indirect children to collect.</param>
     /// <returns>The kids' ids, not the root's.</returns>
-    internal static List<PdfObjectId> CollectKidIds(PdfObjectStore store, PdfDictionary? root)
+    internal static List<PdfObjectId> CollectKidIds(PdfObjectStore store, PdfDictionary? root, int maxEntries = MaxEntries)
     {
         var ids = new List<PdfObjectId>();
         var pending = new Stack<PdfDictionary>();
@@ -97,15 +98,20 @@ internal static class PdfTreeEditing
             pending.Push(root);
         }
 
-        while (pending.Count > 0 && ids.Count < MaxEntries)
+        while (pending.Count > 0)
         {
             var kids = pending.Pop().GetArray(KnownName.Kids);
             for (var i = 0; kids is not null && i < kids.Count; i++)
             {
                 var id = kids.GetRaw(i).AsReference();
-                if (!id.IsValid || !seen.Add(id.Number) || StoreReading.GetDictionary(store, id) is not { } kid)
+                if (!id.IsValid || !seen.Add(id.Number) || StoreReading.GetDictionary(store, id) is not { } kid || ReferenceEquals(root, kid))
                 {
                     continue;
+                }
+
+                if (ids.Count >= maxEntries)
+                {
+                    return ids;
                 }
 
                 ids.Add(id);
@@ -128,12 +134,12 @@ internal static class PdfTreeEditing
         var path = new List<PathStep>();
         var leafKey = numeric ? KnownName.Nums : KnownName.Names;
         if (Descend(edits, rootId, key, numeric, false, path, out var leafId) != DescendResult.Leaf
-            || edits.Peek(leafId) is not { } probe || probe.GetRaw(leafKey).Kind is not (PdfKind.Array or PdfKind.Null))
+            || edits.RequirePeek(leafId).GetRaw(leafKey).Kind is not (PdfKind.Array or PdfKind.Null))
         {
             return false;
         }
 
-        var leaf = edits.Edit(leafId)!;
+        var leaf = edits.RequireEdit(leafId);
         var pairs = leaf.GetRaw(leafKey).AsArray() ?? new PdfArray(edits.Store);
         var exact = FindPair(pairs, key, numeric, out var position);
         var changed = pairs.Clone();
@@ -172,7 +178,7 @@ internal static class PdfTreeEditing
             return found == DescendResult.NotCovered ? TreeEditResult.NotFound : TreeEditResult.Unsupported;
         }
 
-        if (edits.Peek(leafId) is not { } probe || probe.GetRaw(leafKey).AsArray() is not { } stored)
+        if (edits.RequirePeek(leafId).GetRaw(leafKey).AsArray() is not { } stored)
         {
             return TreeEditResult.Unsupported;
         }
@@ -182,7 +188,7 @@ internal static class PdfTreeEditing
             return TreeEditResult.NotFound;
         }
 
-        var leaf = edits.Edit(leafId)!;
+        var leaf = edits.RequireEdit(leafId);
         var changed = stored.Clone();
         changed.RemoveAt(position * PairLength);
         changed.RemoveAt(position * PairLength);
@@ -288,7 +294,7 @@ internal static class PdfTreeEditing
         }
 
         var node = new PdfDictionary(store);
-        if (withLimits && count > 0)
+        if (withLimits)
         {
             node.Set(KnownName.Limits, PdfValue.FromArray(new(store, [entries[start].Key, entries[start + count - 1].Key])));
         }
@@ -420,19 +426,18 @@ internal static class PdfTreeEditing
     {
         var low = 0;
         var high = kids.Count - 1;
-        index = kids.Count - 1;
-        while (low <= high)
+        while (low < high)
         {
             var middle = (low + high) >>> 1;
             if (!TryGetKidLimits(edits, kids, middle, out _, out var upper))
             {
+                index = middle;
                 return DescendResult.Unsupported;
             }
 
             if (Compare(upper, key, numeric) >= 0)
             {
-                index = middle;
-                high = middle - 1;
+                high = middle;
             }
             else
             {
@@ -440,6 +445,7 @@ internal static class PdfTreeEditing
             }
         }
 
+        index = low;
         if (!TryGetKidLimits(edits, kids, index, out var lower, out var highest))
         {
             return DescendResult.Unsupported;
@@ -483,9 +489,9 @@ internal static class PdfTreeEditing
         var splitting = true;
         while (splitting)
         {
-            var node = edits.Edit(id)!;
+            var node = edits.RequireEdit(id);
             var key = isLeaf ? leafKey : KnownName.Kids;
-            var items = node.GetRaw(key).AsArray()!;
+            var items = node.GetRaw(key).RequireArray();
             var capacity = isLeaf ? MaxNodeEntries * PairLength : MaxNodeEntries;
             if (items.Count <= capacity)
             {
@@ -503,8 +509,8 @@ internal static class PdfTreeEditing
             }
 
             level--;
-            var parent = edits.Edit(path[level].Id)!;
-            var kids = parent.GetRaw(KnownName.Kids).AsArray()!.Clone();
+            var parent = edits.RequireEdit(path[level].Id);
+            var kids = parent.GetRaw(KnownName.Kids).RequireArray().Clone();
             kids.Insert(path[level].KidIndex + 1, PdfValue.FromReference(rightId));
             parent.Set(KnownName.Kids, PdfValue.FromArray(kids));
             SetLimits(edits, node, key, isLeaf);
@@ -521,7 +527,7 @@ internal static class PdfTreeEditing
     /// <returns>The new node.</returns>
     private static PdfDictionary SplitOff(PdfObjectEdits edits, PdfDictionary node, KnownName key, bool isLeaf)
     {
-        var items = node.GetRaw(key).AsArray()!;
+        var items = node.GetRaw(key).RequireArray();
         var unit = isLeaf ? PairLength : 1;
         var keep = (items.Count / unit / PairLength) * unit;
         var left = new PdfArray(edits.Store, keep);
@@ -554,20 +560,14 @@ internal static class PdfTreeEditing
         root.Set(KnownName.Kids, PdfValue.FromArray(new(edits.Store, [PdfValue.FromReference(leftId), PdfValue.FromReference(rightId)])));
     }
 
-    /// <summary>Sets a node's /Limits from its first and last items.</summary>
+    /// <summary>Sets a node's /Limits from its first and last items. The node holds at least one item.</summary>
     /// <param name="edits">The edits.</param>
     /// <param name="node">The node.</param>
     /// <param name="key">The array key: /Names, /Nums or /Kids.</param>
     /// <param name="isLeaf">Whether the node is a leaf.</param>
     private static void SetLimits(PdfObjectEdits edits, PdfDictionary node, KnownName key, bool isLeaf)
     {
-        var items = node.GetRaw(key).AsArray()!;
-        if (items.Count == 0)
-        {
-            _ = node.Remove(KnownName.Limits);
-            return;
-        }
-
+        var items = node.GetRaw(key).RequireArray();
         if (isLeaf)
         {
             node.Set(KnownName.Limits, PdfValue.FromArray(new(edits.Store, [items.Get(0), items.Get(items.Count - PairLength)])));
@@ -604,26 +604,16 @@ internal static class PdfTreeEditing
     /// <param name="leafKey">/Names or /Nums.</param>
     private static void RefreshNode(PdfObjectEdits edits, PdfObjectId id, KnownName leafKey)
     {
-        if (edits.Peek(id) is not { } node)
-        {
-            return;
-        }
-
+        // The walk down read every node on the path, and chose it by its /Limits.
+        var node = edits.RequirePeek(id);
         var isLeaf = node.GetRaw(leafKey).Kind == PdfKind.Array;
         var copy = node.Clone();
         SetLimits(edits, copy, isLeaf ? leafKey : KnownName.Kids, isLeaf);
-        if (!SameLimits(node.GetRaw(KnownName.Limits).AsArray(), copy.GetRaw(KnownName.Limits).AsArray()))
+        if (!copy.GetRaw(KnownName.Limits).RequireArray().Items.SequenceEqual(node.GetRaw(KnownName.Limits).RequireArray().Items))
         {
-            edits.Edit(id)!.Set(KnownName.Limits, copy.GetRaw(KnownName.Limits));
+            edits.RequireEdit(id).Set(KnownName.Limits, copy.GetRaw(KnownName.Limits));
         }
     }
-
-    /// <summary>Compares two /Limits arrays.</summary>
-    /// <param name="left">The first array, or <see langword="null"/>.</param>
-    /// <param name="right">The second array, or <see langword="null"/>.</param>
-    /// <returns><see langword="true"/> when both hold the same two keys.</returns>
-    private static bool SameLimits(PdfArray? left, PdfArray? right) =>
-        left is not null && right is not null && left.Count == right.Count && left.Items.SequenceEqual(right.Items);
 
     /// <summary>Removes nodes a removal left empty, fixes the limits above, and folds a root with a single kid.</summary>
     /// <param name="edits">The edits.</param>
@@ -643,8 +633,8 @@ internal static class PdfTreeEditing
         var level = path.Count - 1;
         while (level >= 0)
         {
-            var parent = edits.Edit(path[level].Id)!;
-            var kids = parent.GetRaw(KnownName.Kids).AsArray()!.Clone();
+            var parent = edits.RequireEdit(path[level].Id);
+            var kids = parent.GetRaw(KnownName.Kids).RequireArray().Clone();
             kids.RemoveAt(path[level].KidIndex);
             parent.Set(KnownName.Kids, PdfValue.FromArray(kids));
             edits.Delete(emptyId);
@@ -658,10 +648,10 @@ internal static class PdfTreeEditing
         }
 
         path.RemoveRange(level + 1, path.Count - level - 1);
-        if (edits.Peek(path[0].Id)?.GetRaw(KnownName.Kids).AsArray() is { Count: 0 })
+        if (edits.RequirePeek(path[0].Id).GetRaw(KnownName.Kids).AsArray() is { Count: 0 })
         {
             // A root left with no kids is a leaf with no entries.
-            var root = edits.Edit(path[0].Id)!;
+            var root = edits.RequireEdit(path[0].Id);
             _ = root.Remove(KnownName.Kids);
             root.Set(leafKey, PdfValue.FromArray(new(edits.Store)));
         }
@@ -676,7 +666,7 @@ internal static class PdfTreeEditing
     /// <param name="leafKey">/Names or /Nums.</param>
     private static void FoldRoot(PdfObjectEdits edits, PdfObjectId rootId, KnownName leafKey)
     {
-        if (edits.Peek(rootId)?.GetRaw(KnownName.Kids).AsArray() is not { Count: 1 } kids)
+        if (edits.RequirePeek(rootId).GetRaw(KnownName.Kids).AsArray() is not { Count: 1 } kids)
         {
             return;
         }
@@ -694,7 +684,7 @@ internal static class PdfTreeEditing
             return;
         }
 
-        var root = edits.Edit(rootId)!;
+        var root = edits.RequireEdit(rootId);
         _ = root.Remove(KnownName.Kids);
         root.Set(isLeaf ? leafKey : KnownName.Kids, PdfValue.FromArray(items));
         edits.Delete(kidId);

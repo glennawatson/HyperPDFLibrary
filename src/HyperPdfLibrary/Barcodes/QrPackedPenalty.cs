@@ -229,7 +229,7 @@ internal static class QrPackedPenalty
     /// <param name="count">How many bits; zero or less gives no bits.</param>
     /// <returns>The word.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static UInt128 Low(int count) => count <= 0 ? UInt128.Zero : (UInt128.One << count) - UInt128.One;
+    private static UInt128 Low(int count) => count <= 0 ? UInt128.Zero : UInt128.MaxValue >> (MaximumSize - count);
 
     /// <summary>Counts the set bits of a word.</summary>
     /// <param name="value">The word.</param>

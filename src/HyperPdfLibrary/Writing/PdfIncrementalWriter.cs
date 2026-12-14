@@ -95,29 +95,40 @@ public static class PdfIncrementalWriter
     /// <param name="destination">The stream.</param>
     /// <param name="report">Receives the check of the document's PDF/A claim, or <see langword="null"/>.</param>
     /// <exception cref="ArgumentNullException">An argument other than <paramref name="report"/> is <see langword="null"/>.</exception>
-    /// <exception cref="PdfException">An edited value cannot be written.</exception>
+    /// <exception cref="PdfException">
+    /// An edited value cannot be written, or a security requirement stopped the save, which
+    /// <see cref="PdfSaveReport.Failure"/> then explains.
+    /// </exception>
     public static void Save(PdfObjectStore store, Stream destination, PdfSaveReport? report)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(destination);
-        PdfTrapNetworkGuard.Apply(store, IsStandalone(store), report, CancellationToken.None);
-        PdfRequirementsGuard.Apply(store, report, CancellationToken.None);
-        PdfUaClaimGuard.Apply(store, IsStandalone(store), report, CancellationToken.None);
-        var writer = new PdfObjectWriter(store.Names, store.Security);
         try
         {
-            if (WriteUpdate(store, ref writer, report, CancellationToken.None) is { } repaired)
+            PdfTrapNetworkGuard.Apply(store, IsStandalone(store), report, CancellationToken.None);
+            PdfRequirementsGuard.Apply(store, report, CancellationToken.None);
+            PdfUaClaimGuard.Apply(store, IsStandalone(store), report, CancellationToken.None);
+            var writer = new PdfObjectWriter(store.Names, store.Security);
+            try
             {
-                destination.Write(repaired);
-                return;
-            }
+                if (WriteUpdate(store, ref writer, report, CancellationToken.None) is { } repaired)
+                {
+                    destination.Write(repaired);
+                    return;
+                }
 
-            CopyOriginal(store.Source, destination);
-            destination.Write(writer.WrittenSpan);
+                CopyOriginal(store.Source, destination);
+                destination.Write(writer.WrittenSpan);
+            }
+            finally
+            {
+                writer.Dispose();
+            }
         }
-        finally
+        catch (PdfException exception)
         {
-            writer.Dispose();
+            PdfSaveReport.NoteFailure(report, exception);
+            throw;
         }
     }
 
@@ -143,43 +154,54 @@ public static class PdfIncrementalWriter
     /// <param name="cancellationToken">Cancels the writes.</param>
     /// <returns>A task that completes when the bytes are written.</returns>
     /// <exception cref="ArgumentNullException">An argument other than <paramref name="report"/> is <see langword="null"/>.</exception>
-    /// <exception cref="PdfException">An edited value cannot be written.</exception>
+    /// <exception cref="PdfException">
+    /// An edited value cannot be written, or a security requirement stopped the save, which
+    /// <see cref="PdfSaveReport.Failure"/> then explains.
+    /// </exception>
     public static async Task SaveAsync(PdfObjectStore store, Stream destination, PdfSaveReport? report, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(destination);
-        PdfTrapNetworkGuard.Apply(store, IsStandalone(store), report, cancellationToken);
-        PdfRequirementsGuard.Apply(store, report, cancellationToken);
-        PdfUaClaimGuard.Apply(store, IsStandalone(store), report, cancellationToken);
-        var update = BuildUpdate(store, out var length, cancellationToken);
         try
         {
-            report?.PdfMacWritten = length > 0 && PdfMacSeal.IsNeeded(store);
-            var outcome = length > 0 && PdfAClaimGuard.IsClaimed(store)
-                ? await PdfAClaimGuard.CheckOutputAsync(store, SavedFile(store.Source, update.AsSpan(0, length)), cancellationToken).ConfigureAwait(false)
-                : null;
-            report?.Claim = Rewritten(outcome);
-            if (outcome?.Repaired is { } repaired)
+            PdfTrapNetworkGuard.Apply(store, IsStandalone(store), report, cancellationToken);
+            PdfRequirementsGuard.Apply(store, report, cancellationToken);
+            PdfUaClaimGuard.Apply(store, IsStandalone(store), report, cancellationToken);
+            var update = BuildUpdate(store, out var length, cancellationToken);
+            try
             {
-                // A repaired file is written in full by another pipeline, which cannot make the PDF MAC.
-                PdfMacSeal.ThrowIfNeeded(store, "Repairing the PDF/A claim");
-                await destination.WriteAsync(repaired, cancellationToken).ConfigureAwait(false);
-                return;
-            }
+                report?.PdfMacWritten = length > 0 && PdfMacSeal.IsNeeded(store);
+                var outcome = length > 0 && PdfAClaimGuard.IsClaimed(store)
+                    ? await PdfAClaimGuard.CheckOutputAsync(store, SavedFile(store.Source, update.AsSpan(0, length)), cancellationToken).ConfigureAwait(false)
+                    : null;
+                report?.Claim = Rewritten(outcome);
+                if (outcome?.Repaired is { } repaired)
+                {
+                    // A repaired file is written in full by another pipeline, which cannot make the PDF MAC.
+                    PdfMacSeal.ThrowIfNeeded(store, "Repairing the PDF/A claim");
+                    await destination.WriteAsync(repaired, cancellationToken).ConfigureAwait(false);
+                    return;
+                }
 
-            if (outcome is { Check.Removed: true })
+                if (outcome?.Check.Removed == true)
+                {
+                    var rebuilt = BuildUpdate(store, out length, cancellationToken);
+                    ReturnBuffer(update);
+                    update = rebuilt;
+                }
+
+                await CopyOriginalAsync(store.Source, destination, cancellationToken).ConfigureAwait(false);
+                await destination.WriteAsync(update.AsMemory(0, length), cancellationToken).ConfigureAwait(false);
+            }
+            finally
             {
-                var rebuilt = BuildUpdate(store, out length, cancellationToken);
                 ReturnBuffer(update);
-                update = rebuilt;
             }
-
-            await CopyOriginalAsync(store.Source, destination, cancellationToken).ConfigureAwait(false);
-            await destination.WriteAsync(update.AsMemory(0, length), cancellationToken).ConfigureAwait(false);
         }
-        finally
+        catch (PdfException exception)
         {
-            ReturnBuffer(update);
+            PdfSaveReport.NoteFailure(report, exception);
+            throw;
         }
     }
 

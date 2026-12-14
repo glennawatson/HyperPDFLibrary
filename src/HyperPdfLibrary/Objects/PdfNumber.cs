@@ -74,6 +74,7 @@ public static class PdfNumber
             index++;
         }
 
+        var firstDigit = index;
         var digits = new DigitAccumulator();
         while (index < lexeme.Length && digits.Add(lexeme[index]))
         {
@@ -86,8 +87,7 @@ public static class PdfNumber
             return false;
         }
 
-        var mantissa = negative ? -digits.Mantissa : digits.Mantissa;
-        value = digits.Decimals < 0 ? PdfValue.FromInteger(mantissa) : PdfValue.FromReal(mantissa / BitConverter.Int64BitsToDouble(PowerOfTenBits[Math.Min(digits.Decimals, MaxDigits)]));
+        value = ParsedValue(digits, lexeme[firstDigit..index], negative);
         return true;
     }
 
@@ -135,6 +135,24 @@ public static class PdfNumber
     /// <returns>The number of bytes written.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int FormatPrecise(double number, Span<byte> destination) => FormatReal(number, destination, true);
+
+    /// <summary>Converts the parsed digits to a signed whole number or a scaled fraction.</summary>
+    /// <param name="digits">The digits collected by the parser.</param>
+    /// <param name="text">The accepted unsigned numeric bytes.</param>
+    /// <param name="negative">Whether the final sign was negative.</param>
+    /// <returns>The signed PDF value.</returns>
+    private static PdfValue ParsedValue(DigitAccumulator digits, ReadOnlySpan<byte> text, bool negative)
+    {
+        if (digits.Decimals > MaxDigits)
+        {
+            // Leading fractional zeroes do not consume significant digits, but they still set the scale.
+            var magnitude = double.Parse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
+            return PdfValue.FromReal(negative ? -magnitude : magnitude);
+        }
+
+        var mantissa = negative ? unchecked(-(long)digits.Mantissa) : long.CreateSaturating(digits.Mantissa);
+        return digits.Decimals < 0 ? PdfValue.FromInteger(mantissa) : PdfValue.FromReal(mantissa / BitConverter.Int64BitsToDouble(PowerOfTenBits[digits.Decimals]));
+    }
 
     /// <summary>Formats a real number.</summary>
     /// <param name="number">The number.</param>
@@ -281,11 +299,14 @@ public static class PdfNumber
         /// <summary>The base of decimal digits.</summary>
         private const int Ten = 10;
 
+        /// <summary>The magnitude of the smallest signed 64-bit integer, one more than the largest positive integer.</summary>
+        private const ulong MaximumMagnitude = (ulong)long.MaxValue + 1;
+
         /// <summary>Initializes a new instance of the <see cref="DigitAccumulator"/> struct.</summary>
         public DigitAccumulator() => Decimals = -1;
 
         /// <summary>Gets the significant digits.</summary>
-        public long Mantissa { get; private set; }
+        public ulong Mantissa { get; private set; }
 
         /// <summary>Gets the decimals kept, or -1 before a point.</summary>
         public int Decimals { get; private set; }
@@ -299,7 +320,7 @@ public static class PdfNumber
         /// <summary>Adds a byte of the number.</summary>
         /// <param name="c">The byte.</param>
         /// <returns><see langword="false"/> when the byte ends the number.</returns>
-        public bool Add(byte c)
+        internal bool Add(byte c)
         {
             var digit = (uint)(c - '0');
             if (digit < Ten)
@@ -334,7 +355,7 @@ public static class PdfNumber
             // that the magnitude saturates. Decimals past the precision are dropped.
             if (Decimals < 0)
             {
-                Mantissa = Mantissa > (long.MaxValue - digit) / Ten ? long.MaxValue : (Mantissa * Ten) + digit;
+                Mantissa = Mantissa > (MaximumMagnitude - digit) / Ten ? MaximumMagnitude : (Mantissa * Ten) + digit;
             }
         }
     }

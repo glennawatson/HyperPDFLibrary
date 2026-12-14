@@ -6,10 +6,10 @@
     <Project Path="benchmarks/HyperPdfLibrary.Benchmarks/HyperPdfLibrary.Benchmarks.csproj" />
   </Folder>
   <Folder Name="/Examples/">
-    <Project Path="examples/HyperPdf.Examples.csproj" />
+    <Project Path="examples/HyperPdfLibrary.Examples.csproj" />
   </Folder>
   <Folder Name="/Tests/">
-    <Project Path="tests/HyperPdf.TestAssets/HyperPdf.TestAssets.csproj" />
+    <Project Path="tests/HyperPdfLibrary.TestAssets/HyperPdfLibrary.TestAssets.csproj" />
     <Project Path="tests/HyperPdfLibrary.Tests/HyperPdfLibrary.Tests.csproj" />
   </Folder>
 </Solution>

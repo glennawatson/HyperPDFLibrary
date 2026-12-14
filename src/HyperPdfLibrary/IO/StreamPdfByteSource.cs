@@ -6,6 +6,7 @@ using System.Buffers;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Filters;
+using HyperPdfLibrary.Objects;
 using Microsoft.Win32.SafeHandles;
 
 namespace HyperPdfLibrary.IO;
@@ -57,6 +58,9 @@ public sealed class StreamPdfByteSource : PdfByteSource
     /// <summary>Serialises stream positions across awaits; file handles use independent offsets and need no semaphore.</summary>
     private readonly SemaphoreSlim? _streamAccess;
 
+    /// <summary>Guards the lifetime of the stream semaphore without holding the page cache lock during a wait.</summary>
+    private readonly Lock _streamLifetime = new();
+
     /// <summary>The stream, or <see langword="null"/> when reading a file handle.</summary>
     private readonly Stream? _stream;
 
@@ -80,6 +84,9 @@ public sealed class StreamPdfByteSource : PdfByteSource
 
     /// <summary>The slot holding each cached page.</summary>
     private readonly Dictionary<long, int> _slots;
+
+    /// <summary>The source and the reads that can still enter, wait on, or release the stream gate.</summary>
+    private int _streamUsers = 1;
 
     /// <summary>The use clock.</summary>
     private long _clock;
@@ -244,14 +251,14 @@ public sealed class StreamPdfByteSource : PdfByteSource
         cancellationToken.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(IsDisposed, this);
         offset = Math.Max(0, offset);
-        var end = Math.Min(Length, offset + length);
-        if (end <= offset)
+        var available = Math.Min(length, Length - offset);
+        if (available <= 0)
         {
             return;
         }
 
         var page = offset >> PageShift;
-        var last = Math.Min((end - 1) >> PageShift, page + _pages.Length - 1);
+        var last = Math.Min((offset + available - 1) >> PageShift, page + _pages.Length - 1);
         while (page <= last)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -316,21 +323,18 @@ public sealed class StreamPdfByteSource : PdfByteSource
     /// <inheritdoc/>
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        lock (_gate)
         {
-            lock (_gate)
-            {
-                _closed = true;
-                ReturnPages();
-                StreamPageCache.Return(_cache, _cachePool);
-            }
+            _closed = true;
+            ReturnPages();
+            StreamPageCache.Return(_cache, _cachePool);
+        }
 
-            _streamAccess?.Dispose();
-            if (_ownsInput)
-            {
-                _stream?.Dispose();
-                _file?.Dispose();
-            }
+        ReleaseStreamUser();
+        if (_ownsInput)
+        {
+            _stream?.Dispose();
+            _file?.Dispose();
         }
 
         base.Dispose(disposing);
@@ -545,7 +549,7 @@ public sealed class StreamPdfByteSource : PdfByteSource
     private void MarkComplete()
     {
         // A file that fits the cache and is wholly cached is never evicted from it, so later reads never touch the file.
-        var totalPages = (Length + PageLength - 1) >> PageShift;
+        var totalPages = (Length >> PageShift) + Math.Sign(Length & (PageLength - 1));
         if (totalPages <= _pages.Length && _slots.Count == totalPages)
         {
             Volatile.Write(ref _complete, 1);
@@ -576,16 +580,48 @@ public sealed class StreamPdfByteSource : PdfByteSource
             return total;
         }
 
-        await EnterStreamAsync(cancellationToken).ConfigureAwait(false);
+        AddStreamUser();
         try
         {
-            ObjectDisposedException.ThrowIf(IsDisposed, this);
-            _stream!.Position = offset;
-            return await _stream.ReadAtLeastAsync(destination, destination.Length, false, cancellationToken).ConfigureAwait(false);
+            await EnterStreamAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                ObjectDisposedException.ThrowIf(IsDisposed, this);
+                var stream = Required.Value(_stream);
+                stream.Position = offset;
+                return await stream.ReadAtLeastAsync(destination, destination.Length, false, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                _ = Required.Value(_streamAccess).Release();
+            }
         }
         finally
         {
-            ExitStream();
+            ReleaseStreamUser();
+        }
+    }
+
+    /// <summary>Keeps the stream gate alive while a read waits, uses the stream and releases the gate.</summary>
+    private void AddStreamUser()
+    {
+        lock (_streamLifetime)
+        {
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+            _streamUsers++;
+        }
+    }
+
+    /// <summary>Disposes the semaphore only after the source closes and all waiters and active reads have left it.</summary>
+    private void ReleaseStreamUser()
+    {
+        lock (_streamLifetime)
+        {
+            _streamUsers--;
+            if (_streamUsers == 0)
+            {
+                _streamAccess?.Dispose();
+            }
         }
     }
 
@@ -595,7 +631,7 @@ public sealed class StreamPdfByteSource : PdfByteSource
     private async ValueTask EnterStreamAsync(CancellationToken cancellationToken)
     {
         // A wait that outlives the semaphore would never wake, so each wait is bounded and re-checks disposal.
-        while (!await _streamAccess!.WaitAsync(StreamPollMilliseconds, cancellationToken).ConfigureAwait(false))
+        while (!await Required.Value(_streamAccess).WaitAsync(StreamPollMilliseconds, cancellationToken).ConfigureAwait(false))
         {
             ObjectDisposedException.ThrowIf(IsDisposed, this);
         }
@@ -604,22 +640,9 @@ public sealed class StreamPdfByteSource : PdfByteSource
     /// <summary>Waits for the stream's turn without async I/O; gives up with <see cref="ObjectDisposedException"/> once the source is disposed.</summary>
     private void EnterStream()
     {
-        while (!_streamAccess!.Wait(StreamPollMilliseconds))
+        while (!Required.Value(_streamAccess).Wait(StreamPollMilliseconds))
         {
             ObjectDisposedException.ThrowIf(IsDisposed, this);
-        }
-    }
-
-    /// <summary>Gives the stream's turn up; a source disposed while it was held has nothing left to release.</summary>
-    private void ExitStream()
-    {
-        try
-        {
-            _ = _streamAccess!.Release();
-        }
-        catch (ObjectDisposedException)
-        {
-            // Disposed while held: there are no waiters left that this release could wake.
         }
     }
 
@@ -656,16 +679,25 @@ public sealed class StreamPdfByteSource : PdfByteSource
         }
 
         // The async path holds this semaphore across its awaits, so a synchronous read waits for it instead of moving the position.
-        EnterStream();
+        AddStreamUser();
         try
         {
-            ObjectDisposedException.ThrowIf(IsDisposed, this);
-            _stream!.Position = offset;
-            return _stream.ReadAtLeast(destination, destination.Length, false);
+            EnterStream();
+            try
+            {
+                ObjectDisposedException.ThrowIf(IsDisposed, this);
+                var stream = Required.Value(_stream);
+                stream.Position = offset;
+                return stream.ReadAtLeast(destination, destination.Length, false);
+            }
+            finally
+            {
+                _ = Required.Value(_streamAccess).Release();
+            }
         }
         finally
         {
-            ExitStream();
+            ReleaseStreamUser();
         }
     }
 

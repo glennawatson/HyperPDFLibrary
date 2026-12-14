@@ -5,6 +5,7 @@
 using System.Buffers;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Optimizing;
 
@@ -40,7 +41,7 @@ internal ref struct RentedList<T>
     internal void Add(T value)
     {
         Reserve(1);
-        _array![Count] = value;
+        Required.Value(_array)[Count] = value;
         Count++;
     }
 
@@ -60,7 +61,7 @@ internal ref struct RentedList<T>
     {
         Reserve(1);
         _array.AsSpan(index, Count - index).CopyTo(_array.AsSpan(index + 1));
-        _array![index] = value;
+        Required.Value(_array)[index] = value;
         Count++;
     }
 

@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using HyperPdfLibrary.Document;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Forms;
 
@@ -57,6 +58,36 @@ internal static class FormFieldArguments
         }
     }
 
+    /// <summary>Checks that both dimensions fit in the appearance's coordinate space.</summary>
+    /// <param name="bounds">The widget rectangle.</param>
+    /// <returns>Whether its width and height are positive and finite.</returns>
+    internal static bool CanPlace(PdfRectangle bounds) => bounds.Width is > 0 and <= float.MaxValue && bounds.Height is > 0 and <= float.MaxValue;
+
+    /// <summary>Finds the UTF-16 boundary after the characters a field may hold, without splitting a surrogate pair.</summary>
+    /// <param name="text">The field text.</param>
+    /// <param name="maximum">The character limit, or zero for no limit.</param>
+    /// <returns>The length in UTF-16 code units that fits.</returns>
+    internal static int PrefixLength(string text, int maximum)
+    {
+        if (maximum <= 0 || text.Length <= maximum)
+        {
+            return text.Length;
+        }
+
+        var length = 0;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            length += rune.Utf16SequenceLength;
+            maximum--;
+            if (maximum == 0)
+            {
+                break;
+            }
+        }
+
+        return length;
+    }
+
     /// <summary>Checks the widgets of a definition.</summary>
     /// <param name="document">The document.</param>
     /// <param name="definition">The definition.</param>
@@ -75,7 +106,7 @@ internal static class FormFieldArguments
             ArgumentNullException.ThrowIfNull(widget);
             ArgumentOutOfRangeException.ThrowIfNegative(widget.PageIndex);
             ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(widget.PageIndex, document.PageCount);
-            if (widget.Bounds.IsEmpty || !float.IsFinite(widget.Bounds.Left + widget.Bounds.Bottom + widget.Bounds.Right + widget.Bounds.Top))
+            if (!CanPlace(widget.Bounds))
             {
                 throw new ArgumentException("A widget needs a rectangle with a width and a height.", nameof(definition));
             }
@@ -118,7 +149,7 @@ internal static class FormFieldArguments
         }
 
         var rich = (flags & PdfFieldFlags.RichTextOrRadiosInUnison) != 0;
-        if ((flags & PdfFieldFlags.Password) != 0 && (rich || definition.Value is { Length: > 0 }))
+        if ((flags & PdfFieldFlags.Password) != 0 && (rich || definition.Value is { Length: > 0 } || definition.DefaultValue is { Length: > 0 }))
         {
             throw new ArgumentException("A password field is not rich text and does not keep a value in the file.", nameof(definition));
         }
@@ -133,12 +164,17 @@ internal static class FormFieldArguments
         ArgumentOutOfRangeException.ThrowIfNegative(definition.MaxLength);
         ArgumentOutOfRangeException.ThrowIfNegative(definition.Quadding);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(definition.Quadding, MaxQuadding);
+        if (definition.FontSize is { } size && !float.IsFinite(size))
+        {
+            throw new ArgumentOutOfRangeException(nameof(definition), "The font size must be finite.");
+        }
+
         if (definition.MaxLength > 0 && definition.Type != PdfFieldType.Text)
         {
             throw new ArgumentException("Only a text field has a maximum length.", nameof(definition));
         }
 
-        if (definition.Value is { } value && definition.MaxLength > 0 && value.Length > definition.MaxLength)
+        if (definition.Value is { } value && PrefixLength(value, definition.MaxLength) != value.Length)
         {
             throw new ArgumentException("The value is longer than the maximum length.", nameof(definition));
         }

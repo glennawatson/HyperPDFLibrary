@@ -86,6 +86,35 @@ internal static class CompositeFontLoader
         return new(font, data, resources);
     }
 
+    /// <summary>Reads the CJK script from /CIDSystemInfo /Ordering.</summary>
+    /// <param name="cidFont">The descendant font.</param>
+    /// <returns>The script.</returns>
+    internal static CjkScript ReadScript(PdfDictionary cidFont)
+    {
+        if (cidFont.GetDictionary(KnownName.CIDSystemInfo) is not { } info)
+        {
+            return CjkScript.None;
+        }
+
+        var ordering = info.GetStringBytes(KnownName.Ordering);
+        if (ordering.SequenceEqual("Japan1"u8))
+        {
+            return CjkScript.Japanese;
+        }
+
+        if (ordering.SequenceEqual("GB1"u8))
+        {
+            return CjkScript.SimplifiedChinese;
+        }
+
+        if (ordering.SequenceEqual("CNS1"u8))
+        {
+            return CjkScript.TraditionalChinese;
+        }
+
+        return ordering.SequenceEqual("Korea1"u8) ? CjkScript.Korean : CjkScript.None;
+    }
+
     /// <summary>Reads /Encoding: a predefined CMap name or an embedded CMap stream.</summary>
     /// <param name="resources">The selected font resources.</param>
     /// <param name="font">The font dictionary.</param>
@@ -145,35 +174,6 @@ internal static class CompositeFontLoader
     /// <returns>The collection.</returns>
     private static CjkScript ReadCollection(CompositeCMap cmap, PdfDictionary cidFont) =>
         cmap.Collection != CjkScript.None ? cmap.Collection : ReadScript(cidFont);
-
-    /// <summary>Reads the CJK script from /CIDSystemInfo /Ordering.</summary>
-    /// <param name="cidFont">The descendant font.</param>
-    /// <returns>The script.</returns>
-    private static CjkScript ReadScript(PdfDictionary cidFont)
-    {
-        if (cidFont.GetDictionary(KnownName.CIDSystemInfo) is not { } info)
-        {
-            return CjkScript.None;
-        }
-
-        var ordering = info.GetStringBytes(KnownName.Ordering);
-        if (ordering.SequenceEqual("Japan1"u8))
-        {
-            return CjkScript.Japanese;
-        }
-
-        if (ordering.SequenceEqual("GB1"u8))
-        {
-            return CjkScript.SimplifiedChinese;
-        }
-
-        if (ordering.SequenceEqual("CNS1"u8))
-        {
-            return CjkScript.TraditionalChinese;
-        }
-
-        return ordering.SequenceEqual("Korea1"u8) ? CjkScript.Korean : CjkScript.None;
-    }
 
     /// <summary>Reads /DW2.</summary>
     /// <param name="array">The array, or <see langword="null"/>.</param>

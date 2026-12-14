@@ -35,7 +35,7 @@ internal static class PdfUaStructureReferences
         var scan = Start(document, tree, cancellationToken);
         try
         {
-            if (!Find(scan))
+            if (!FindMissingReferences(scan, MaxElements))
             {
                 return;
             }
@@ -75,7 +75,7 @@ internal static class PdfUaStructureReferences
         var scan = Start(document, tree, cancellationToken);
         try
         {
-            if (!Find(scan))
+            if (!FindMissingReferences(scan, MaxElements))
             {
                 return;
             }
@@ -102,30 +102,87 @@ internal static class PdfUaStructureReferences
     /// <param name="tree">The structure tree.</param>
     /// <param name="cancellationToken">Stops the scan.</param>
     /// <returns>The scan, which the caller gives back with <see cref="Finish"/>.</returns>
-    private static PdfUaStructureReferenceScan Start(PdfDocument document, PdfStructureTree tree, CancellationToken cancellationToken)
+    internal static PdfUaStructureReferenceScan Start(PdfDocument document, PdfStructureTree tree, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var buffers = Interlocked.Exchange(ref document.State.StructureReferences, null) ?? CreateBuffers();
-        var scan = new PdfUaStructureReferenceScan(document, tree, document.Objects.Names.Intern("Stm"u8), buffers, cancellationToken);
-        try
-        {
-            for (var i = 0; i < document.PageCount; i++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var id = PdfDocumentPages.GetPage(document, i).Id;
-                if (id.IsValid)
-                {
-                    buffers.PagesByObject[id.Number] = i;
-                }
-            }
+        return new(document, tree, document.Objects.Names.Intern("Stm"u8), buffers, cancellationToken);
+    }
 
-            return scan;
-        }
-        catch
+    /// <summary>Returns emptied collections to the document unless it closed while the scan was running.</summary>
+    /// <param name="scan">The completed or cancelled scan.</param>
+    internal static void Finish(in PdfUaStructureReferenceScan scan)
+    {
+        var buffers = scan.Buffers;
+        buffers.PagesByObject.Clear();
+        buffers.Chain.Clear();
+        buffers.NewKids.Clear();
+        buffers.Deleted.Clear();
+        buffers.Marks.Clear();
+        buffers.Order.Clear();
+        KeepSets(buffers.FreeSets, buffers.Drawn);
+        KeepSets(buffers.FreeSets, buffers.Missing);
+        var document = scan.Document;
+        _ = Interlocked.CompareExchange(ref document.State.StructureReferences, buffers, null);
+
+        // Dispose clears the slot. If disposal won the race before publication, retract only our own buffers.
+        if (document.IsDisposed)
         {
-            Finish(scan);
-            throw;
+            _ = Interlocked.CompareExchange(ref document.State.StructureReferences, null, buffers);
         }
+    }
+
+    /// <summary>Scans the tree for kids that point at nothing.</summary>
+    /// <param name="scan">The operation context and leased working collections.</param>
+    /// <param name="budget">The number of elements the scan can visit.</param>
+    /// <returns><see langword="true"/> when some kid points at nothing.</returns>
+    internal static bool FindMissingReferences(in PdfUaStructureReferenceScan scan, int budget)
+    {
+        IndexPages(scan);
+        var roots = scan.Tree.Roots;
+        for (var i = 0; i < roots.Count; i++)
+        {
+            Visit(scan, roots[i], ref budget);
+        }
+
+        return scan.Buffers.Chain.Count > 0;
+    }
+
+    /// <summary>Stores the new kids, deletes the empty elements and updates the parent tree.</summary>
+    /// <param name="scan">The operation context and leased working collections.</param>
+    /// <param name="transaction">The edit.</param>
+    internal static void Write(in PdfUaStructureReferenceScan scan, PdfEditTransaction transaction)
+    {
+        var store = scan.Document.Objects;
+        foreach (var element in scan.Buffers.Chain)
+        {
+            if (element.Id.IsValid && scan.Buffers.NewKids.TryGetValue(element.Id.Number, out var kids))
+            {
+                SetKids(transaction, store, element, kids);
+            }
+        }
+
+        foreach (var number in scan.Buffers.Deleted)
+        {
+            transaction.Delete(new(number, 0));
+        }
+
+        if (PdfParentTree.Load(transaction, store) is not { } parents)
+        {
+            return;
+        }
+
+        parents.RemoveElements(scan.Buffers.Deleted);
+        foreach (var (pageIndex, mcids) in scan.Buffers.Missing)
+        {
+            var key = PdfDocumentPages.GetPage(scan.Document, pageIndex).Dictionary.GetInt32(KnownName.StructParents, -1);
+            if (key >= 0)
+            {
+                parents.ClearMarkedContent(key, mcids);
+            }
+        }
+
+        parents.Write();
     }
 
     /// <summary>Stores an element's new kids, where the element keeps them.</summary>
@@ -155,44 +212,19 @@ internal static class PdfUaStructureReferences
         transaction.Replace(element.Id, PdfValue.FromDictionary(copy));
     }
 
-    /// <summary>Scans the tree for kids that point at nothing.</summary>
-    /// <param name="scan">The operation context and leased working collections.</param>
-    /// <returns><see langword="true"/> when some kid points at nothing.</returns>
-    private static bool Find(in PdfUaStructureReferenceScan scan)
+    /// <summary>Indexes indirect pages while the caller owns the scan and will return its buffers on cancellation.</summary>
+    /// <param name="scan">The scan that owns the page index.</param>
+    private static void IndexPages(in PdfUaStructureReferenceScan scan)
     {
-        var budget = MaxElements;
-        var roots = scan.Tree.Roots;
-        for (var i = 0; i < roots.Count; i++)
-        {
-            Visit(scan, roots[i], ref budget);
-        }
-
-        return scan.Buffers.Chain.Count > 0;
-    }
-
-    /// <summary>Forgets the document and keeps the emptied collections for the next scan.</summary>
-    /// <param name="scan">The operation context and leased working collections.</param>
-    private static void Finish(in PdfUaStructureReferenceScan scan)
-    {
-        var buffers = scan.Buffers;
-        buffers.PagesByObject.Clear();
-        buffers.Chain.Clear();
-        buffers.NewKids.Clear();
-        buffers.Deleted.Clear();
-        buffers.Marks.Clear();
-        buffers.Order.Clear();
-        KeepSets(buffers.FreeSets, buffers.Drawn);
-        KeepSets(buffers.FreeSets, buffers.Missing);
         var document = scan.Document;
-        if (document.IsDisposed)
+        for (var i = 0; i < document.PageCount; i++)
         {
-            return;
-        }
-
-        _ = Interlocked.CompareExchange(ref document.State.StructureReferences, buffers, null);
-        if (document.IsDisposed)
-        {
-            _ = Interlocked.CompareExchange(ref document.State.StructureReferences, null, buffers);
+            scan.CancellationToken.ThrowIfCancellationRequested();
+            var id = PdfDocumentPages.GetPage(document, i).Id;
+            if (id.IsValid)
+            {
+                scan.Buffers.PagesByObject[id.Number] = i;
+            }
         }
     }
 
@@ -437,43 +469,6 @@ internal static class PdfUaStructureReferences
     /// <returns><see langword="true"/> when the kid is left out.</returns>
     private static bool IsGone(in PdfUaStructureReferenceScan scan, PdfValue item, int elementPage) =>
         Judge(scan, item, elementPage, false) || (item.IsReference && scan.Buffers.Deleted.Contains(item.AsReference().Number));
-
-    /// <summary>Stores the new kids, deletes the empty elements and updates the parent tree.</summary>
-    /// <param name="scan">The operation context and leased working collections.</param>
-    /// <param name="transaction">The edit.</param>
-    private static void Write(in PdfUaStructureReferenceScan scan, PdfEditTransaction transaction)
-    {
-        var store = scan.Document.Objects;
-        foreach (var element in scan.Buffers.Chain)
-        {
-            if (element.Id.IsValid && scan.Buffers.NewKids.TryGetValue(element.Id.Number, out var kids))
-            {
-                SetKids(transaction, store, element, kids);
-            }
-        }
-
-        foreach (var number in scan.Buffers.Deleted)
-        {
-            transaction.Delete(new(number, 0));
-        }
-
-        if (PdfParentTree.Load(transaction, store) is not { } parents)
-        {
-            return;
-        }
-
-        parents.RemoveElements(scan.Buffers.Deleted);
-        foreach (var (pageIndex, mcids) in scan.Buffers.Missing)
-        {
-            var key = PdfDocumentPages.GetPage(scan.Document, pageIndex).Dictionary.GetInt32(KnownName.StructParents, -1);
-            if (key >= 0)
-            {
-                parents.ClearMarkedContent(key, mcids);
-            }
-        }
-
-        parents.Write();
-    }
 
     /// <summary>Creates collections that one document reuses between reference scans.</summary>
     /// <returns>The empty working storage.</returns>

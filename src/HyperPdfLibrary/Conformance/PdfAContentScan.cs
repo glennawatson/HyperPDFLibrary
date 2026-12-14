@@ -63,6 +63,24 @@ internal static class PdfAContentScan
         }
     }
 
+    /// <summary>Decodes content, joining the streams of an array with a carriage return.</summary>
+    /// <param name="contents">The resolved content.</param>
+    /// <param name="buffer">Receives the bytes.</param>
+    /// <param name="streams">The decoded streams the validation shares.</param>
+    /// <param name="cancellationToken">Cancels decoding.</param>
+    /// <returns><see langword="false"/> when the content is not a stream or array, or does not decode.</returns>
+    internal static bool TryDecode(PdfValue contents, ref PooledBuffer buffer, PdfAStreamDecodes streams, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Decode(contents, ref buffer, streams, cancellationToken);
+        }
+        catch (Exception ex) when (PdfAFontStreams.IsReadFailure(ex))
+        {
+            return false;
+        }
+    }
+
     /// <summary>Runs the operators of decoded content.</summary>
     /// <param name="walk">The walk.</param>
     /// <param name="state">The stream's state.</param>
@@ -134,24 +152,6 @@ internal static class PdfAContentScan
         return Math.Min(start, Math.Max(0, content.Length - 1));
     }
 
-    /// <summary>Decodes content, joining the streams of an array with nothing between them.</summary>
-    /// <param name="contents">The resolved content.</param>
-    /// <param name="buffer">Receives the bytes.</param>
-    /// <param name="streams">The decoded streams the validation shares.</param>
-    /// <param name="cancellationToken">Cancels decoding.</param>
-    /// <returns><see langword="false"/> when the content is not a stream or array, or does not decode.</returns>
-    private static bool TryDecode(PdfValue contents, ref PooledBuffer buffer, PdfAStreamDecodes streams, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return Decode(contents, ref buffer, streams, cancellationToken);
-        }
-        catch (Exception ex) when (IsDecodeFailure(ex))
-        {
-            return false;
-        }
-    }
-
     /// <summary>Decodes content, joining the streams of an array with a carriage return.</summary>
     /// <param name="contents">The resolved content.</param>
     /// <param name="buffer">Receives the bytes.</param>
@@ -190,13 +190,6 @@ internal static class PdfAContentScan
 
         return true;
     }
-
-    /// <summary>Determines whether an exception is a stream that fails to decode, which veraPDF reads as empty content.</summary>
-    /// <param name="ex">The exception.</param>
-    /// <returns><see langword="true"/> for decoding failures.</returns>
-    private static bool IsDecodeFailure(Exception ex) =>
-        ex is InvalidDataException or PdfException or ArgumentException or InvalidOperationException or IndexOutOfRangeException
-            or NotSupportedException or FormatException or OverflowException;
 
     /// <summary>
     /// Determines whether veraPDF decodes a stream's filters. It knows only the five general filters and an identity
@@ -243,22 +236,6 @@ internal static class PdfAContentScan
             return;
         }
 
-        if (streams.TryGet(stream, cancellationToken, out var data))
-        {
-            buffer.Write(data);
-            return;
-        }
-
-        // A stream that failed to decode throws again here, so the caller sees the failure it would see without the shared data.
-        var piece = default(PooledBuffer);
-        try
-        {
-            _ = stream.Decode(ref piece, cancellationToken);
-            buffer.Write(piece.WrittenSpan);
-        }
-        finally
-        {
-            piece.Dispose();
-        }
+        streams.AppendPart(stream, ref buffer, cancellationToken);
     }
 }

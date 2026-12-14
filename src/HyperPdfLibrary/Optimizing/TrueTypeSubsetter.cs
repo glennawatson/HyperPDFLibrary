@@ -36,6 +36,11 @@ internal static class TrueTypeSubsetter
 
             return subset.Length < font.Length ? Compress(program, subset.WrittenSpan, scratchPools) : null;
         }
+        catch (PdfException)
+        {
+            // A damaged program is kept whole, as cutting it down could only lose more of it.
+            return null;
+        }
         finally
         {
             font.Dispose();

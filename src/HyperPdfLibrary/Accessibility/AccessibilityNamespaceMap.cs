@@ -43,6 +43,15 @@ internal static class AccessibilityNamespaceMap
         }
     }
 
+    /// <summary>Compares interned types without decoding PDF name bytes.</summary>
+    /// <param name="first">The visited type's owner.</param>
+    /// <param name="left">The visited name.</param>
+    /// <param name="second">The current type's owner.</param>
+    /// <param name="right">The current name.</param>
+    /// <returns>Whether both types have the same spelling.</returns>
+    internal static bool SameType(PdfObjectStore? first, PdfName left, PdfObjectStore? second, PdfName right) =>
+        first == second ? left == right : first is not null && second is not null && first.Names.GetSpelling(left).SequenceEqual(second.Names.GetSpelling(right));
+
     /// <summary>Follows at most the bounded number of role-map entries.</summary>
     /// <param name="first">The first role-map entry.</param>
     /// <param name="trail">The leased visited-step storage.</param>
@@ -98,7 +107,7 @@ internal static class AccessibilityNamespaceMap
                 ? NamespaceUriEquality.Equal(seen.Uri.AsStringBytes(), uri, cancellationToken)
                 : seen.Uri.AsStringBytes().SequenceEqual(uri))
             {
-                return SameType(in seen, in current) ? NamespaceMapProblem.Cycle : NamespaceMapProblem.SameNamespace;
+                return SameType(seen.Space.Owner, seen.Type, current.Space.Owner, current.Type) ? NamespaceMapProblem.Cycle : NamespaceMapProblem.SameNamespace;
             }
         }
 
@@ -114,16 +123,6 @@ internal static class AccessibilityNamespaceMap
         var uri = space.Value("NS");
         return new(space, type, uri, NamespaceUriEquality.HasUnicodeMark(uri.AsStringBytes()));
     }
-
-    /// <summary>Compares interned types without decoding PDF name bytes.</summary>
-    /// <param name="left">The visited type.</param>
-    /// <param name="right">The current type.</param>
-    /// <returns>Whether both types have the same spelling.</returns>
-    private static bool SameType(in NamespaceStep left, in NamespaceStep right) =>
-        left.Space.Owner == right.Space.Owner
-            ? left.Type == right.Type
-            : left.Space.Owner is { } first && right.Space.Owner is { } second
-                && first.Names.GetSpelling(left.Type).SequenceEqual(second.Names.GetSpelling(right.Type));
 
     /// <summary>A type in a namespace on the way through the namespace role maps.</summary>
     /// <param name="Space">The namespace dictionary.</param>

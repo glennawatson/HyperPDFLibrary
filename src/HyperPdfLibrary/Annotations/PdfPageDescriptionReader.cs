@@ -100,8 +100,8 @@ internal static class PdfPageDescriptionReader
         {
             var raw = dictionary.GetValueAt(i);
 
-            // An object seen before has had its resources added, which also ends a form that draws itself.
-            if (AddReference(description.Described, raw) && isXObject)
+            _ = AddReference(description.Described, raw);
+            if (isXObject && AddReference(description.VisitedXObjects, raw))
             {
                 AddXObject(store, raw, description, depth);
             }

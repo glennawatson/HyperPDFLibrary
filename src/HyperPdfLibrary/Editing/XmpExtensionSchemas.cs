@@ -92,6 +92,11 @@ internal static class XmpExtensionSchemas
             return packet;
         }
 
+        if (!XmpEditor.IsWellFormed(packet))
+        {
+            return null;
+        }
+
         var rdf = Encoding.UTF8.GetString(XmpEditor.FindPrefix(packet, RdfNamespaceBytes) ?? "rdf"u8.ToArray());
         var result = AddToContainer(packet, rdf, extension) ?? AddContainer(packet, rdf, extension);
         return result is not null && XmpEditor.IsWellFormed(result) ? result : null;

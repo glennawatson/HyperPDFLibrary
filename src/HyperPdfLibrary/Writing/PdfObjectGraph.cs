@@ -35,12 +35,11 @@ internal sealed class PdfObjectGraph
 
     /// <summary>Initializes a new instance of the <see cref="PdfObjectGraph"/> class.</summary>
     /// <param name="store">The objects read from.</param>
-    private PdfObjectGraph(PdfObjectStore store)
+    /// <param name="numberLimit">One more than the highest number an object may have, one the repairs made included.</param>
+    private PdfObjectGraph(PdfObjectStore store, int numberLimit)
     {
         _store = store;
-
-        // One extra slot for a page tree root the repairs may have to make.
-        Map = new int[store.Size + 1];
+        Map = new int[numberLimit];
     }
 
     /// <summary>Gets the new number of each old number: zero for unreached objects, -1 for missing ones.</summary>
@@ -99,7 +98,7 @@ internal sealed class PdfObjectGraph
         var walk = new Walk(store, cancellationToken);
         try
         {
-            var graph = new PdfObjectGraph(store);
+            var graph = new PdfObjectGraph(store, walk.NumberLimit);
             var trailer = store.Trailer;
             graph.Scan(trailer.GetRaw(KnownName.Root), 0, ref walk);
             if (StoreReading.Resolve(store, trailer.GetRaw(KnownName.Root)).AsDictionary() is null)
@@ -210,7 +209,7 @@ internal sealed class PdfObjectGraph
 
             case PdfKind.Array:
                 {
-                    foreach (var item in value.AsArray()!.Items)
+                    foreach (var item in value.RequireArray().Items)
                     {
                         Scan(item, depth + 1, ref walk);
                     }
@@ -220,7 +219,7 @@ internal sealed class PdfObjectGraph
 
             case PdfKind.Dictionary or PdfKind.Stream:
                 {
-                    ScanEntries(value.AsDictionary()!, value.Kind == PdfKind.Stream, depth + 1, ref walk);
+                    ScanEntries(value.RequireDictionary(), value.Kind == PdfKind.Stream, depth + 1, ref walk);
                     break;
                 }
 
@@ -302,6 +301,9 @@ internal sealed class PdfObjectGraph
         /// <summary>Gets the number of collected objects.</summary>
         internal readonly int Count => _numbers.Count;
 
+        /// <summary>Gets one more than the highest number an object may have.</summary>
+        internal readonly int NumberLimit => _repairs.NumberLimit;
+
         /// <summary>Gets the old object numbers in traversal order.</summary>
         internal readonly ReadOnlySpan<int> Numbers => _numbers.Span;
 
@@ -312,7 +314,6 @@ internal sealed class PdfObjectGraph
         public void Dispose()
         {
             _repairs.Dispose();
-            _repairs = default;
             _numbers.Dispose();
             _values.Dispose();
         }

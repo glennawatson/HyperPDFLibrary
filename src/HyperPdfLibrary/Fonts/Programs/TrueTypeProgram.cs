@@ -214,7 +214,7 @@ public sealed partial class TrueTypeProgram : FontProgram
 
         if (glyph == 0)
         {
-            glyph = TrueTypeCmap.Lookup(data, _cmaps.UnicodeBmp, code);
+            glyph = LookupUnicodeCmap(code);
         }
 
         return ToResult(glyph);

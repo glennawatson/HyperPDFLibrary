@@ -61,8 +61,8 @@ internal static class PdfRevisionClassification
         var names = removed ? state.Tables.Right : state.Tables.Left;
         return value.Kind switch
         {
-            PdfKind.Stream => PdfRevisionClassification.ClassifyStream(number, value.AsStream()!),
-            PdfKind.Dictionary => PdfRevisionClassification.ClassifyDictionary(state, number, value.AsDictionary()!, names, now.AsDictionary(), before.AsDictionary()),
+            PdfKind.Stream => PdfRevisionClassification.ClassifyStream(number, value.RequireStream()),
+            PdfKind.Dictionary => PdfRevisionClassification.ClassifyDictionary(state, number, value.RequireDictionary(), names, now.AsDictionary(), before.AsDictionary()),
             PdfKind.Array => PdfRevisionClassification.ClassifyArray(state, number, now.AsArray(), before.AsArray()),
             _ => null,
         };

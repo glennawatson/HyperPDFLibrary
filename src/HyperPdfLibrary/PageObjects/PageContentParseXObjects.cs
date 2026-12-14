@@ -87,23 +87,21 @@ internal static class PageContentParseXObjects
     /// <param name = "reader">The reader.</param>
     internal static void OpInlineImage(PageContentParseState self, ref ContentReader reader)
     {
-        var content = reader.Content;
-        var range = reader.InlineImageDictionary;
-        var offset = range.Start.GetOffset(content.Length);
-        var length = range.End.GetOffset(content.Length) - offset;
-        var text = new byte[length + PageContentParseXObjects.DictionaryDelimiters];
-        text[0] = (byte)'<';
-        text[1] = (byte)'<';
-        content.Slice(offset, length).CopyTo(text.AsSpan(PageContentParseXObjects.DelimiterWidth));
-        text[length + PageContentParseXObjects.DelimiterWidth] = (byte)'>';
-        text[length + PageContentParseXObjects.DelimiterWidth + 1] = (byte)'>';
-        var parser = new PdfParser(text, 0, self.Owner.Document.Objects, self.Names);
-        if (parser.ParseValue().AsDictionary() is not { } dictionary)
-        {
-            return;
-        }
+        var dictionary = ReadInlineDictionary(self.Owner.Document.Objects, reader.Content[reader.InlineImageDictionary]);
+        AddInlineImage(self, dictionary, reader.Content[reader.InlineImageData].ToArray());
+    }
 
-        PageContentParseXObjects.AddInlineImage(self, dictionary, content[reader.InlineImageData].ToArray());
+    /// <summary>Reads the dictionary between the inline image's BI and ID operators.</summary>
+    /// <param name="store">The document's objects.</param>
+    /// <param name="entries">The entries without dictionary delimiters.</param>
+    /// <returns>The dictionary. The outer delimiters supplied here always parse as a dictionary, even when entries are malformed.</returns>
+    internal static PdfDictionary ReadInlineDictionary(PdfObjectStore store, ReadOnlySpan<byte> entries)
+    {
+        var text = new byte[entries.Length + DictionaryDelimiters];
+        "<<"u8.CopyTo(text);
+        entries.CopyTo(text.AsSpan(DelimiterWidth));
+        ">>"u8.CopyTo(text.AsSpan(entries.Length + DelimiterWidth));
+        return new PdfParser(text, 0, store, store.Names).ParseValue().RequireDictionary();
     }
 
     /// <summary>Handles <c>sh</c>.</summary>

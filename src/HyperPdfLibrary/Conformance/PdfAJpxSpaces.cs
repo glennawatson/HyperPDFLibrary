@@ -4,6 +4,7 @@
 
 using System.Buffers.Binary;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Conformance;
@@ -62,17 +63,24 @@ internal static class PdfAJpxSpaces
     /// <summary>The fewest colourants a generic colourant signature names.</summary>
     private const int MinimumColourants = 2;
 
+    /// <summary>The enumerated spaces defined by JPEG 2000 that PDF/A validation recognises.</summary>
+    private static readonly Dictionary<long, PdfAJpxSpace> Enumerated = new()
+    {
+        [EnumeratedCmyk] = new(KnownName.DeviceCMYK, Four, null),
+        [EnumeratedLab] = new(KnownName.Lab, Three, null),
+        [EnumeratedGray] = new(KnownName.ICCBased, Gray, null),
+        [EnumeratedSrgb] = new(KnownName.ICCBased, Three, null),
+        [EnumeratedSycc] = new(KnownName.ICCBased, Three, null),
+        [EnumeratedESrgb] = new(KnownName.ICCBased, Three, null),
+        [EnumeratedRomm] = new(KnownName.ICCBased, Three, null),
+        [EnumeratedESycc] = new(KnownName.ICCBased, Three, null),
+    };
+
     /// <summary>Gets the space of an enumerated colour specification.</summary>
     /// <param name="value">The enumerated value.</param>
     /// <returns>The space, or null for values veraPDF does not map.</returns>
-    internal static PdfAJpxSpace? FromEnumerated(long value) => value switch
-    {
-        EnumeratedCmyk => new(KnownName.DeviceCMYK, Four, null),
-        EnumeratedLab => new(KnownName.Lab, Three, null),
-        EnumeratedGray => new(KnownName.ICCBased, Gray, null),
-        EnumeratedSrgb or EnumeratedSycc or EnumeratedESrgb or EnumeratedRomm or EnumeratedESycc => new(KnownName.ICCBased, Three, null),
-        _ => null,
-    };
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static PdfAJpxSpace? FromEnumerated(long value) => Enumerated.GetValueOrDefault(value);
 
     /// <summary>Gets the space of an embedded ICC profile from the colour space in its header.</summary>
     /// <param name="profile">The profile.</param>

@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using HyperPdfLibrary.Content;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Optimizing;
@@ -30,6 +31,48 @@ internal static class ConformanceResources
         finally
         {
             scanner.Return();
+        }
+    }
+
+    /// <summary>Resolves one used resource name and adds what it names.</summary>
+    /// <param name="objects">The document's objects.</param>
+    /// <param name="resources">The resource dictionary the name was used with.</param>
+    /// <param name="use">The category and name.</param>
+    /// <param name="uses">The collected resources.</param>
+    /// <param name="seen">The objects already collected.</param>
+    internal static void AddUse(PdfObjectStore objects, PdfDictionary resources, ResourceUse use, ConformanceUses uses, HashSet<object> seen)
+    {
+        var value = StoreReading.Resolve(objects, resources.GetDictionary(use.Category)?.GetRaw(use.Name) ?? default);
+        switch (use.Category)
+        {
+            case KnownName.Font:
+                {
+                    AddDictionary(value.AsDictionary(), uses.Fonts, seen);
+                    break;
+                }
+
+            case KnownName.ExtGState:
+                {
+                    AddDictionary(value.AsDictionary(), uses.GraphicsStates, seen);
+                    break;
+                }
+
+            case KnownName.XObject:
+                {
+                    AddXObject(value, uses, seen);
+                    break;
+                }
+
+            case KnownName.Pattern:
+                {
+                    AddStream(value.AsStream(), uses.TilingPatterns, seen);
+                    break;
+                }
+
+            default:
+                {
+                    break;
+                }
         }
     }
 
@@ -76,51 +119,9 @@ internal static class ConformanceResources
         {
             scanner.ScanPage(page);
         }
-        catch (Exception ex) when (ex is InvalidDataException or PdfException or FormatException or OverflowException or NotSupportedException)
+        catch (Exception ex) when (ContentExecution.IsRecoverable(ex))
         {
             // A filter the library cannot decode leaves the page's content unread.
-        }
-    }
-
-    /// <summary>Resolves one used resource name and adds what it names.</summary>
-    /// <param name="objects">The document's objects.</param>
-    /// <param name="resources">The resource dictionary the name was used with.</param>
-    /// <param name="use">The category and name.</param>
-    /// <param name="uses">The collected resources.</param>
-    /// <param name="seen">The objects already collected.</param>
-    private static void AddUse(PdfObjectStore objects, PdfDictionary resources, ResourceUse use, ConformanceUses uses, HashSet<object> seen)
-    {
-        var value = StoreReading.Resolve(objects, resources.GetDictionary(use.Category)?.GetRaw(use.Name) ?? default);
-        switch (use.Category)
-        {
-            case KnownName.Font:
-                {
-                    AddDictionary(value.AsDictionary(), uses.Fonts, seen);
-                    break;
-                }
-
-            case KnownName.ExtGState:
-                {
-                    AddDictionary(value.AsDictionary(), uses.GraphicsStates, seen);
-                    break;
-                }
-
-            case KnownName.XObject:
-                {
-                    AddXObject(value, uses, seen);
-                    break;
-                }
-
-            case KnownName.Pattern:
-                {
-                    AddStream(value.AsStream(), uses.TilingPatterns, seen);
-                    break;
-                }
-
-            default:
-                {
-                    break;
-                }
         }
     }
 

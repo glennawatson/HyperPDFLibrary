@@ -14,7 +14,7 @@ namespace HyperPdfLibrary.Composition;
 /// <param name="Color">The colour.</param>
 /// <param name="X">The x where the baseline starts.</param>
 /// <param name="Y">The y of the baseline.</param>
-/// <param name="Text">The text, without line breaks.</param>
+/// <param name="Text">The text; a line break in it is drawn as a space.</param>
 internal sealed record TextCommand(StructNode? Node, PdfArtifactKind Artifact, PdfCanvasFont Font, float Size, PdfCanvasColor Color, float X, float Y, string Text) : DrawCommand(Node, Artifact)
 {
     /// <summary>How far above the baseline most glyphs reach, as a share of the size.</summary>
@@ -37,7 +37,9 @@ internal sealed record TextCommand(StructNode? Node, PdfArtifactKind Artifact, P
     {
         canvas.Content.SaveState();
         Color.ApplyFill(ref canvas.Content);
-        canvas.DrawText(Font, Size, X, Y, Text);
+
+        // A field's value, a formula's text or a component's text may hold line breaks, and the canvas draws one line.
+        canvas.DrawText(Font, Size, X, Y, Text.ReplaceLineEndings(" "));
         canvas.Content.RestoreState();
     }
 

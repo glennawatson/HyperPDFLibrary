@@ -24,9 +24,6 @@ internal readonly record struct FormControl(PdfDictionary Dictionary, PdfObjectI
             return false;
         }
 
-        var state = Dictionary.Get(KnownName.AS);
-        return state.Kind == PdfKind.Name
-            ? state.AsName().Equals(on)
-            : state.Kind == PdfKind.String && string.Equals(FieldAttributes.ReadState(state, names), names.GetString(on), StringComparison.Ordinal);
+        return PdfFormEditing.StateIs(Dictionary.Get(KnownName.AS), on, names);
     }
 }

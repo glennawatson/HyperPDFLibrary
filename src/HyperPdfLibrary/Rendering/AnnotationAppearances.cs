@@ -60,13 +60,17 @@ internal static class AnnotationAppearances
     /// <param name="context">The annotation.</param>
     /// <returns>The appearance, or <see langword="null"/> when the plan cannot be read.</returns>
     internal static GeneratedAppearance? Build<TPlan>(in AnnotationContext context)
+        where TPlan : struct, IAppearancePlan<TPlan> =>
+        TPlan.TryRead(context.Annotation, out var plan) ? Emit(context, plan) : null;
+
+    /// <summary>Writes a plan into a form and attaches its opacity and blend resources.</summary>
+    /// <typeparam name="TPlan">The appearance plan.</typeparam>
+    /// <param name="context">The annotation being drawn.</param>
+    /// <param name="plan">The plan read from the annotation.</param>
+    /// <returns>The generated appearance.</returns>
+    internal static GeneratedAppearance Emit<TPlan>(in AnnotationContext context, TPlan plan)
         where TPlan : struct, IAppearancePlan<TPlan>
     {
-        if (!TPlan.TryRead(context.Annotation, out var plan))
-        {
-            return null;
-        }
-
         var builder = default(PdfContentBuilder);
         try
         {

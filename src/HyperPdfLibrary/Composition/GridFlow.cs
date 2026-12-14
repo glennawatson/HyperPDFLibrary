@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using HyperPdfLibrary.Creation;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Composition;
 
@@ -20,6 +21,9 @@ internal sealed class GridFlow : Flowable
 {
     /// <summary>Half, for centring.</summary>
     private const float Half = 0.5F;
+
+    /// <summary>The most of a page the rows repeated on every page may take; taller ones leave too little room to repeat.</summary>
+    private const float RepeatShare = 0.75F;
 
     /// <summary>The document and its styles.</summary>
     private readonly LayoutEnv _env;
@@ -59,6 +63,9 @@ internal sealed class GridFlow : Flowable
 
     /// <summary>The height of the header rows.</summary>
     private float _headerHeight;
+
+    /// <summary>Whether rows are repeated at the head and foot of each page the table continues on.</summary>
+    private bool _repeats = true;
 
     /// <summary>The next group of rows to place.</summary>
     private int _next;
@@ -197,7 +204,24 @@ internal sealed class GridFlow : Flowable
 
         _headerHeight = _rest[0] - _rest[_headerGroups];
         _layout = layout;
+        CheckRepeats(cursor);
         return layout;
+    }
+
+    /// <summary>Stops repeating rows that would leave a page little or no room for the rows that are not repeated.</summary>
+    /// <param name="cursor">The cursor, for the page's height.</param>
+    private void CheckRepeats(FlowCursor cursor)
+    {
+        if (_headerHeight + GetReserve() <= (cursor.PageTop - cursor.PageBottom) * RepeatShare)
+        {
+            return;
+        }
+
+        _repeats = false;
+        _headerHeight = 0F;
+        _reserve = 0F;
+        const string Message = "A table's repeated rows take more than three quarters of a page, so they are not repeated.";
+        _env.Report(PdfComposeIssue.OversizedContent, PdfComposeSeverity.Warning, Message, _grid.Id, 0);
     }
 
     /// <summary>Places the next group of rows, or the next part of a group taller than a page.</summary>
@@ -240,9 +264,12 @@ internal sealed class GridFlow : Flowable
     /// <returns><see langword="false"/> when the rest of the group goes on the next page.</returns>
     private bool PlacePart(FlowCursor cursor, GridLayout layout)
     {
-        var split = _split!;
+        var split = Required.Value(_split);
         var force = _placedOnPage == 0 && (cursor.AtTop || _headerDrawn);
         var room = cursor.Remaining - GetReserve();
+
+        // A forced part always has some room, so it moves on even where notes or a tall made row have filled the page.
+        room = force ? MathF.Max(room, 1F) : room;
         var height = split.DrawPart(cursor.Page.Commands, GetLeft(cursor, layout), cursor.Y, room, force, cursor.Artifact, out var forced);
         if (forced)
         {
@@ -250,13 +277,13 @@ internal sealed class GridFlow : Flowable
             _env.Report(PdfComposeIssue.OversizedContent, PdfComposeSeverity.Warning, message, _grid.Id, cursor.Page.Number + 1);
         }
 
-        if (height <= 0F)
+        // A group whose last part holds only marks has no height, and is still done.
+        if (height > 0F)
         {
-            return false;
+            cursor.Y -= height;
+            _placedOnPage++;
         }
 
-        cursor.Y -= height;
-        _placedOnPage++;
         if (!split.Finished)
         {
             return false;
@@ -423,7 +450,7 @@ internal sealed class GridFlow : Flowable
         _placedOnPage = 0;
         _headerDrawn = false;
         _pageFirstRow = GetNextRow(layout);
-        if (!continues || _next < _headerGroups)
+        if (!continues || !_repeats || _next < _headerGroups)
         {
             return;
         }
@@ -480,12 +507,12 @@ internal sealed class GridFlow : Flowable
 
         var context = new PdfGridPageContext(_pageIndex, _pageFirstRow, GetNextRow(layout), _grid.HeaderRows);
         _lastPage = context;
-        if (MakeRow(_grid.CarriedForward, context) is { } carried)
+        if (_repeats && MakeRow(_grid.CarriedForward, context) is { } carried)
         {
             DrawRepeat(cursor, layout, BuildRows([carried]));
         }
 
-        if (_next >= _footerGroup || GetFooterRepeat() is not { } footer)
+        if (!_repeats || _next >= _footerGroup || GetFooterRepeat() is not { } footer)
         {
             return;
         }

@@ -48,7 +48,11 @@ public static class PdfTextSearchEditing
         var at = searched.IndexOf(find, comparison);
         while (at >= 0)
         {
-            matches.Add(MakeMatch(stream, at, at + find.Length, replacement, settings));
+            if (MakeMatch(stream, at, at + find.Length, replacement, settings) is { } match)
+            {
+                matches.Add(match);
+            }
+
             at = searched.IndexOf(find, at + find.Length, comparison);
         }
 
@@ -129,7 +133,7 @@ public static class PdfTextSearchEditing
 
         // Every parsed object has its owner set: the page content, or the form drawing whose content is then written as a new form.
         var options = plan.Options;
-        PdfPageContentTextReplacement.WriteAt(first.Text.Owner!, first.Text, origin, plan.Replacement, options.Font, match.Size, options.Fallback);
+        PdfPageContentTextReplacement.WriteAt(first.Text.RequireOwner(), first.Text, origin, plan.Replacement, options.Font, match.Size, options.Fallback);
     }
 
     /// <summary>Makes a match of a range of the page text.</summary>
@@ -138,11 +142,16 @@ public static class PdfTextSearchEditing
     /// <param name="end">The match's end.</param>
     /// <param name="replacement">The new text.</param>
     /// <param name="options">The options.</param>
-    /// <returns>The match.</returns>
-    private static PdfTextMatch MakeMatch(PageTextStream stream, int start, int end, string replacement, PdfTextEditOptions options)
+    /// <returns>The match, or <see langword="null"/> for a gap with no glyphs or a range crossing a form boundary.</returns>
+    private static PdfTextMatch? MakeMatch(PageTextStream stream, int start, int end, string replacement, PdfTextEditOptions options)
     {
         var text = stream.Text[start..end];
         var parts = FindParts(stream, start, end, out var bounds);
+        if (parts.Count == 0)
+        {
+            return null;
+        }
+
         var size = PdfPageContentTextReplacement.GetSize(parts[0].Text);
         var issue = FindIssue(stream, start, end, parts, options);
         if (issue == PdfTextEditIssue.None)
@@ -150,7 +159,7 @@ public static class PdfTextSearchEditing
             issue = FitWidth(stream, end, parts, replacement, options, ref size);
         }
 
-        return new(text, bounds, parts, size, issue, issue == PdfTextEditIssue.None ? null : Describe(issue)) { Form = parts[0].Text.Owner!.FormObject };
+        return new(text, bounds, parts, size, issue, issue == PdfTextEditIssue.None ? null : Describe(issue)) { Form = parts[0].Text.RequireOwner().FormObject };
     }
 
     /// <summary>Groups a range's characters into the glyphs of each text object, and finds their boxes together.</summary>
@@ -169,13 +178,19 @@ public static class PdfTextSearchEditing
             var source = stream.Sources[i];
             if (source.Text is not { } text)
             {
+                if (stream.Text[i] == '\0')
+                {
+                    parts.Clear();
+                    return parts;
+                }
+
                 continue;
             }
 
             var box = text.Glyphs[source.Glyph].Box;
             bounds = any ? new(Math.Min(bounds.Left, box.Left), Math.Min(bounds.Bottom, box.Bottom), Math.Max(bounds.Right, box.Right), Math.Max(bounds.Top, box.Top)) : box;
             any = true;
-            if (parts.Count > 0 && ReferenceEquals(parts[^1].Text, text))
+            if (parts.Count > 0 && ReferenceEquals(parts[^1].Text, text) && source.Glyph <= parts[^1].FirstGlyph + parts[^1].GlyphCount)
             {
                 var last = parts[^1];
                 parts[^1] = last with { GlyphCount = source.Glyph - last.FirstGlyph + 1 };
@@ -227,7 +242,7 @@ public static class PdfTextSearchEditing
     /// <returns><see cref="PdfTextEditIssue.Overflow"/> when it does not fit, else <see cref="PdfTextEditIssue.None"/>.</returns>
     private static PdfTextEditIssue FitWidth(PageTextStream stream, int end, List<PdfTextMatchPart> parts, string replacement, PdfTextEditOptions options, ref float size)
     {
-        var followed = end < stream.Text.Length && stream.Text[end] != '\n';
+        var followed = end < stream.Text.Length && stream.Text[end] is not ('\n' or '\0');
         if (!followed || replacement.Length == 0 || options.Overflow == PdfTextOverflow.Allow)
         {
             return PdfTextEditIssue.None;
@@ -287,9 +302,17 @@ public static class PdfTextSearchEditing
     {
         foreach (var part in match.Parts)
         {
-            if (part.Text.IsDeleted || part.Text.IsGlyphRemoved(part.FirstGlyph))
+            if (part.Text.IsDeleted)
             {
                 return true;
+            }
+
+            for (var glyph = part.FirstGlyph; glyph < part.FirstGlyph + part.GlyphCount; glyph++)
+            {
+                if (part.Text.IsGlyphRemoved(glyph))
+                {
+                    return true;
+                }
             }
         }
 

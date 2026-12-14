@@ -44,7 +44,7 @@ internal sealed class SkiaFontFace : IPdfFontFace
     internal SkiaFontFace(SKTypeface typeface, int weight, bool italic)
     {
         _typeface = typeface;
-        FamilyName = typeface.FamilyName ?? string.Empty;
+        FamilyName = typeface.FamilyName;
         Weight = typeface.FontWeight;
         Italic = typeface.FontSlant != SKFontStyleSlant.Upright;
         _font = new(typeface, GlyphUnits)
@@ -129,7 +129,7 @@ internal sealed class SkiaFontFace : IPdfFontFace
             }
 
             using var path = _font.GetGlyphPath((ushort)glyph);
-            return path is null ? null : SkiaFontOutline.Convert(path);
+            return SkiaFontOutline.Convert(path);
         }
     }
 

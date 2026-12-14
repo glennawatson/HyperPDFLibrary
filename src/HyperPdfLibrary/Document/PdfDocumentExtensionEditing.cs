@@ -2,7 +2,6 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using System.Text;
 using HyperPdfLibrary.Editing;
 using HyperPdfLibrary.Extensions;
 using HyperPdfLibrary.Objects;
@@ -64,7 +63,7 @@ public static class PdfDocumentExtensionEditing
             throw new ArgumentException("The base version is not a version such as \"1.7\".", nameof(extension));
         }
 
-        if (extension.Prefix.Length == 0 || extension.ExtensionLevel < 0 || !IsNameText(extension.Prefix))
+        if (string.IsNullOrEmpty(extension.Prefix) || extension.ExtensionLevel < 0 || !IsNameText(extension.Prefix))
         {
             throw new ArgumentException("The prefix is empty or not a name, or the level is negative.", nameof(extension));
         }
@@ -111,7 +110,7 @@ public static class PdfDocumentExtensionEditing
             }
         }
 
-        return Encoding.ASCII.GetByteCount(text) == text.Length;
+        return text.Length <= PdfLimits.MaxNameLength;
     }
 
     /// <summary>The arguments of a declaration.</summary>

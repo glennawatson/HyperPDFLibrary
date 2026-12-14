@@ -340,6 +340,16 @@ public sealed class Type1ProgramTests
         await Assert.That(() => Type1Program.TryParse(font, out _)).Throws<PdfException>();
     }
 
+    /// <summary>Builds the same outlines in binary, hexadecimal and segmented font files.</summary>
+    /// <returns>The three font files.</returns>
+    internal static byte[][] EncodedFiles() => [BuildBinaryFont(), BuildHexFont(), BuildPfbFont()];
+
+    /// <summary>Wraps clear Type 1 dictionary and charstring bytes in an encrypted font file.</summary>
+    /// <param name="header">The clear dictionary and eexec marker.</param>
+    /// <param name="secret">The decrypted private dictionary.</param>
+    /// <returns>The binary font file.</returns>
+    internal static byte[] EncryptedFont(byte[] header, byte[] secret) => [.. header, .. Encrypt([.. new byte[RandomPrefix], .. secret], EexecKey)];
+
     /// <summary>Parses a font.</summary>
     /// <param name="data">The font bytes.</param>
     /// <returns>The program.</returns>

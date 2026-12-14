@@ -8,6 +8,7 @@ using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Xml;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Security;
 
@@ -110,14 +111,14 @@ internal static class AdeptLicenseSignature
     internal static bool Verify(RSA key, ReadOnlySpan<byte> digest, ReadOnlySpan<byte> signature)
     {
         var publicKey = key.ExportParameters(false);
-        var modulus = publicKey.Modulus!;
+        var modulus = Required.Value(publicKey.Modulus);
         if (signature.Length != modulus.Length || signature.SequenceCompareTo(modulus) >= 0)
         {
             return false;
         }
 
         // ADEPT uses PKCS #1 type-1 padding with the bare digest in place of an ASN.1 DigestInfo.
-        var value = BigInteger.ModPow(new(signature, true, true), new(publicKey.Exponent!, true, true), new(modulus, true, true));
+        var value = BigInteger.ModPow(new(signature, true, true), new(Required.Value(publicKey.Exponent), true, true), new(modulus, true, true));
         var block = value.ToByteArray(isUnsigned: true, isBigEndian: true);
         var separator = block.Length - digest.Length - 1;
         return block.Length == modulus.Length - 1
@@ -133,7 +134,7 @@ internal static class AdeptLicenseSignature
     /// <param name="reader">The licence inside an element.</param>
     /// <param name="cancellationToken">Cancels hashing.</param>
     /// <returns>Whether there is child content.</returns>
-    /// <exception cref="PdfException">The XML body ended unexpectedly.</exception>
+    /// <exception cref="XmlException">The XML body ended unexpectedly.</exception>
     private static bool ReadBody(IncrementalHash hash, XmlReader reader, CancellationToken cancellationToken)
     {
         var hasContent = false;
@@ -141,26 +142,16 @@ internal static class AdeptLicenseSignature
         {
             cancellationToken.ThrowIfCancellationRequested();
             hasContent = true;
-            switch (reader.NodeType)
+
+            // MoveToContent stops only at elements, text and CDATA here: DTDs are refused, so there are no entities.
+            if (reader.NodeType == XmlNodeType.Element)
             {
-                case XmlNodeType.Element:
-                {
-                    _ = ReadElement(hash, reader, cancellationToken);
-                    break;
-                }
-
-                case XmlNodeType.Text or XmlNodeType.CDATA:
-                {
-                    AppendText(hash, reader.Value);
-                    _ = reader.Read();
-                    break;
-                }
-
-                default:
-                {
-                    throw new PdfException(PdfError.Security, "The signed ADEPT text is incomplete.");
-                }
+                _ = ReadElement(hash, reader, cancellationToken);
+                continue;
             }
+
+            AppendText(hash, reader.Value);
+            _ = reader.Read();
         }
 
         return hasContent;

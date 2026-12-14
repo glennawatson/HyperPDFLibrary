@@ -4,6 +4,7 @@
 
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Export;
+using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Structure.Tagged;
 
 namespace HyperPdfLibrary.Composition;
@@ -30,6 +31,7 @@ public static class PdfCompositionReader
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(styles);
         var settings = options ?? PdfReconstructionOptions.Default;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(settings.MaximumTableColumns, nameof(options));
         var builder = new CompositionBuilder(settings);
         var pages = new PageWindow(document, null, PdfReadingStructure.Read);
         var setup = settings.Setup;
@@ -38,7 +40,7 @@ public static class PdfCompositionReader
             var page = pages.Current;
 
             // Pages read without text recognition always have content, sized as the page, which reading never leaves empty.
-            var content = page.Content!;
+            var content = Required.Value(page.Content);
             setup ??= new() { Size = new(content.Width, content.Height) };
             var blocks = SemanticBlocks.Read(page, pages.Context);
             for (var i = 0; i < blocks.Count; i++)

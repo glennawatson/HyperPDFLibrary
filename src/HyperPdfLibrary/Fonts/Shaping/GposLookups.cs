@@ -132,7 +132,7 @@ internal static class GposLookups
     {
         x = 0;
         y = 0;
-        if (offset <= 0)
+        if (offset <= 0 || offset > table.Length - AnchorY - FontBytes.U16Size)
         {
             return false;
         }

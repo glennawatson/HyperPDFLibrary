@@ -32,7 +32,7 @@ internal abstract record DrawCommand(StructNode? Node, PdfArtifactKind Artifact)
     /// <param name="low">One height.</param>
     /// <param name="high">The other height.</param>
     /// <returns>The y.</returns>
-    internal static float Between(float low, float high) => (low + high) * Half;
+    internal static float Between(float low, float high) => (float)(((double)low + high) * Half);
 
     /// <summary>Writes the command to a page.</summary>
     /// <param name="canvas">The page.</param>

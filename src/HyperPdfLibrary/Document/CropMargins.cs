@@ -40,8 +40,8 @@ internal readonly record struct CropMargins(float Left, float Top, float Right, 
         }
 
         PdfPageImporter.GetDisplayedSize(page.CropBox, page.Rotation, out var width, out var height);
-        var shown = new Vector2(Left, Bottom);
-        var far = new Vector2(width - Right, height - Top);
+        var shown = new Vector2(Left / page.UserUnit, Bottom / page.UserUnit);
+        var far = new Vector2(width - (Right / page.UserUnit), height - (Top / page.UserUnit));
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(far.X, shown.X, nameof(Right));
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(far.Y, shown.Y, nameof(Top));
         var toUser = PdfPageStamping.ToUserSpace(Matrix3x2.Identity, page);

@@ -174,7 +174,7 @@ public static class PdfDocumentPruning
         PdfDocumentPruning.FindOutlineEntries(document, deleted, strip, unlink);
         foreach (var id in strip)
         {
-            var copy = transaction.CloneDictionary(id)!;
+            var copy = transaction.RequireClone(id);
             _ = copy.Remove(KnownName.Dest);
             _ = copy.Remove(KnownName.A);
             transaction.Replace(id, PdfValue.FromDictionary(copy));
@@ -192,11 +192,8 @@ public static class PdfDocumentPruning
     /// <param name="id">The entry.</param>
     private static void UnlinkOutlineEntry(PdfDocument document, PdfEditTransaction transaction, PdfObjectId id)
     {
-        if (StoreReading.GetDictionary(document.Objects, id) is not { } entry)
-        {
-            return;
-        }
-
+        // Every entry unlinked was read as a dictionary, and is unlinked once; pruning writes only dictionaries over objects.
+        var entry = Required.Value(StoreReading.GetDictionary(document.Objects, id));
         var previous = entry.GetRaw(KnownName.Prev);
         var next = entry.GetRaw(KnownName.Next);
         PdfDocumentPruning.SetLink(transaction, previous.AsReference(), KnownName.Next, next);
@@ -264,111 +261,67 @@ public static class PdfDocumentPruning
     /// <param name="deleted">The object numbers of the deleted pages.</param>
     private static void PruneDestsTree(PdfDocument document, PdfEditTransaction transaction, HashSet<int> deleted)
     {
-        var namesRaw = document.Catalog.GetRaw(KnownName.Names);
-        var rootRaw = StoreReading.Resolve(document.Objects, namesRaw).AsDictionary()?.GetRaw(KnownName.Dests) ?? default;
-        var visited = new HashSet<int>();
-        var pending = new Stack<OutlineVisit>();
-        pending.Push(new(rootRaw, 0));
-        while (pending.TryPop(out var visit))
+        var root = document.Catalog.GetDictionary(KnownName.Names)?.GetDictionary(KnownName.Dests);
+        if (root is null)
         {
-            if (PdfDocumentPruning.ReadTreeNode(document, visit, visited) is not { } node)
+            return;
+        }
+
+        var kept = new List<NameTreeEntry>();
+        var removed = false;
+        var visited = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
+        var pending = new Stack<PdfDictionary>();
+        pending.Push(root);
+        while (pending.TryPop(out var node))
+        {
+            if (!visited.Add(node))
             {
                 continue;
             }
 
-            if (PdfDocumentPruning.FilterLeaf(document, node, deleted) is { } filtered)
-            {
-                PdfDocumentPruning.WriteTreeNode(document, transaction, visit, filtered, namesRaw);
-            }
-
+            removed |= CollectSurvivors(document, node.GetArray(KnownName.Names), deleted, kept);
             var kids = node.GetArray(KnownName.Kids);
-            for (var i = 0; kids is not null && i < kids.Count; i++)
+            for (var i = (kids?.Count ?? 0) - 1; i >= 0; i--)
             {
-                pending.Push(new(kids.GetRaw(i), visit.Depth + 1));
+                if (Required.Value(kids).GetDictionary(i) is { } child)
+                {
+                    pending.Push(child);
+                }
             }
         }
+
+        if (!removed)
+        {
+            return;
+        }
+
+        // The deletion can change limits at every level and can empty a child altogether.
+        var edits = new PdfObjectEdits(transaction, document.Objects);
+        PdfNameTreeEditing.ReplaceEntries(edits, KnownName.Dests, kept, CancellationToken.None);
+        edits.Flush();
     }
 
-    /// <summary>Reads a name tree node once, within the depth limit.</summary>
+    /// <summary>Collects the pairs in a leaf whose destination survives the deletion.</summary>
     /// <param name="document">The document.</param>
-    /// <param name="visit">The node as reached.</param>
-    /// <param name="visited">The indirect nodes already read.</param>
-    /// <returns>The node, or <see langword="null"/>.</returns>
-    private static PdfDictionary? ReadTreeNode(
-        PdfDocument document,
-        in OutlineVisit visit,
-        HashSet<int> visited) =>
-        visit.Depth >= PdfLimits.MaxPageTreeDepth
-        || (visit.Entry.IsReference
-        && !visited.Add(visit.Entry.AsReference().Number)) ? null : StoreReading.Resolve(
-        document.Objects,
-        visit.Entry).AsDictionary();
-
-    /// <summary>Copies a name tree node without the pairs that lead to deleted pages.</summary>
-    /// <param name="document">The document.</param>
-    /// <param name="node">The node.</param>
+    /// <param name="pairs">The leaf's names and destinations.</param>
     /// <param name="deleted">The object numbers of the deleted pages.</param>
-    /// <returns>The filtered copy, or <see langword="null"/> when nothing was removed.</returns>
-    private static PdfDictionary? FilterLeaf(PdfDocument document, PdfDictionary node, HashSet<int> deleted)
+    /// <param name="kept">Receives names and their original, unresolved destination values.</param>
+    /// <returns>Whether a destination was removed.</returns>
+    private static bool CollectSurvivors(PdfDocument document, PdfArray? pairs, HashSet<int> deleted, List<NameTreeEntry> kept)
     {
-        if (node.GetArray(KnownName.Names) is not { } pairs)
-        {
-            return null;
-        }
-
-        var kept = new PdfArray(document.Objects, pairs.Count);
-        for (var i = 0; i + 1 < pairs.Count; i += PdfDocumentPruning.NamePairLength)
+        var removed = false;
+        for (var i = 0; pairs is not null && i + 1 < pairs.Count; i += NamePairLength)
         {
             if (PdfDocumentPruning.LeadsToDeleted(document, pairs.GetRaw(i + 1), deleted, false))
             {
+                removed = true;
                 continue;
             }
 
-            kept.Add(pairs.GetRaw(i));
-            kept.Add(pairs.GetRaw(i + 1));
+            kept.Add(new(pairs.Get(i), pairs.GetRaw(i + 1)));
         }
 
-        if (kept.Count == pairs.Count - (pairs.Count % PdfDocumentPruning.NamePairLength))
-        {
-            return null;
-        }
-
-        var copy = node.Clone();
-        copy.Set(KnownName.Names, PdfValue.FromArray(kept));
-        return copy;
-    }
-
-    /// <summary>Stores a filtered name tree node: in place when indirect, or through /Names when it is the direct root.</summary>
-    /// <param name="document">The document.</param>
-    /// <param name="transaction">The transaction.</param>
-    /// <param name="visit">The node as reached.</param>
-    /// <param name="filtered">The filtered node.</param>
-    /// <param name="namesRaw">The catalog's /Names entry.</param>
-    private static void WriteTreeNode(PdfDocument document, PdfEditTransaction transaction, in OutlineVisit visit, PdfDictionary filtered, PdfValue namesRaw)
-    {
-        if (visit.Entry.IsReference)
-        {
-            transaction.Replace(visit.Entry.AsReference(), PdfValue.FromDictionary(filtered));
-            return;
-        }
-
-        // Only the root can be direct and reachable here without its holder; deeper direct kids are left as they are.
-        if (visit.Depth != 0 || StoreReading.Resolve(document.Objects, namesRaw).AsDictionary() is not { } names)
-        {
-            return;
-        }
-
-        var namesCopy = names.Clone();
-        namesCopy.Set(KnownName.Dests, PdfValue.FromDictionary(filtered));
-        if (namesRaw.IsReference)
-        {
-            transaction.Replace(namesRaw.AsReference(), PdfValue.FromDictionary(namesCopy));
-            return;
-        }
-
-        var catalog = document.Catalog.Clone();
-        catalog.Set(KnownName.Names, PdfValue.FromDictionary(namesCopy));
-        PdfPageTreeWriter.ReplaceCatalog(transaction, document.Objects, catalog);
+        return removed;
     }
 
     /// <summary>An outline entry or name tree node waiting to be visited.</summary>

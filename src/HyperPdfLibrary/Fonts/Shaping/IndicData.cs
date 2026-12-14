@@ -151,11 +151,7 @@ internal static class IndicData
     /// <summary>Determines whether a consonant takes a below-base or post-base form after a virama, so it is not the base of the syllable.</summary>
     /// <param name="codePoint">The consonant.</param>
     /// <returns><see langword="true"/> for ra, and in Bengali also ya, which become subjoined signs.</returns>
-    internal static bool IsSubjoiningConsonant(int codePoint)
-    {
-        var offset = codePoint & OffsetMask;
-        return offset == RaOffset || ((codePoint & BlockMask) == Bengali && offset == YaOffset);
-    }
+    internal static bool IsSubjoiningConsonant(int codePoint) => IsRa(codePoint) || codePoint == Bengali + YaOffset;
 
     /// <summary>Splits a two-part vowel sign into its parts, as the font needs them when it has no glyph for the whole sign.</summary>
     /// <param name="codePoint">The vowel sign.</param>
@@ -225,13 +221,17 @@ internal static class IndicData
     /// <param name="block">The start of the block.</param>
     /// <param name="offset">The sign's place in the block.</param>
     /// <returns><see langword="true"/> for the signs that precede the consonant.</returns>
-    private static bool IsMatraBefore(int block, int offset) => block switch
+    private static bool IsMatraBefore(int block, int offset)
     {
-        Devanagari or Gurmukhi => offset == SignIOffset,
-        Bengali => offset == SignIOffset || offset is BengaliSignEOffset or LastPreSignOffset,
-        Tamil or Malayalam => offset is >= SignEOffset and <= LastPreSignOffset,
-        _ => false,
-    };
+        if (block is Devanagari or Gurmukhi)
+        {
+            return offset == SignIOffset;
+        }
+
+        return block == Bengali
+            ? offset is SignIOffset or BengaliSignEOffset or LastPreSignOffset
+            : block is Tamil or Malayalam && offset is >= SignEOffset and <= LastPreSignOffset;
+    }
 
     /// <summary>A two-part vowel sign and its parts.</summary>
     /// <param name="Sign">The vowel sign.</param>

@@ -71,9 +71,20 @@ internal static class InlineImageSize
             return false;
         }
 
-        var rowBytes = ((fields.Width * components * bits) + ByteBits - 1) / ByteBits;
+        var pixelBits = components * bits;
+        if (fields.Width > MaxLength * ByteBits / pixelBits)
+        {
+            return false;
+        }
+
+        var rowBytes = ((fields.Width * pixelBits) + ByteBits - 1) / ByteBits;
+        if (fields.Height > MaxLength / rowBytes)
+        {
+            return false;
+        }
+
         length = rowBytes * fields.Height;
-        return length <= MaxLength;
+        return true;
     }
 
     /// <summary>Reads the size-related entries; an abbreviated key beats the full key for the same entry (ISO 32000-2 §8.9.7), so the full one is read and dropped.</summary>
@@ -221,9 +232,10 @@ internal static class InlineImageSize
     /// <param name="fields">The fields.</param>
     private static void ReadArray(ref PdfLexer lexer, InlineKey key, ref Fields fields)
     {
-        if (key == InlineKey.ColorSpace && lexer.Next() == PdfTokenKind.Name)
+        var first = lexer;
+        if (key == InlineKey.ColorSpace && first.Next() == PdfTokenKind.Name)
         {
-            fields.Components = ComponentsOf(lexer.Lexeme);
+            fields.Components = ComponentsOf(first.Lexeme);
         }
 
         SkipComposite(ref lexer);

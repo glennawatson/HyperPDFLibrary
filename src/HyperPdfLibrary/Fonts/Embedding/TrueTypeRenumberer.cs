@@ -64,13 +64,13 @@ internal static class TrueTypeRenumberer
     {
         var glyf = font.Table(SfntTags.Glyf);
         var head = font.Table(SfntTags.Head);
-        var longLoca = head.Length >= HeadSize && BinaryPrimitives.ReadInt16BigEndian(head[HeadLocaFormat..]) == 1;
-        var count = Math.Max(facts.GlyphCount, 0);
-        if (count == 0)
+        var count = facts.GlyphCount;
+        if (count <= 0 || head.Length < HeadSize || font.Table(SfntTags.Hhea).Length < HheaSize || font.Table(SfntTags.Maxp).Length < MaxpGlyphs + FontBytes.U16Size)
         {
             return null;
         }
 
+        var longLoca = BinaryPrimitives.ReadInt16BigEndian(head[HeadLocaFormat..]) == 1;
         var offsets = ArrayPool<int>.Shared.Rent(count + 1);
         var order = ScratchList<int>.Rent(ref state.GlyphOrder, shown.Length + 1);
         try
@@ -188,8 +188,8 @@ internal static class TrueTypeRenumberer
             entries.Add(new(SfntTags.Glyf, newGlyf));
             entries.Add(new(SfntTags.Loca, loca));
             entries.Add(new(SfntTags.Head, HeadTable(font)));
-            entries.Add(new(SfntTags.Hhea, Header(font, SfntTags.Hhea, HheaMetricCount, order.Count, HheaSize)));
-            entries.Add(new(SfntTags.Maxp, Header(font, SfntTags.Maxp, MaxpGlyphs, order.Count, 0)));
+            entries.Add(new(SfntTags.Hhea, Header(font, SfntTags.Hhea, HheaMetricCount, order.Count)));
+            entries.Add(new(SfntTags.Maxp, Header(font, SfntTags.Maxp, MaxpGlyphs, order.Count)));
             entries.Add(new(SfntTags.Hmtx, Metrics(font, facts, order)));
             foreach (var tag in Tables)
             {
@@ -217,7 +217,7 @@ internal static class TrueTypeRenumberer
     /// <returns>The new /head.</returns>
     private static byte[] HeadTable(SfntFont font)
     {
-        var table = Header(font, SfntTags.Head, HeadLocaFormat, 1, HeadSize);
+        var table = Header(font, SfntTags.Head, HeadLocaFormat, 1);
         table.AsSpan(SfntTags.HeadChecksumAdjustment, sizeof(uint)).Clear();
         return table;
     }
@@ -227,16 +227,11 @@ internal static class TrueTypeRenumberer
     /// <param name="tag">The table.</param>
     /// <param name="offset">The offset of the field.</param>
     /// <param name="value">The value to write.</param>
-    /// <param name="minimum">The smallest table size to accept, or zero.</param>
     /// <returns>The new table.</returns>
-    private static byte[] Header(SfntFont font, uint tag, int offset, int value, int minimum)
+    private static byte[] Header(SfntFont font, uint tag, int offset, int value)
     {
         var table = font.Table(tag).ToArray();
-        if (table.Length >= Math.Max(offset + FontBytes.U16Size, minimum))
-        {
-            BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(offset), (ushort)value);
-        }
-
+        BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(offset), (ushort)value);
         return table;
     }
 

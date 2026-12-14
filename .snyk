@@ -5,7 +5,7 @@ exclude:
     # The one place that computes SHA-1. PDF and CMS standards fix it there: the public-key file key
     # (ISO 32000 7.6.5.3), VRI entry names (ISO 32000-2 12.8.4.3) and SHA-1 signatures in existing files.
     # Nothing in it hashes a password.
-    - src/Shared/Cms/Sha1Digest.cs
-    # The one place the tests make P-256 ECDSA keys. PDF fixes elliptic curve signatures and ECDH recipients
-    # (ISO 32000-2 12.8 and 7.6.5) and has no post-quantum alternative, so the tests must use them.
-    - src/tests/HyperPdfLibrary.Tests/Security/P256TestKeys.cs
+    - src/HyperPdfLibrary/Cms/Sha1Digest.cs
+    # Where the tests and benchmarks make their signing and recipient keys. PDF fixes RSA and elliptic curve signatures and
+    # recipients (ISO 32000-2 12.8 and 7.6.5), ADEPT licences fix RSA, and neither has a post-quantum alternative.
+    - src/tests/HyperPdfLibrary.TestAssets/PdfTestKeys.cs

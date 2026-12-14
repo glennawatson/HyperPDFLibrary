@@ -75,7 +75,7 @@ internal sealed class StructureRoleMapper
             uri = space.GetText(_names.NS) ?? string.Empty;
         }
 
-        return uri!;
+        return Required.Value(uri);
     }
 
     /// <summary>Follows the role maps from a type to a standard one.</summary>
@@ -138,7 +138,7 @@ internal sealed class StructureRoleMapper
     /// <returns><see langword="true"/> when a map applied.</returns>
     private bool MapInNamespace(ref PdfName type, ref PdfDictionary? space)
     {
-        var target = space?.GetDictionary(_names.RoleMapNS)?.Get(type) ?? default;
+        var target = Required.Value(space).GetDictionary(_names.RoleMapNS)?.Get(type) ?? default;
         if (target.TryGetName(out var mapped))
         {
             // A bare name maps into the default (PDF 1.7) namespace.

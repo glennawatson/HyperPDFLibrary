@@ -96,7 +96,7 @@ internal sealed class U3dLightRig
         }
 
         var vector = light.Kind == U3dLightKind.Directional
-            ? -Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitY, world))
+            ? -Vector3.TransformNormal(Vector3.UnitY, world)
             : world.Translation;
         _sources.Add(new(light.Kind, color, vector, light.Attenuation));
     }

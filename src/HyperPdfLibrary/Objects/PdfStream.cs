@@ -40,7 +40,7 @@ public sealed class PdfStream
     {
         ArgumentNullException.ThrowIfNull(dictionary);
         ArgumentNullException.ThrowIfNull(buffer);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)offset + (uint)length, (uint)buffer.Length);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((ulong)(uint)offset + (uint)length, (ulong)buffer.Length);
         Dictionary = dictionary;
         _buffer = buffer;
         _offset = offset;
@@ -54,7 +54,7 @@ public sealed class PdfStream
     /// <param name="data">The encoded data.</param>
     public PdfStream(PdfDictionary dictionary, byte[] data)
         : this(dictionary, data, 0, data?.Length ?? 0, default, false) =>
-        dictionary.Set(KnownName.Length, PdfValue.FromInteger(data!.Length));
+        dictionary.Set(KnownName.Length, PdfValue.FromInteger(Required.Value(data).Length));
 
     /// <summary>Initializes a new instance of the <see cref="PdfStream"/> class over a range of a file.</summary>
     /// <param name="dictionary">The stream dictionary.</param>
@@ -67,7 +67,9 @@ public sealed class PdfStream
     {
         ArgumentNullException.ThrowIfNull(dictionary);
         ArgumentNullException.ThrowIfNull(source);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(offset + length, source.Length);
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((long)length, source.Length - offset, nameof(length));
         Dictionary = dictionary;
         _source = source;
         _offset = offset;
@@ -98,7 +100,7 @@ public sealed class PdfStream
     /// <returns>The lease over the data.</returns>
     /// <exception cref="ObjectDisposedException">The document's file has been released.</exception>
     public PdfByteLease LeaseRawData() =>
-        _buffer is not null ? new(_buffer.AsSpan((int)_offset, RawLength)) : _source!.Lease(_offset, RawLength);
+        _buffer is not null ? new(_buffer.AsSpan((int)_offset, RawLength)) : Required.Value(_source).Lease(_offset, RawLength);
 
     /// <summary>Copies the encoded (and possibly encrypted) data into a new array.</summary>
     /// <returns>The data.</returns>
@@ -162,7 +164,7 @@ public sealed class PdfStream
     /// <returns><see langword="true"/> when the data is in an array.</returns>
     internal bool TryGetArray(out ArraySegment<byte> segment)
     {
-        var array = _buffer ?? _source?.WholeArray;
+        var array = _buffer ?? Required.Value(_source).WholeArray;
         segment = array is null ? default : new(array, (int)_offset, RawLength);
         return array is not null;
     }
@@ -184,7 +186,7 @@ public sealed class PdfStream
         var read = 0;
         for (var offset = 0; offset < bytes.Length; offset += read)
         {
-            read = await self._source!.ReadAsync(self._offset + offset, bytes.AsMemory(offset), cancellationToken).ConfigureAwait(false);
+            read = await Required.Value(self._source).ReadAsync(self._offset + offset, bytes.AsMemory(offset), cancellationToken).ConfigureAwait(false);
             if (read == 0)
             {
                 throw new EndOfStreamException("The stream ended before its recorded length.");

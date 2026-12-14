@@ -24,8 +24,8 @@ internal sealed class PdfCarryDestinations
     /// <summary>The context.</summary>
     private readonly PdfCarryContext _context;
 
-    /// <summary>The new name of each source name that was carried; an empty array for one that was dropped.</summary>
-    private readonly Dictionary<byte[], byte[]> _names = [with(ByteArrayComparer.Instance)];
+    /// <summary>The new spelling of each carried name, or null when its destination was dropped.</summary>
+    private readonly Dictionary<byte[], byte[]?> _names = [with(ByteArrayComparer.Instance)];
 
     /// <summary>The named destinations carried, with their new names.</summary>
     private readonly List<NameTreeEntry> _added = [];
@@ -72,7 +72,7 @@ internal sealed class PdfCarryDestinations
         var value = StoreReading.Resolve(_context.Source, raw);
         return value.Kind switch
         {
-            PdfKind.Array => IsLive(value.AsArray()!) ? raw : default,
+            PdfKind.Array => IsLive(value.RequireArray()) ? raw : default,
             PdfKind.Name => RewriteName(_context.Source.Names.GetSpelling(value.AsName()).ToArray()),
             PdfKind.String => RewriteName(value.AsStringBytes().ToArray()),
             _ => default,
@@ -231,14 +231,14 @@ internal sealed class PdfCarryDestinations
     {
         if (_names.TryGetValue(key, out var known))
         {
-            return known.Length == 0 ? default : PdfValue.FromString(known);
+            return known is null ? default : PdfValue.FromString(known);
         }
 
         var destination = FindSource(key);
         var target = destination.AsDictionary() is { } wrapper ? wrapper.Get(KnownName.D) : destination;
         if (target.AsArray() is not { } array || !IsLive(array))
         {
-            _names[key] = [];
+            _names[key] = null;
             return default;
         }
 
@@ -270,11 +270,11 @@ internal sealed class PdfCarryDestinations
 
         var catalog = _context.Catalog;
         _used = PdfNameTreeMerge.GetNames(catalog.GetDictionary(KnownName.Names)?.GetDictionary(KnownName.Dests));
-        if (catalog.GetDictionary(KnownName.Dests) is { } legacy && _context.TargetStore is { } store)
+        if (catalog.GetDictionary(KnownName.Dests) is { } legacy)
         {
             for (var i = 0; i < legacy.Count; i++)
             {
-                _ = _used.Add(PdfCarryText.Key(store.Names.GetSpelling(legacy.GetKeyAt(i))));
+                _ = _used.Add(PdfCarryText.Key(_context.Sink.TargetNames.GetSpelling(legacy.GetKeyAt(i))));
             }
         }
 

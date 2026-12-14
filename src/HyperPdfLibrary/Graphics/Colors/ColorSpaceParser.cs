@@ -4,6 +4,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using System.Text;
 using HyperPdfLibrary.Graphics.Functions;
 using HyperPdfLibrary.Objects;
 
@@ -96,7 +97,7 @@ internal static class ColorSpaceParser
         {
             var family = name.ToKnownName();
             var device = Device(family, context);
-            return device is null ? ParseResource(name, resources, depth, context) : ApplyDefault(device, family, resources, depth, context);
+            return device is null ? ParseResource(name, resources, depth, context) : ApplyDefault(device, resources, depth, context);
         }
 
         var array = value.AsArray();
@@ -105,14 +106,13 @@ internal static class ColorSpaceParser
 
     /// <summary>Replaces a device space with the resources' /DefaultGray, /DefaultRGB or /DefaultCMYK space when one fits.</summary>
     /// <param name="device">The device space (or Pattern).</param>
-    /// <param name="family">The family name that selected it.</param>
     /// <param name="resources">The /ColorSpace resource dictionary, or <see langword="null"/>.</param>
     /// <param name="depth">The nesting depth.</param>
     /// <param name="context">The output-intent substitutions and default-space recursion state.</param>
     /// <returns>The default space, or <paramref name="device"/>.</returns>
-    private static PdfColorSpace ApplyDefault(PdfColorSpace device, KnownName family, PdfDictionary? resources, int depth, ParseContext context)
+    private static PdfColorSpace ApplyDefault(PdfColorSpace device, PdfDictionary? resources, int depth, ParseContext context)
     {
-        var key = DefaultKey(family);
+        var key = DefaultKey(device.Components);
         if (resources is null || context.ParsingDefault || key.IsEmpty)
         {
             return device;
@@ -124,13 +124,13 @@ internal static class ColorSpaceParser
     }
 
     /// <summary>Gets the resource key of the default colour space for a device family.</summary>
-    /// <param name="family">The family name.</param>
+    /// <param name="components">The device space's component count, or zero for a coloured pattern.</param>
     /// <returns>The key's UTF-8 spelling, or empty for other families.</returns>
-    private static ReadOnlySpan<byte> DefaultKey(KnownName family) => family switch
+    private static ReadOnlySpan<byte> DefaultKey(int components) => components switch
     {
-        KnownName.DeviceGray or KnownName.G => "DefaultGray"u8,
-        KnownName.DeviceRGB or KnownName.RGB => "DefaultRGB"u8,
-        KnownName.DeviceCMYK or KnownName.CMYK => "DefaultCMYK"u8,
+        1 => "DefaultGray"u8,
+        PdfColorSpace.RgbComponents => "DefaultRGB"u8,
+        DeviceCmykColorSpace.ComponentCount => "DefaultCMYK"u8,
         _ => default,
     };
 
@@ -350,7 +350,7 @@ internal static class ColorSpaceParser
     private static SeparationColorSpace ParseSeparation(PdfArray array, PdfDictionary? resources, int depth, ParseContext context)
     {
         var name = array.GetName(FirstParameter);
-        return new(ParseTint(array, resources, depth, 1, context), IsNone(name, array.Owner), ColorantName(name, array.Owner));
+        return new(ParseTint(array, resources, depth, 1, context), name.Is(KnownName.NoneName), ColorantName(name, array.Owner));
     }
 
     /// <summary>Parses a DeviceN space.</summary>
@@ -372,7 +372,7 @@ internal static class ColorSpaceParser
         for (var i = 0; i < names.Count; i++)
         {
             var name = names.GetName(i);
-            allNone &= IsNone(name, names.Owner);
+            allNone &= name.Is(KnownName.NoneName);
             colorants[i] = ColorantName(name, names.Owner);
         }
 
@@ -383,8 +383,15 @@ internal static class ColorSpaceParser
     /// <param name="name">The name.</param>
     /// <param name="owner">The document whose name table spells the name.</param>
     /// <returns>The spelling; empty when the name is missing.</returns>
-    private static string ColorantName(PdfName name, PdfObjectStore? owner) =>
-        name.IsNone || owner is null ? string.Empty : owner.Names.GetString(name);
+    private static string ColorantName(PdfName name, PdfObjectStore? owner)
+    {
+        if (name.IsKnown)
+        {
+            return Encoding.UTF8.GetString(PdfNameTable.GetKnownSpelling(name.ToKnownName()));
+        }
+
+        return owner is null ? string.Empty : owner.Names.GetString(name);
+    }
 
     /// <summary>Parses the alternate space and tint transform of a Separation or DeviceN space.</summary>
     /// <param name="array">The array.</param>
@@ -406,13 +413,6 @@ internal static class ColorSpaceParser
     /// <returns><see langword="true"/> for the special families.</returns>
     private static bool IsSpecial(PdfColorSpace space) =>
         space.Kind is PdfColorSpaceKind.Pattern or PdfColorSpaceKind.Indexed or PdfColorSpaceKind.Separation or PdfColorSpaceKind.DeviceN;
-
-    /// <summary>Determines whether a colorant name is /None, which the library does not intern.</summary>
-    /// <param name="name">The name.</param>
-    /// <param name="owner">The document whose name table spells the name.</param>
-    /// <returns><see langword="true"/> for /None.</returns>
-    private static bool IsNone(PdfName name, PdfObjectStore? owner) =>
-        !name.IsNone && !name.IsKnown && owner is not null && owner.Names.NameEquals(name, "None"u8);
 
     /// <summary>The output-intent substitutions and default-space recursion state for one parse.</summary>
     /// <param name="Colors">The output-intent substitutions, or null.</param>

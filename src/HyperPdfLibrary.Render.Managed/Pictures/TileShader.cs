@@ -69,6 +69,11 @@ internal sealed class TileShader : IDisposable
         _drawn = null;
     }
 
+    /// <summary>Turns a length on the device into a number of pixels for the layer.</summary>
+    /// <param name="length">The length in device pixels.</param>
+    /// <returns>The pixels, at least one and no more than the layer may have.</returns>
+    internal static int PixelsOf(float length) => (int)Math.Clamp(MathF.Ceiling(length), 1, MaxCellPixels);
+
     /// <summary>Sets what the shader paints, drawing one period of the pattern when the layer does not hold it already.</summary>
     /// <param name="picture">The pattern's period, with the copies of the cell that reach into it.</param>
     /// <param name="tile">The period, in the pattern's space.</param>
@@ -79,13 +84,18 @@ internal sealed class TileShader : IDisposable
     {
         var width = MathF.Abs(tile.Right - tile.Left);
         var height = MathF.Abs(tile.Bottom - tile.Top);
-        if (width < Tiny || height < Tiny || !Matrix3x2.Invert(toDevice, out _toPattern))
+        if (width < Tiny || height < Tiny || !double.IsFinite((double)width + height) || !Matrix3x2.Invert(toDevice, out _toPattern))
         {
             return false;
         }
 
-        var horizontalScale = Vector2.TransformNormal(Vector2.UnitX, toDevice).Length();
-        var verticalScale = Vector2.TransformNormal(Vector2.UnitY, toDevice).Length();
+        if (!double.IsFinite((double)_toPattern.M11 + _toPattern.M12 + _toPattern.M21 + _toPattern.M22 + _toPattern.M31 + _toPattern.M32))
+        {
+            return false;
+        }
+
+        var horizontalScale = float.Hypot(toDevice.M11, toDevice.M12);
+        var verticalScale = float.Hypot(toDevice.M21, toDevice.M22);
         var periodPixelsAcross = width * horizontalScale;
         var periodPixelsDown = height * verticalScale;
         _filter = NeedsFilter(periodPixelsAcross) || NeedsFilter(periodPixelsDown);
@@ -146,11 +156,6 @@ internal sealed class TileShader : IDisposable
     /// <returns>Whether to filter it.</returns>
     private static bool NeedsFilter(float pixels) => pixels is > 1F and < SmallPeriod && MathF.Abs(pixels - MathF.Round(pixels)) > Tiny;
 
-    /// <summary>Turns a length on the device into a number of pixels for the layer.</summary>
-    /// <param name="length">The length in device pixels.</param>
-    /// <returns>The pixels, at least one and no more than the layer may have.</returns>
-    private static int PixelsOf(float length) => float.IsFinite(length) ? Math.Clamp((int)MathF.Ceiling(length), 1, MaxCellPixels) : 1;
-
     /// <summary>Checks whether the cached layer holds the period at the requested size.</summary>
     /// <param name="picture">The period recording.</param>
     /// <param name="tile">The full period.</param>
@@ -169,7 +174,7 @@ internal sealed class TileShader : IDisposable
     {
         var phase = position / period;
         var within = (phase - new Vector2(MathF.Floor(phase.X), MathF.Floor(phase.Y))) * period;
-        if (within.X >= _extent.X || within.Y >= _extent.Y)
+        if (!(within.X < _extent.X && within.Y < _extent.Y))
         {
             return 0;
         }

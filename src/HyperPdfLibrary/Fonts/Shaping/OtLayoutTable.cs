@@ -88,7 +88,7 @@ internal sealed class OtLayoutTable
     internal ReadOnlySpan<byte> Span => _data.Span;
 
     /// <summary>Gets a value indicating whether the table has lookups to apply.</summary>
-    internal bool IsPresent => _lookups != 0 && LookupCount > 0;
+    internal bool IsPresent => LookupCount > 0;
 
     /// <summary>Gets the number of lookups.</summary>
     internal int LookupCount => _lookups == 0 ? 0 : FontBytes.U16(_data.Span, _lookups);

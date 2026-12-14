@@ -75,7 +75,7 @@ internal sealed class RenderState
     /// <summary>Gets the element of a node, making it and its parents first when they do not exist yet.</summary>
     /// <param name="node">The node.</param>
     /// <returns>The element.</returns>
-    /// <exception cref="InvalidOperationException">The document is not tagged.</exception>
+    /// <exception cref="PdfException">The document is not tagged; only a tagged layout makes nodes.</exception>
     internal PdfTagElement GetElement(StructNode node)
     {
         if (node.Element is { } known)
@@ -83,7 +83,7 @@ internal sealed class RenderState
             return known;
         }
 
-        var tags = Creator.Tags ?? throw new InvalidOperationException("The document is not tagged.");
+        var tags = Required.Value(Creator.Tags);
         var parent = node.Parent is { } above ? GetElement(above) : tags.Root;
         node.Element = tags.AddElement(parent, node.Type, node.Options);
         return node.Element;

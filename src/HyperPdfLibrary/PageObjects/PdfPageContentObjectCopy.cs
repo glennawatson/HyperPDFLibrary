@@ -24,9 +24,6 @@ public static class PdfPageContentObjectCopy
     /// <summary>The least added to every edge of the form's box, in points.</summary>
     private const float PadMinimum = 1F;
 
-    /// <summary>The passes sharing resources makes: one to look for a clash and one to add.</summary>
-    private const int SharePasses = 2;
-
     /// <summary>The most objects whose deleted state is kept on the stack while one object is copied.</summary>
     private const int StackObjects = 512;
 
@@ -58,9 +55,8 @@ public static class PdfPageContentObjectCopy
         ArgumentNullException.ThrowIfNull(items);
         items = WholeSequences(content, items);
         SplitMarks(content, items, out var shared, out var owned);
-        SetArtifact(shared, true);
-        var bytes = RegenerateOnly(content, items);
-        SetArtifact(shared, false);
+        var bytes = RegenerateWithArtifacts(content, items, shared);
+        content.Pending.AddRange(content.Generated);
 
         // What the moved objects owned stays behind as empty artifacts, so the structure link is written once.
         SetArtifact(owned, true);
@@ -103,6 +99,7 @@ public static class PdfPageContentObjectCopy
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(item);
         var bytes = RegenerateAsArtifacts(content, item);
+        content.Pending.AddRange(content.Generated);
         var builder = default(PdfContentBuilder);
         try
         {
@@ -178,7 +175,8 @@ public static class PdfPageContentObjectCopy
         form.Set(KnownName.Subtype, PdfValue.FromName(KnownName.Form));
         var box = Pad(item);
         form.Set(KnownName.BBox, PdfValue.FromArray(PdfArray.FromNumbers(store, [box.Left, box.Bottom, box.Right, box.Top])));
-        form.Set(KnownName.Resources, PdfValue.FromDictionary(content.Resources?.Clone() ?? new PdfDictionary(store)));
+        var resources = PdfPageContentApplication.BuildResources(content, store) ?? content.Resources?.Clone() ?? new PdfDictionary(store);
+        form.Set(KnownName.Resources, PdfValue.FromDictionary(resources));
         return PdfPageContentApplication.CreateStream(form, bytes);
     }
 
@@ -306,33 +304,27 @@ public static class PdfPageContentObjectCopy
     /// <param name="content">The page content.</param>
     /// <param name="item">The object to keep.</param>
     /// <returns>The content stream data, not compressed.</returns>
-    private static byte[] RegenerateAsArtifacts(PdfPageContent content, PdfPageObject item)
-    {
-        var marks = content.Begins;
-        for (var i = 0; i < marks.Count; i++)
-        {
-            marks[i].SetArtifact(true);
-        }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static byte[] RegenerateAsArtifacts(PdfPageContent content, PdfPageObject item) => RegenerateWithArtifacts(content, [item], content.Begins);
 
+    /// <summary>Temporarily removes structure links for a copy without undoing earlier changes to other marks.</summary>
+    /// <param name="content">The content being copied.</param>
+    /// <param name="items">The objects to keep.</param>
+    /// <param name="marks">The sequences to write as artifacts.</param>
+    /// <returns>The selected objects' content bytes.</returns>
+    private static byte[] RegenerateWithArtifacts(PdfPageContent content, PdfPageObject[] items, List<PdfMark> marks)
+    {
+        var changed = marks.FindAll(static mark => !mark.IsArtifact);
+        SetArtifact(changed, true);
         try
         {
-            return RegenerateOnly(content, item);
+            return RegenerateOnly(content, items);
         }
         finally
         {
-            for (var i = 0; i < marks.Count; i++)
-            {
-                marks[i].SetArtifact(false);
-            }
+            SetArtifact(changed, false);
         }
     }
-
-    /// <summary>Writes the page's content with every object but one taken out, leaving the operators that set the state the object is drawn in.</summary>
-    /// <param name="content">The page content.</param>
-    /// <param name="item">The object to keep.</param>
-    /// <returns>The content stream data, not compressed.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static byte[] RegenerateOnly(PdfPageContent content, PdfPageObject item) => RegenerateOnly(content, [item]);
 
     /// <summary>Writes the page's content with every object but some taken out, leaving the operators that set the state the kept objects are drawn in.</summary>
     /// <param name="content">The page content.</param>
@@ -354,12 +346,19 @@ public static class PdfPageContentObjectCopy
             }
         }
 
+        var builder = default(PdfContentBuilder);
         try
         {
-            return PdfPageContentWriter.Regenerate(content);
+            content.Generated.Clear();
+            PdfPageContentWriter.WriteOriginalObjects(content, ref builder, PdfRegenerateMode.Preserve);
+
+            // A raw stream may end in an operator or a comment without a line ending.
+            builder.WriteRaw(PdfPageContentWriter.NewLine);
+            return builder.ToArray();
         }
         finally
         {
+            builder.Dispose();
             for (var i = 0; i < objects.Count; i++)
             {
                 if (!IsKept(keep, objects[i]) && !wasDeleted[i])

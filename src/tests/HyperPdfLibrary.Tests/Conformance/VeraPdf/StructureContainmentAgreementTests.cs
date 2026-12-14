@@ -4,18 +4,18 @@
 
 using System.Globalization;
 using System.Runtime.InteropServices;
-using HyperPdf.TestAssets;
 using HyperPdfLibrary.Accessibility;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Structure.Tagged;
+using HyperPdfLibrary.TestAssets;
 
 namespace HyperPdfLibrary.Tests.Conformance.VeraPdf;
 
 /// <summary>
-/// Compares the parent-child rules HyperPdf checks with veraPDF's own tagged PDF profiles (ISO 32000-1 and 32000-2 Annex L, and
+/// Compares the parent-child rules HyperPdfLibrary checks with veraPDF's own tagged PDF profiles (ISO 32000-1 and 32000-2 Annex L, and
 /// ISO/TS 32005 Table 5). For each parent type named by a rule, one small file holds a child of every type the profile mentions and
-/// a second holds each limited child twice; on every file, each rule HyperPdf checks must fail in HyperPdf exactly when it fails in
-/// veraPDF. Rules HyperPdf does not check are not compared. The profiles are veraPDF's profile files (CC BY 4.0), which the tests
+/// a second holds each limited child twice; on every file, each rule HyperPdfLibrary checks must fail in HyperPdfLibrary exactly when it fails in
+/// veraPDF. Rules HyperPdfLibrary does not check are not compared. The profiles are veraPDF's profile files (CC BY 4.0), which the tests
 /// read from the folder named by <see cref="VeraPdfValidator.ProfilesVariable"/>.
 /// </summary>
 [NotInParallel(nameof(VeraPdfValidator))]
@@ -30,8 +30,8 @@ public sealed class StructureContainmentAgreementTests
     /// <summary>The fewest rules that must be compared, so a profile with nothing to check cannot pass.</summary>
     private const int MinimumRules = 100;
 
-    /// <summary>Every rule HyperPdf checks fails or passes as it does in veraPDF on files that break one parent type at a time.</summary>
-    /// <param name="profile">The HyperPdf profile.</param>
+    /// <summary>Every rule HyperPdfLibrary checks fails or passes as it does in veraPDF on files that break one parent type at a time.</summary>
+    /// <param name="profile">The HyperPdfLibrary profile.</param>
     /// <param name="profileFile">The name of veraPDF's profile file.</param>
     /// <param name="legacy">Whether the files are PDF 1.7 files that use only the PDF 1.7 namespace.</param>
     /// <param name="cancellationToken">Cancels the checks.</param>
@@ -70,9 +70,9 @@ public sealed class StructureContainmentAgreementTests
         await Assert.That(disagreements).IsEmpty().Because($"{disagreements.Count} disagreements: {string.Join(" | ", disagreements)}");
     }
 
-    /// <summary>Compares each pair rule HyperPdf checks with veraPDF's result for one file.</summary>
+    /// <summary>Compares each pair rule HyperPdfLibrary checks with veraPDF's result for one file.</summary>
     /// <param name="name">The file's name, for messages.</param>
-    /// <param name="report">HyperPdf's report.</param>
+    /// <param name="report">HyperPdfLibrary's report.</param>
     /// <param name="job">veraPDF's result.</param>
     /// <param name="disagreements">Receives each rule that differs.</param>
     /// <returns>The number of rules compared.</returns>
@@ -90,7 +90,7 @@ public sealed class StructureContainmentAgreementTests
             var theirs = job.Failures.Exists(failure => failure.Clause == result.Rule.Clause && failure.TestNumber == result.Rule.TestNumber);
             if (theirs != (result.Status == PdfStandardsRuleStatus.Failed))
             {
-                disagreements.Add($"{name}: {result.Rule.Clause}:{result.Rule.TestNumber} HyperPdf {result.Status}, veraPDF {(theirs ? "fails" : "passes")}");
+                disagreements.Add($"{name}: {result.Rule.Clause}:{result.Rule.TestNumber} HyperPdfLibrary{result.Status}, veraPDF {(theirs ? "fails" : "passes")}");
             }
         }
 

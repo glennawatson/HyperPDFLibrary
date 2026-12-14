@@ -10,7 +10,7 @@ namespace HyperPdfLibrary.Accessibility;
 
 /// <summary>
 /// Reads the parent-child rules of veraPDF's tagged PDF profiles (ISO 32000 Annex L and ISO/TS 32005 Table 5) and finds the pairs a
-/// structure tree breaks. A rule is checked when <see cref="StructureContainment"/>, the table HyperPdf checks against, forbids
+/// structure tree breaks. A rule is checked when <see cref="StructureContainment"/>, the table HyperPdfLibrary checks against, forbids
 /// the same pair or limits it to one in the same way. A rule that applies only to a parent used as a grouping or non-grouping element
 /// is not checked, because the table does not know how a parent is used.
 /// </summary>
@@ -47,7 +47,7 @@ internal static class StandardsContainmentRules
             || TryParseAnnex(description, AnnexAtMostOne, StandardsContainmentKind.AtMostOnce, out rule);
     }
 
-    /// <summary>Determines whether HyperPdf's table decides a rule.</summary>
+    /// <summary>Determines whether HyperPdfLibrary's table decides a rule.</summary>
     /// <param name="rule">The rule.</param>
     /// <returns><see langword="true"/> when a document that breaks the rule is always reported.</returns>
     internal static bool IsChecked(in StandardsContainmentRule rule)
@@ -220,13 +220,18 @@ internal static class StandardsContainmentRules
     /// <param name="seen">The limited children the parent already holds.</param>
     private static void Judge(string? parent, string child, Span<bool> violations, ref OnceChild seen)
     {
-        if (parent is not null && StructureContainment.Knows(parent) && !StructureContainment.Allows(parent, child))
+        if (parent is null)
+        {
+            return;
+        }
+
+        if (!StructureContainment.Allows(parent, child))
         {
             Flag(new(StandardsContainmentKind.Forbidden, parent, child), violations);
         }
 
         var flag = StructureContainment.AtMostOnce(parent, child);
-        if (flag != OnceChild.None && (seen & flag) != 0 && parent is not null)
+        if ((seen & flag) != 0)
         {
             Flag(new(StandardsContainmentKind.AtMostOnce, parent, child), violations);
         }

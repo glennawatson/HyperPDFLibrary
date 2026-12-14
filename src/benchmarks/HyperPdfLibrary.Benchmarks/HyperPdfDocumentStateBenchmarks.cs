@@ -3,13 +3,13 @@
 // See the LICENSE file in the project root for full license information.
 
 using BenchmarkDotNet.Attributes;
-using HyperPdf.TestAssets;
 using HyperPdfLibrary.Document;
+using HyperPdfLibrary.TestAssets;
 using HyperPdfLibrary.Tests.Editing;
 
 namespace HyperPdfLibrary.Benchmarks;
 
-/// <summary>Measures page lookup, navigation, metadata reading and page edit state in HyperPDF.</summary>
+/// <summary>Measures page lookup, navigation, metadata reading and page edit state in HyperPdfLibrary.</summary>
 public class HyperPdfDocumentStateBenchmarks
 {
     /// <summary>The pages in the page lookup and editing fixture.</summary>

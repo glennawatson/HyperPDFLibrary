@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using HyperCodecs.Images.Jpeg;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Drawing;
@@ -66,7 +67,7 @@ internal static class JpegImageDecoder
         var scratchPools = context?.ScratchPools ?? new();
         cancellationToken.ThrowIfCancellationRequested();
         ReportIfTruncated(data, context, objectNumber);
-        if (!TryReadInformation(data, out var information))
+        if (!TryReadFrame(data, out var information, cancellationToken))
         {
             return Unsupported(header);
         }
@@ -100,19 +101,33 @@ internal static class JpegImageDecoder
     /// <param name="data">The JPEG data.</param>
     /// <param name="information">Receives the size and components.</param>
     /// <returns><see langword="false"/> when the JPEG is damaged or uses a coding the reader does not support.</returns>
-    internal static bool TryReadInformation(ReadOnlySpan<byte> data, out JpegPdfInformation information)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool TryReadInformation(ReadOnlySpan<byte> data, out JpegPdfInformation information) =>
+        TryReadFrame(data, out information, CancellationToken.None);
+
+    /// <summary>Reads JPEG dimensions and channel information with cancellation.</summary>
+    /// <param name="data">The encoded image.</param>
+    /// <param name="information">Receives the frame information.</param>
+    /// <param name="cancellationToken">Cancels reading the header.</param>
+    /// <returns>Whether the information could be read.</returns>
+    internal static bool TryReadFrame(ReadOnlySpan<byte> data, out JpegPdfInformation information, CancellationToken cancellationToken)
     {
         try
         {
-            information = JpegPdfImages.GetInformation(data, JpegPdfReadMode.Compatible, CancellationToken.None);
+            information = JpegPdfImages.GetInformation(data, JpegPdfReadMode.Compatible, cancellationToken);
             return true;
         }
-        catch (Exception e) when (e is InvalidDataException or NotSupportedException)
+        catch (Exception e) when (IsUnreadable(e))
         {
             information = default;
             return false;
         }
     }
+
+    /// <summary>Checks whether the JPEG reader rejected the input rather than being interrupted.</summary>
+    /// <param name="error">The error from the codec.</param>
+    /// <returns>Whether to report an unsupported image.</returns>
+    internal static bool IsUnreadable(Exception error) => error is InvalidDataException or NotSupportedException;
 
     /// <summary>Maps a <c>/ColorTransform</c> value to the reader's transform choice.</summary>
     /// <param name="colorTransform">The value, or <see cref="JpegInfo.NoColorTransform"/>.</param>
@@ -214,7 +229,7 @@ internal static class JpegImageDecoder
             {
                 _ = JpegPdfImages.Decode(data, samples, TransformOf(colorTransform), JpegPdfReadMode.Compatible, cancellationToken);
             }
-            catch (Exception e) when (e is InvalidDataException or NotSupportedException)
+            catch (Exception e) when (IsUnreadable(e))
             {
                 return null;
             }
@@ -245,6 +260,12 @@ internal static class JpegImageDecoder
         if (information.Components == 1)
         {
             return DecodeGray(codec, data, ForSamples(header, information), scratchPools);
+        }
+
+        // A BGRA result has already discarded the source samples needed for colour keys and masked box reduction.
+        if (header.ColorKey is not null || header.BoxLevels > 0)
+        {
+            return null;
         }
 
         var (width, height) = information.Size;

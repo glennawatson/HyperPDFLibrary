@@ -73,8 +73,8 @@ public sealed class PdfSaveReport
     /// </summary>
     public IReadOnlyList<PdfRequirementChange> Requirements => _requirements;
 
-    /// <summary>Clears what the report holds, so the host can reuse it for another save.</summary>
-    internal void Reset()
+    /// <summary>Clears what the report holds, so the caller can reuse it for another save instead of making a new one.</summary>
+    public void Reset()
     {
         Claim = null;
         UaClaim = null;
@@ -82,6 +82,17 @@ public sealed class PdfSaveReport
         Failure = null;
         _trapNetworks = [];
         _requirements = [];
+    }
+
+    /// <summary>Records why a save stopped, when a security requirement stopped it.</summary>
+    /// <param name="report">The report, or <see langword="null"/>.</param>
+    /// <param name="exception">The exception that stopped the save.</param>
+    internal static void NoteFailure(PdfSaveReport? report, PdfException exception)
+    {
+        if (exception.Error == PdfError.Security)
+        {
+            report?.Failure = exception.Message;
+        }
     }
 
     /// <summary>Records what the save did with the trap networks.</summary>

@@ -523,7 +523,7 @@ internal sealed class OptionalContentReader
     private int CollectGroups()
     {
         _groupCount = 0;
-        var listed = _properties!.GetArray(KnownName.OCGs);
+        var listed = Required.Value(_properties).GetArray(KnownName.OCGs);
         AddGroups(listed);
         if (listed is null)
         {
@@ -668,13 +668,14 @@ internal sealed class OptionalContentReader
     /// <returns>The configurations.</returns>
     private PdfLayerConfiguration[] ListConfigurations(int active)
     {
-        var configs = _properties!.GetArray(KnownName.Configs);
+        var properties = Required.Value(_properties);
+        var configs = properties.GetArray(KnownName.Configs);
         var result = new PdfLayerConfiguration[(configs?.Count ?? 0) + 1];
-        var defaults = _properties.GetDictionary(KnownName.D);
+        var defaults = properties.GetDictionary(KnownName.D);
         result[0] = new(PdfLayerConfiguration.DefaultIndex, ConfigurationName(defaults, 0), defaults is null || HasIntent(defaults, true), active == PdfLayerConfiguration.DefaultIndex);
         for (var i = 1; i < result.Length; i++)
         {
-            var candidate = configs!.GetDictionary(i - 1);
+            var candidate = Required.Value(configs).GetDictionary(i - 1);
             result[i] = new(i - 1, ConfigurationName(candidate, i), candidate is not null && HasIntent(candidate, true), active == i - 1);
         }
 
@@ -687,7 +688,7 @@ internal sealed class OptionalContentReader
     /// <returns>The top-level entries.</returns>
     private PdfLayerNode[] ReadTree(PdfLayer[] layers, int[] sortedIds)
     {
-        var order = _configuration?.GetArray(KnownName.Order) ?? _properties!.GetDictionary(KnownName.D)?.GetArray(KnownName.Order);
+        var order = _configuration?.GetArray(KnownName.Order) ?? Required.Value(_properties).GetDictionary(KnownName.D)?.GetArray(KnownName.Order);
         return order is null
             ? OptionalContentOrder.Flat(layers)
             : OptionalContentOrder.Build(order, new(layers, sortedIds, _positions), _nodes);
@@ -702,7 +703,7 @@ internal sealed class OptionalContentReader
     /// <returns>The object numbers of each set.</returns>
     private int[][] ReadRadioGroups()
     {
-        var sets = _configuration?.GetArray(KnownName.RBGroups) ?? _properties!.GetDictionary(KnownName.D)?.GetArray(KnownName.RBGroups);
+        var sets = _configuration?.GetArray(KnownName.RBGroups) ?? Required.Value(_properties).GetDictionary(KnownName.D)?.GetArray(KnownName.RBGroups);
         var count = 0;
         for (var i = 0; sets is not null && i < sets.Count; i++)
         {
@@ -716,9 +717,10 @@ internal sealed class OptionalContentReader
 
         var result = new int[count][];
         var next = 0;
-        for (var i = 0; i < sets!.Count; i++)
+        var groups = Required.Value(sets);
+        for (var i = 0; i < groups.Count; i++)
         {
-            if (sets.GetArray(i) is not { } set)
+            if (groups.GetArray(i) is not { } set)
             {
                 continue;
             }
@@ -821,7 +823,7 @@ internal sealed class OptionalContentReader
             return new(usage.GetDictionary(KnownName.Zoom) is not null, true);
         }
 
-        return EventOf(category) is { } categoryEvent ? RecommendationOf(usage, categoryEvent) : default;
+        return EventOf(category) is { } categoryEvent ? RecommendationOf(usage, categoryEvent) : new(false, true);
     }
 
     /// <summary>Wraps a category's recommendation.</summary>

@@ -131,7 +131,7 @@ internal sealed class OptimizerGraph
     /// <exception cref="PdfException">The trailer's /Root does not resolve to a dictionary.</exception>
     private void Walk(bool keepEncrypt)
     {
-        var store = _store!;
+        var store = Required.Value(_store);
         var trailer = store.Trailer;
         if (StoreReading.Resolve(store, trailer.GetRaw(KnownName.Root)).AsDictionary() is null)
         {
@@ -172,7 +172,7 @@ internal sealed class OptimizerGraph
 
             case PdfKind.Array:
                 {
-                    foreach (var item in value.AsArray()!.Items)
+                    foreach (var item in value.RequireArray().Items)
                     {
                         Scan(item, depth + 1);
                     }
@@ -182,7 +182,7 @@ internal sealed class OptimizerGraph
 
             case PdfKind.Dictionary or PdfKind.Stream:
                 {
-                    ScanEntries(value.AsDictionary()!, value.Kind == PdfKind.Stream, depth + 1);
+                    ScanEntries(value.RequireDictionary(), value.Kind == PdfKind.Stream, depth + 1);
                     break;
                 }
 
@@ -212,7 +212,8 @@ internal sealed class OptimizerGraph
     /// <param name="number">The old object number.</param>
     private void Visit(int number)
     {
-        if ((uint)number >= (uint)_store!.Size || number == 0 || Map[number] != 0)
+        var store = Required.Value(_store);
+        if ((uint)number >= (uint)store.Size || number == 0 || Map[number] != 0)
         {
             return;
         }
@@ -225,7 +226,7 @@ internal sealed class OptimizerGraph
             return;
         }
 
-        var value = StoreReading.GetObject(_store, new(number, 0));
+        var value = StoreReading.GetObject(store, new(number, 0));
         if (value.IsNull)
         {
             Map[number] = -1;

@@ -36,7 +36,7 @@ internal static class EmbeddedFontLoader
         try
         {
             var data = stream.DecodeToArray(cancellationToken);
-            return data.Length < MinProgramLength ? null : Parse(data, descriptor.FileKind, ReadLength1(stream));
+            return Parse(data, descriptor.FileKind, ReadLength1(stream));
         }
         catch (Exception ex) when (FontLoadErrors.IsDamagedData(ex))
         {
@@ -51,6 +51,11 @@ internal static class EmbeddedFontLoader
     /// <returns>The program, or <see langword="null"/>.</returns>
     internal static FontProgram? Parse(byte[] data, FontFileKind kind, int length1)
     {
+        if (data.Length < MinProgramLength)
+        {
+            return null;
+        }
+
         var expected = kind switch
         {
             FontFileKind.Type1 => ParseType1(data, length1),
@@ -72,7 +77,7 @@ internal static class EmbeddedFontLoader
             return ParseCompact(data);
         }
 
-        return data[0] == (byte)'%' || data[0] == PfbMarker ? ParseType1(data, length1) : ParseSfnt(data) ?? ParseCompact(data) ?? ParseType1(data, length1);
+        return data[0] == (byte)'%' || data[0] == PfbMarker ? ParseType1(data, length1) : ParseCompact(data) ?? ParseType1(data, length1);
     }
 
     /// <summary>Parses a Type 1 program.</summary>
@@ -80,7 +85,7 @@ internal static class EmbeddedFontLoader
     /// <param name="length1">The cleartext length, or zero.</param>
     /// <returns>The program, or <see langword="null"/>.</returns>
     private static Type1Program? ParseType1(byte[] data, int length1) =>
-        Type1Program.TryParse(data, length1, out var program) && program.GlyphCount > 0 ? program : null;
+        Type1Program.TryParse(data, length1, out var program) ? program : null;
 
     /// <summary>Parses a TrueType or OpenType program.</summary>
     /// <param name="data">The data.</param>

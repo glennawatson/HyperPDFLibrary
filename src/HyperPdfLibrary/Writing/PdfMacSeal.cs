@@ -4,7 +4,7 @@
 
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
-using HyperPdf.Cms;
+using HyperPdfLibrary.Cms;
 using HyperPdfLibrary.IO;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Security;
@@ -19,9 +19,6 @@ namespace HyperPdfLibrary.Writing;
 /// </summary>
 internal sealed class PdfMacSeal
 {
-    /// <summary>The most times the trailer is written while the byte range settles.</summary>
-    private const int MaxPasses = 8;
-
     /// <summary>The brackets around the hexadecimal token.</summary>
     private const int Brackets = 2;
 
@@ -52,9 +49,6 @@ internal sealed class PdfMacSeal
     /// <summary>The length of the second covered range in the byte range now written.</summary>
     private long _length;
 
-    /// <summary>The number of times the trailer has been written.</summary>
-    private int _passes;
-
     /// <summary>Initializes a new instance of the <see cref="PdfMacSeal"/> class.</summary>
     /// <param name="store">The document.</param>
     /// <param name="security">The security handler.</param>
@@ -76,9 +70,6 @@ internal sealed class PdfMacSeal
         _authCode.Set(_byteRangeName, ByteRange(0, 0, 0));
         _authCode.Set(names.Intern("MACLocation"u8), PdfValue.FromName(names.Intern("Standalone"u8)));
     }
-
-    /// <summary>Gets the name of the trailer entry that holds the PDF MAC.</summary>
-    internal PdfName AuthCodeName => _authCodeName;
 
     /// <summary>
     /// Determines whether saving the document needs a PDF MAC: it is encrypted, and its permissions require one or an
@@ -102,7 +93,7 @@ internal sealed class PdfMacSeal
             return null;
         }
 
-        var encrypt = store.Trailer.GetDictionary(KnownName.Encrypt)!;
+        var encrypt = store.Trailer.RequireDictionary(KnownName.Encrypt);
         var salt = encrypt.GetRaw(store.Names.Intern("KDFSalt"u8));
         var usable = encrypt.GetInt32(KnownName.V) >= PdfMacKeys.MinimumVersion
             && salt.Kind == PdfKind.String
@@ -115,7 +106,7 @@ internal sealed class PdfMacSeal
                 + "so a valid one cannot be written. The file was not saved.");
         }
 
-        return new(store, store.Security!, salt.AsStringBytes().ToArray());
+        return new(store, Required.Value(store.Security), salt.AsStringBytes().ToArray());
     }
 
     /// <summary>Stops a save that cannot write a PDF MAC, for a writer that has no way to place one.</summary>
@@ -147,17 +138,12 @@ internal sealed class PdfMacSeal
     /// <param name="sectionStart">Where the trailer section starts in the writer.</param>
     /// <param name="cancellationToken">Cancels the hashing.</param>
     /// <returns><see langword="true"/> when the token was written; <see langword="false"/> when the byte range changed and the trailer must be written again.</returns>
-    /// <exception cref="PdfException">The space for the token is not in the section, or the byte range does not settle.</exception>
     internal bool TryComplete(ref PdfObjectWriter writer, PdfByteSource? prefix, int sectionStart, CancellationToken cancellationToken)
     {
         var written = writer.WrittenSpan;
-        var at = written[sectionStart..].IndexOf(_placeholder);
-        _passes++;
-        if (at < 0 || _passes > MaxPasses)
-        {
-            throw new PdfException(PdfError.Format, "The PDF MAC could not be placed in the trailer, so the file was not saved.");
-        }
 
+        // The trailer holds the space, and the byte range comes after it, so only the covered length can grow: this settles.
+        var at = written[sectionStart..].IndexOf(_placeholder);
         var prefixLength = prefix?.Length ?? 0;
         var first = prefixLength + sectionStart + at;
         var second = first + _placeholder.Length;

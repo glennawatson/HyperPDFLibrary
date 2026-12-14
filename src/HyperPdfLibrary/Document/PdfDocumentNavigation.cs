@@ -113,11 +113,13 @@ public static class PdfDocumentNavigation
     /// <summary>Reads an explicit destination in another document, whose page is a zero based page number (ISO 32000-2 12.3.2.2).</summary>
     /// <param name="array">The destination array.</param>
     /// <returns>The destination, or <see langword="null"/> when the page is not a page number.</returns>
-    internal static PdfDestination? ReadOtherDocumentDestination(PdfArray array)
-    {
-        var page = array.GetRaw(0);
-        return page.IsNumber && page.AsInt32(-1) is var index and >= 0 ? PdfDocumentNavigation.DestinationAt(array, index) : null;
-    }
+    internal static PdfDestination? ReadOtherDocumentDestination(PdfArray array) =>
+        PageNumber(array.GetRaw(0)) is { } index ? PdfDocumentNavigation.DestinationAt(array, index) : null;
+
+    /// <summary>Reads a zero-based page number without rounding a real number or clamping an out-of-range integer.</summary>
+    /// <param name="value">The stored page number.</param>
+    /// <returns>The index, or null if the value is not a supported page number.</returns>
+    internal static int? PageNumber(PdfValue value) => value.Kind == PdfKind.Integer && value.AsInteger() is >= 0 and <= int.MaxValue ? (int)value.AsInteger() : null;
 
     /// <summary>Gets the outline while checking cancellation during its first walk.</summary>
     /// <param name="document">The document.</param>
@@ -295,7 +297,7 @@ public static class PdfDocumentNavigation
     private static PdfDestination? ReadExplicitDestination(PdfDocument document, PdfArray array)
     {
         var page = array.GetRaw(0);
-        var index = page.IsReference ? PdfDocumentPages.GetPageIndex(document, page.AsReference()) : page.AsInt32(-1);
+        var index = page.IsReference ? PdfDocumentPages.GetPageIndex(document, page.AsReference()) : PageNumber(page) ?? -1;
         return (uint)index >= (uint)document.PageCount ? null : PdfDocumentNavigation.DestinationAt(array, index);
     }
 
@@ -360,6 +362,6 @@ public static class PdfDocumentNavigation
         }
 
         var page = destination.AsArray()?.Get(0) ?? default;
-        return new RemoteGoToAction(PdfDocumentFileSpecs.ToPlatformPath(file), Math.Max(0, page.AsInt32(0)));
+        return new RemoteGoToAction(PdfDocumentFileSpecs.ToPlatformPath(file), PageNumber(page) ?? 0);
     }
 }

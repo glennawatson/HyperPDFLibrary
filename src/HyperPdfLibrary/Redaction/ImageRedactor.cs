@@ -4,6 +4,7 @@
 
 using System.Buffers;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Graphics.Images;
 using HyperPdfLibrary.Objects;
@@ -41,9 +42,18 @@ internal static class ImageRedactor
     /// <param name="resources">The resources a named colour space is looked up in, or <see langword="null"/>.</param>
     /// <param name="cancellationToken">Checked once per pixel row.</param>
     /// <returns>What happened to the image.</returns>
-    internal static BlankResult Blank(PdfImageObject image, ReadOnlySpan<PdfRectangle> regions, PdfDictionary? resources, CancellationToken cancellationToken)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static BlankResult Blank(PdfImageObject image, ReadOnlySpan<PdfRectangle> regions, PdfDictionary? resources, CancellationToken cancellationToken) =>
+        BlankDecoded(image, image.DecodeCompactPixels(resources), regions, cancellationToken);
+
+    /// <summary>Clears the covered samples of a decoded image or removes an image that cannot be mapped to pixels.</summary>
+    /// <param name="image">The image receiving the replacement stream.</param>
+    /// <param name="data">The decoded samples, or null when decoding failed.</param>
+    /// <param name="regions">The marked rectangles.</param>
+    /// <param name="cancellationToken">Checked between pixel rows.</param>
+    /// <returns>How to update the page object.</returns>
+    internal static BlankResult BlankDecoded(PdfImageObject image, PdfImageData? data, ReadOnlySpan<PdfRectangle> regions, CancellationToken cancellationToken)
     {
-        var data = image.DecodeCompactPixels(resources);
         if (data is null || data.UnsupportedCodec != PdfImageCodec.None || data.Width < 1 || data.Height < 1 || !Matrix3x2.Invert(image.Matrix, out var inverse))
         {
             // An image that cannot be read pixel by pixel cannot be blanked, so it goes whole.
@@ -264,10 +274,10 @@ internal static class ImageRedactor
                 high = Vector2.Max(high, unit);
             }
 
-            firstX = Math.Clamp((int)MathF.Floor(low.X * Width), 0, Width - 1);
-            lastX = Math.Clamp((int)MathF.Ceiling(high.X * Width), 0, Width - 1);
-            firstY = Math.Clamp((int)MathF.Floor((1 - high.Y) * Height), 0, Height - 1);
-            lastY = Math.Clamp((int)MathF.Ceiling((1 - low.Y) * Height), 0, Height - 1);
+            firstX = Math.Clamp(int.CreateSaturating(MathF.Floor(low.X * Width)), 0, Width - 1);
+            lastX = Math.Clamp(int.CreateSaturating(MathF.Ceiling(high.X * Width)), 0, Width - 1);
+            firstY = Math.Clamp(int.CreateSaturating(MathF.Floor((1 - high.Y) * Height)), 0, Height - 1);
+            lastY = Math.Clamp(int.CreateSaturating(MathF.Ceiling((1 - low.Y) * Height)), 0, Height - 1);
         }
 
         /// <summary>Determines whether the centre of a pixel lies in an area.</summary>

@@ -64,13 +64,14 @@ public static class PdfPageAnnotations
             }
         }
 
-        if (!CanPublish(store, page))
+        if (!CanPublish(store, page, out var arrayId))
         {
             return -1;
         }
 
         array.Add(PdfValue.FromReference(StoreEditing.Add(store, PdfValue.FromDictionary(annotation), PdfCacheScopes.None)));
-        return Publish(store, page, array) ? array.Count - 1 : -1;
+        Publish(store, page, arrayId, array);
+        return array.Count - 1;
     }
 
     /// <summary>
@@ -91,7 +92,7 @@ public static class PdfPageAnnotations
 
         var current = GetArray(store, page);
         var first = current?.Count ?? 0;
-        if (annotations.IsEmpty || !CanPublish(store, page))
+        if (annotations.IsEmpty || !CanPublish(store, page, out var arrayId))
         {
             return -1;
         }
@@ -110,7 +111,8 @@ public static class PdfPageAnnotations
             array.Add(PdfValue.FromReference(StoreEditing.Add(store, PdfValue.FromDictionary(annotation), PdfCacheScopes.None)));
         }
 
-        return Publish(store, page, array) ? first : -1;
+        Publish(store, page, arrayId, array);
+        return first;
     }
 
     /// <summary>Replaces the annotation at an index with an edited copy.</summary>
@@ -137,7 +139,7 @@ public static class PdfPageAnnotations
 
         var array = current.Clone();
         array.SetAt(index, PdfValue.FromDictionary(annotation));
-        return Publish(store, page, array);
+        return SetArray(store, page, array);
     }
 
     /// <summary>Removes the annotation at an index; later annotations move down one place.</summary>
@@ -155,7 +157,7 @@ public static class PdfPageAnnotations
 
         var array = current.Clone();
         array.RemoveAt(index);
-        return Publish(store, page, array);
+        return SetArray(store, page, array);
     }
 
     /// <summary>Gets the object id of the annotation at an index, first making an inline annotation an indirect object.</summary>
@@ -177,7 +179,7 @@ public static class PdfPageAnnotations
             return raw.AsReference();
         }
 
-        if (!CanPublish(store, page))
+        if (!CanPublish(store, page, out var arrayId))
         {
             return default;
         }
@@ -185,7 +187,8 @@ public static class PdfPageAnnotations
         var id = StoreEditing.Add(store, PdfValue.FromDictionary(annotation), PdfCacheScopes.None);
         var array = current.Clone();
         array.SetAt(index, PdfValue.FromReference(id));
-        return Publish(store, page, array) ? id : default;
+        Publish(store, page, arrayId, array);
+        return id;
     }
 
     /// <summary>Gets the object id the page's array holds at an index.</summary>
@@ -205,38 +208,41 @@ public static class PdfPageAnnotations
     public static bool SetArray(PdfObjectStore store, PdfPage page, PdfArray annotations)
     {
         ArgumentNullException.ThrowIfNull(annotations);
-        return Publish(store, page, annotations);
+        if (!CanPublish(store, page, out var arrayId))
+        {
+            return false;
+        }
+
+        Publish(store, page, arrayId, annotations);
+        return true;
     }
 
     /// <summary>Determines whether the page's array can be replaced: it is an object of its own, or the page is.</summary>
     /// <param name="store">The document.</param>
     /// <param name="page">The page.</param>
+    /// <param name="arrayId">The existing array object, or an invalid identifier for an inline or absent array.</param>
     /// <returns><see langword="true"/> when it can.</returns>
-    private static bool CanPublish(PdfObjectStore store, PdfPage page) => page.Id.IsValid || GetPageDictionary(store, page).GetRaw(KnownName.Annots).AsReference().IsValid;
+    private static bool CanPublish(PdfObjectStore store, PdfPage page, out PdfObjectId arrayId)
+    {
+        arrayId = GetPageDictionary(store, page).GetRaw(KnownName.Annots).AsReference();
+        return arrayId.IsValid || page.Id.IsValid;
+    }
 
     /// <summary>Puts an annotation array in place: into its own object when it has one, otherwise into a copy of the page.</summary>
     /// <param name="store">The document.</param>
     /// <param name="page">The page.</param>
+    /// <param name="arrayId">The array's own identifier, or an invalid identifier for an inline array.</param>
     /// <param name="array">The new array.</param>
-    /// <returns><see langword="true"/> when put in place.</returns>
-    private static bool Publish(PdfObjectStore store, PdfPage page, PdfArray array)
+    private static void Publish(PdfObjectStore store, PdfPage page, PdfObjectId arrayId, PdfArray array)
     {
-        var dictionary = GetPageDictionary(store, page);
-        var raw = dictionary.GetRaw(KnownName.Annots);
-        if (raw.IsReference && raw.AsReference().IsValid)
+        if (arrayId.IsValid)
         {
-            StoreEditing.Replace(store, raw.AsReference(), PdfValue.FromArray(array), PdfCacheScopes.None);
-            return true;
+            StoreEditing.Replace(store, arrayId, PdfValue.FromArray(array), PdfCacheScopes.None);
+            return;
         }
 
-        if (!page.Id.IsValid)
-        {
-            return false;
-        }
-
-        var copy = dictionary.Clone();
+        var copy = GetPageDictionary(store, page).Clone();
         copy.Set(KnownName.Annots, PdfValue.FromArray(array));
         StoreEditing.Replace(store, page.Id, PdfValue.FromDictionary(copy), PdfCacheScopes.None);
-        return true;
     }
 }

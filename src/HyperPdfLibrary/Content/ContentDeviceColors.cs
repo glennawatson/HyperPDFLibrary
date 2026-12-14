@@ -27,7 +27,7 @@ internal static class ContentDeviceColors
     /// component count and may not be a device space or a pattern space itself, so a default never replaces itself.
     /// </summary>
     /// <param name = "self">The owned interpreter state.</param>
-    /// <param name = "space">The device space.</param>
+    /// <param name = "space">The device space: DeviceGray, DeviceRGB or DeviceCMYK.</param>
     /// <returns>The default space, or <see langword="null"/> when the resources name none that fits.</returns>
     internal static PdfColorSpace? FindDefault(ContentInterpreter self, PdfColorSpace space)
     {
@@ -35,10 +35,9 @@ internal static class ContentDeviceColors
         {
             PdfColorSpaceKind.DeviceGray => self.Cache.DefaultGray,
             PdfColorSpaceKind.DeviceRgb => self.Cache.DefaultRgb,
-            PdfColorSpaceKind.DeviceCmyk => self.Cache.DefaultCmyk,
-            _ => default,
+            _ => self.Cache.DefaultCmyk,
         };
-        if (name.IsNone || ContentExecution.CurrentResources(self)?.GetDictionary(KnownName.ColorSpace) is not { } resources)
+        if (ContentExecution.CurrentResources(self)?.GetDictionary(KnownName.ColorSpace) is not { } resources)
         {
             return null;
         }

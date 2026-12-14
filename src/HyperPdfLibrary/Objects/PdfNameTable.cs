@@ -130,7 +130,7 @@ public sealed class PdfNameTable
         // A name is published after its spelling, so the arrays read next hold it.
         var starts = Volatile.Read(ref _starts);
         var bytes = Volatile.Read(ref _bytes);
-        return (uint)(index + 1) < (uint)starts.Length && starts[index + 1] <= bytes.Length ? bytes.AsSpan(starts[index], starts[index + 1] - starts[index]) : default;
+        return bytes.AsSpan(starts[index], starts[index + 1] - starts[index]);
     }
 
     /// <summary>Gets the spelling of a name as text.</summary>
@@ -145,6 +145,30 @@ public sealed class PdfNameTable
     /// <returns><see langword="true"/> when they match.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool NameEquals(PdfName name, ReadOnlySpan<byte> spelling) => GetSpelling(name).SequenceEqual(spelling);
+
+    /// <summary>Adds a spelling, publishing it before its slot so lock-free readers that find the slot also find the spelling.</summary>
+    /// <param name="spelling">The spelling.</param>
+    /// <param name="hash">The hash of the spelling.</param>
+    /// <returns>The newly assigned name.</returns>
+    internal PdfName AddUnknown(ReadOnlySpan<byte> spelling, uint hash)
+    {
+        lock (Volatile.Read(ref _gate) ?? CreateGate())
+        {
+            if (TryFind(spelling, hash, out var existing))
+            {
+                return new(existing);
+            }
+
+            var count = _count;
+            EnsureRoom(count, spelling.Length);
+            spelling.CopyTo(_bytes.AsSpan(_used));
+            _used += spelling.Length;
+            _starts[count + 1] = _used;
+            Volatile.Write(ref _count, count + 1);
+            Insert(_slots, hash, count + 1);
+            return new(KnownNameSpellings.Count + count);
+        }
+    }
 
     /// <summary>Puts a name's entry in the first free slot at or after its hash.</summary>
     /// <param name="slots">The position table, whose length is a power of two.</param>
@@ -185,30 +209,6 @@ public sealed class PdfNameTable
 
         id = 0;
         return false;
-    }
-
-    /// <summary>Adds a spelling, publishing it before its slot so lock-free readers that find the slot also find the spelling.</summary>
-    /// <param name="spelling">The spelling.</param>
-    /// <param name="hash">The hash of the spelling.</param>
-    /// <returns>The newly assigned name.</returns>
-    private PdfName AddUnknown(ReadOnlySpan<byte> spelling, uint hash)
-    {
-        lock (Volatile.Read(ref _gate) ?? CreateGate())
-        {
-            if (TryFind(spelling, hash, out var existing))
-            {
-                return new(existing);
-            }
-
-            var count = _count;
-            EnsureRoom(count, spelling.Length);
-            spelling.CopyTo(_bytes.AsSpan(_used));
-            _used += spelling.Length;
-            _starts[count + 1] = _used;
-            Volatile.Write(ref _count, count + 1);
-            Insert(_slots, hash, count + 1);
-            return new(KnownNameSpellings.Count + count);
-        }
     }
 
     /// <summary>Creates the insertion lock once.</summary>

@@ -35,26 +35,16 @@ internal static class CmsKeyTransport
             return CmsRecipientResult.PrivateKeyMissing;
         }
 
-        using var key = PrivateKey(certificate);
+        using var key = CmsPrivateKeys.Usable(certificate, static c => c.GetRSAPrivateKey());
         return key is null ? CmsRecipientResult.Unsupported : Decrypt(envelope, certificate, key);
     }
-
-    /// <summary>Reads a SignerIdentifier: an IssuerAndSerialNumber, or a <c>[0] IMPLICIT</c> subject key identifier.</summary>
-    /// <param name="source">What follows the version.</param>
-    /// <param name="identity">The certificate.</param>
-    /// <returns><see langword="true"/> when the identifier names the certificate.</returns>
-    /// <exception cref="AsnContentException">The identifier is damaged.</exception>
-    private static bool IdentifierMatches(ReadOnlySpan<byte> source, CmsRecipientIdentity identity) =>
-        CmsDer.StartsWith(source, CmsDer.Primitive0)
-            ? CmsRecipientMatching.SubjectKeyMatches(CmsDer.ReadContents(ref source, CmsDer.Primitive0), identity)
-            : CmsRecipientMatching.IssuerAndSerialMatches(CmsDer.ReadContents(ref source, Asn1Tag.Sequence), identity);
 
     /// <summary>Decrypts the envelope with the RSA key.</summary>
     /// <param name="envelope">The CMS ContentInfo.</param>
     /// <param name="certificate">The certificate.</param>
     /// <param name="key">The certificate's private key.</param>
     /// <returns>The content, or a damaged result when the key or content does not decrypt.</returns>
-    private static CmsRecipientResult Decrypt(byte[] envelope, X509Certificate2 certificate, RSA key)
+    internal static CmsRecipientResult Decrypt(byte[] envelope, X509Certificate2 certificate, RSA key)
     {
         try
         {
@@ -79,19 +69,13 @@ internal static class CmsKeyTransport
         return CmsRecipientResult.Damaged;
     }
 
-    /// <summary>Gets the certificate's RSA private key.</summary>
-    /// <param name="certificate">The certificate.</param>
-    /// <returns>The key, or <see langword="null"/> when the certificate's key is not an RSA key.</returns>
-    private static RSA? PrivateKey(X509Certificate2 certificate)
-    {
-        try
-        {
-            return certificate.GetRSAPrivateKey();
-        }
-        catch (CryptographicException)
-        {
-            // The provider holds the key but cannot use it for RSA decryption.
-            return null;
-        }
-    }
+    /// <summary>Reads a SignerIdentifier: an IssuerAndSerialNumber, or a <c>[0] IMPLICIT</c> subject key identifier.</summary>
+    /// <param name="source">What follows the version.</param>
+    /// <param name="identity">The certificate.</param>
+    /// <returns><see langword="true"/> when the identifier names the certificate.</returns>
+    /// <exception cref="AsnContentException">The identifier is damaged.</exception>
+    private static bool IdentifierMatches(ReadOnlySpan<byte> source, CmsRecipientIdentity identity) =>
+        CmsDer.StartsWith(source, CmsDer.Primitive0)
+            ? CmsRecipientMatching.SubjectKeyMatches(CmsDer.ReadContents(ref source, CmsDer.Primitive0), identity)
+            : CmsRecipientMatching.IssuerAndSerialMatches(CmsDer.ReadContents(ref source, Asn1Tag.Sequence), identity);
 }

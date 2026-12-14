@@ -177,7 +177,7 @@ internal static class AccessibilityContainmentScan
         CheckNamespaceUse(element, findings);
         CheckOccurrence(element, findings);
         if (element.Parent is not { } parent || StructureContainment.NameOf(element) is not { } child || StructureContainment.NameOf(parent) is not { } parentName
-            || !StructureContainment.Knows(parentName) || StructureContainment.Allows(parentName, child))
+            || StructureContainment.Allows(parentName, child))
         {
             return;
         }

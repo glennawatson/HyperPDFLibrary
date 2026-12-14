@@ -106,6 +106,23 @@ public sealed class EditTransactionTests
         await Assert.That(PdfIncrementalWriter.Save(document.Objects).Length).IsGreaterThan(0);
     }
 
+    /// <summary>A trailer entry changed twice rolls back to its first value, and a finished transaction refuses changes.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task TrailerEntriesAreRecordedOnceAndAFinishedTransactionIsClosed()
+    {
+        using var document = PdfDocumentReader.Open(EditingTestDocuments.CreateFlat(Pages), null);
+        var transaction = PdfDocumentEditing.BeginEdit(document, "Trailer");
+        var first = document.Objects.Names.Intern("First"u8);
+        var second = document.Objects.Names.Intern("Second"u8);
+        transaction.SetTrailerEntry(first, PdfValue.FromInteger(1));
+        transaction.SetTrailerEntry(second, PdfValue.FromInteger(1));
+        transaction.SetTrailerEntry(first, PdfValue.FromInteger(0));
+        transaction.Commit();
+
+        await Assert.That(() => transaction.SetTrailerEntry(first, default)).Throws<InvalidOperationException>();
+    }
+
     /// <summary>A failed operation rolls back what it had done.</summary>
     /// <returns>A task.</returns>
     [Test]

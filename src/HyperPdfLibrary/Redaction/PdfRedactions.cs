@@ -230,7 +230,7 @@ public static class PdfRedactions
     /// <param name="annotation">An annotation of the document.</param>
     /// <returns>The key.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static PdfName OverlayTextName(PdfDictionary annotation) => annotation.Owner!.Names.Intern("OverlayText"u8);
+    internal static PdfName OverlayTextName(PdfDictionary annotation) => annotation.RequireOwner().Names.Intern("OverlayText"u8);
 
     /// <summary>Gets the smallest rectangle around some areas.</summary>
     /// <param name="regions">The areas.</param>

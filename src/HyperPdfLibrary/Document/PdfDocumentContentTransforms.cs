@@ -101,7 +101,7 @@ public static class PdfDocumentContentTransforms
     private static bool IsUsable(Matrix3x2 matrix) =>
         float.IsFinite(matrix.M11) && float.IsFinite(matrix.M12) && float.IsFinite(matrix.M21)
         && float.IsFinite(matrix.M22) && float.IsFinite(matrix.M31) && float.IsFinite(matrix.M32)
-        && Matrix3x2.Invert(matrix, out _);
+        && ((double)matrix.M11 * matrix.M22) - ((double)matrix.M12 * matrix.M21) is not 0;
 
     /// <summary>Writes the clip and matrix operators.</summary>
     /// <param name="matrix">The matrix.</param>

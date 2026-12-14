@@ -70,7 +70,7 @@ internal static class TagStructure
         tree.Set(OptimizerNames.ParentTreeNextKey, PdfValue.FromInteger(state.NextKey));
         StoreEditing.Replace(store, root, PdfValue.FromDictionary(tree));
         var catalogRef = store.Trailer.GetRaw(KnownName.Root);
-        var catalog = StoreReading.Resolve(store, catalogRef).AsDictionary()!.Clone();
+        var catalog = StoreReading.Resolve(store, catalogRef).RequireDictionary().Clone();
         catalog.Set(KnownName.StructTreeRoot, PdfValue.FromReference(root));
         var markInfo = catalog.GetDictionary(KnownName.MarkInfo)?.Clone() ?? new PdfDictionary(store, 1);
         markInfo.Set(OptimizerNames.Marked, PdfValue.FromBoolean(true));

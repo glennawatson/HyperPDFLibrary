@@ -72,7 +72,8 @@ internal sealed class ColumnRegion
     {
         var count = columns.Count;
         var gap = MathF.Max(0F, columns.Gap);
-        if (count < 1 || width - (gap * (count - 1)) <= count)
+        var room = width - (gap * (count - 1));
+        if (count < 1 || !(room > count))
         {
             env.Report(PdfComposeIssue.InvalidGeometry, PdfComposeSeverity.Warning, $"{count} columns with a gap of {gap} points do not fit a text area {width} points wide; one column is used.");
             offsets = [0F];
@@ -81,20 +82,21 @@ internal sealed class ColumnRegion
         }
 
         var shares = GetShares(env, columns, count);
-        var total = 0F;
+
+        // Valid shares may be as large as float.MaxValue. Only the final, bounded column width is a float.
+        var total = 0D;
         foreach (var share in shares)
         {
             total += share;
         }
 
-        var room = width - (gap * (count - 1));
         offsets = new float[count];
         widths = new float[count];
         var x = 0F;
         for (var i = 0; i < count; i++)
         {
             offsets[i] = x;
-            widths[i] = room * shares[i] / total;
+            widths[i] = (float)(room * (shares[i] / total));
             x += widths[i] + gap;
         }
     }

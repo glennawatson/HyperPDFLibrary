@@ -84,7 +84,8 @@ internal static class PdfContentsSizing
             return 0;
         }
 
-        return client.EstimatedTokenSize > 0 ? client.EstimatedTokenSize : DefaultTimestampSize;
+        var estimate = client.EstimatedTokenSize;
+        return estimate > 0 ? estimate : DefaultTimestampSize;
     }
 
     /// <summary>Rounds a size up to the granularity.</summary>
@@ -115,7 +116,7 @@ internal static class PdfContentsSizing
     /// <returns>The size in bytes.</returns>
     private static int SignatureSize(in PdfSignerCertificate signer) => signer switch
     {
-        { KeyKind: PdfSignerKeyKind.Rsa, KeyBits: > 0 } => signer.KeyBits / BitsPerByte,
+        { KeyKind: PdfSignerKeyKind.Rsa, KeyBits: > 0 } => (int)(((long)signer.KeyBits + BitsPerByte - 1) / BitsPerByte),
         { KeyKind: PdfSignerKeyKind.EllipticCurve, KeyBits: > 0 } => (int)((CoordinatesPerSignature * (((long)signer.KeyBits + BitsPerByte - 1) / BitsPerByte)) + EcdsaOverhead),
         _ => PlatformSignatureSize(signer.Der),
     };
@@ -129,7 +130,7 @@ internal static class PdfContentsSizing
         using var rsa = signer.GetRSAPublicKey();
         if (rsa is not null)
         {
-            return rsa.KeySize / BitsPerByte;
+            return (rsa.KeySize + BitsPerByte - 1) / BitsPerByte;
         }
 
         using var ecdsa = signer.GetECDsaPublicKey();

@@ -23,11 +23,6 @@ internal sealed class FontDataAvailability
     /// <param name="state">The resource state.</param>
     internal void ObserveAvailability(FontDataResourceState state)
     {
-        if (IsAvailable)
-        {
-            return;
-        }
-
         lock (_gate)
         {
             if (_available != 0)

@@ -78,11 +78,6 @@ internal static class ContentExtendedGraphics
         _ => null,
     };
 
-    /// <summary>Reads a boolean entry leniently: a non-zero number also counts as true, because damaged files write 1 for true.</summary>
-    /// <param name = "value">The value.</param>
-    /// <returns><see langword="true"/> for <c>true</c> or a non-zero number.</returns>
-    internal static bool IsTrue(PdfValue value) => value.AsBoolean() || value.AsInt32() != 0;
-
     /// <summary>Reads the /TR transfer function of a luminosity mask into a lookup table.</summary>
     /// <param name = "mask">The soft mask dictionary.</param>
     /// <returns>The table, or null for the identity.</returns>
@@ -286,8 +281,9 @@ internal static class ContentExtendedGraphics
             return;
         }
 
-        var pattern = self.Cache.Dashes.GetOrCreate(lengths, 0, static (key, _) => ContentExtendedGraphics.ReadDash(key));
-        self.State.Dash = pattern is null ? default : pattern.Lengths;
+        // The cache stores what the factory returns, and the factory always returns a pattern.
+        var pattern = Required.Value(self.Cache.Dashes.GetOrCreate(lengths, 0, static (key, _) => ContentExtendedGraphics.ReadDash(key)));
+        self.State.Dash = pattern.Lengths;
         self.State.DashPhase = array.GetSingle(1);
     }
 
@@ -334,7 +330,7 @@ internal static class ContentExtendedGraphics
     /// <returns>The mask.</returns>
     internal static PdfSoftMask RecordSoftMask(ContentInterpreter self, PdfDictionary mask, Matrix3x2 ctm)
     {
-        var group = mask.GetStream(KnownName.G)!;
+        var group = mask.RequireStream(KnownName.G);
         var bounds = group.Dictionary.TryGetRectangle(KnownName.BBox, out var box)
             ? ctm.MapRect(new(box.Left, box.Bottom, box.Right, box.Top))
             : PdfRect.Create(-UnboundedExtent, -UnboundedExtent, UnboundedSize, UnboundedSize);
@@ -343,6 +339,7 @@ internal static class ContentExtendedGraphics
         child.Printing = self.Printing;
         child.ZoomClass = self.ZoomClass;
         child.Colorants = self.Colorants;
+        child.Nesting = self.Nesting;
         ContentExecution.RunForm(child, group, ctm, ContentExecution.CurrentResources(self));
         var picture = recorder.Finish();
         var luminosity = mask.IsName(KnownName.S, KnownName.Luminosity);

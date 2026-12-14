@@ -55,13 +55,13 @@ public sealed class CffProgram : FontProgram
     private readonly ushort[]? _cidToGlyph;
 
     /// <summary>The glyph of each code of the built-in encoding, -1 when unmapped.</summary>
-    private readonly short[]? _encoding;
+    private readonly int[] _encoding = [];
 
     /// <summary>Initializes a new instance of the <see cref="CffProgram"/> class.</summary>
     /// <param name="data">The font data.</param>
     /// <param name="top">The Top DICT.</param>
     /// <param name="indexes">The CharStrings, String and Global Subr INDEXes.</param>
-    private CffProgram(ReadOnlyMemory<byte> data, in CffTopDict top, in CffIndexes indexes)
+    internal CffProgram(ReadOnlyMemory<byte> data, in CffTopDict top, in CffIndexes indexes)
     {
         _data = data;
         var span = data.Span;
@@ -173,7 +173,7 @@ public sealed class CffProgram : FontProgram
             return GetGlyphByCid(code);
         }
 
-        return _encoding is not null && (uint)code < (uint)_encoding.Length ? _encoding[code] : NotFound;
+        return (uint)code < (uint)_encoding.Length ? _encoding[code] : NotFound;
     }
 
     /// <summary>Finds the glyph of a CID. A font that is not CID-keyed uses the CID as the glyph id.</summary>
@@ -243,8 +243,8 @@ public sealed class CffProgram : FontProgram
     /// <returns>The values.</returns>
     private CffPrivate GetPrivate(int glyph)
     {
-        var dict = _fontDictSelect is not null && (uint)glyph < (uint)_fontDictSelect.Length ? _fontDictSelect[glyph] : 0;
-        return dict < _privates.Length ? _privates[dict] : _privates[0];
+        var dict = _fontDictSelect?[glyph] ?? 0;
+        return _privates[dict];
     }
 
     /// <summary>Runs a glyph's charstring.</summary>

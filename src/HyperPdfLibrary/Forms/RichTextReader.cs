@@ -30,6 +30,21 @@ internal static class RichTextReader
     /// <summary>The name of the attribute that holds an element's CSS.</summary>
     private const string StyleAttribute = "style";
 
+    /// <summary>Elements that start a separate paragraph.</summary>
+    private static readonly HashSet<string> Paragraphs = ["p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6"];
+
+    /// <summary>XML nodes whose content contributes characters to a paragraph.</summary>
+    private static readonly HashSet<XmlNodeType> TextNodes = [XmlNodeType.Text, XmlNodeType.CDATA, XmlNodeType.Whitespace, XmlNodeType.SignificantWhitespace];
+
+    /// <summary>Elements that add a decoration to the inherited style.</summary>
+    private static readonly Dictionary<string, Func<RichStyle, RichStyle>> Decorations = new(StringComparer.Ordinal)
+    {
+        ["b"] = Bold, ["strong"] = Bold,
+        ["i"] = Italic, ["em"] = Italic,
+        ["u"] = static style => style with { Underline = true },
+        ["s"] = Strike, ["strike"] = Strike, ["del"] = Strike,
+    };
+
     /// <summary>The settings that read untrusted XML: no DTD, no resolver, bounded length. Creating a reader copies them, so they are shared.</summary>
     private static readonly XmlReaderSettings Settings = new()
     {
@@ -141,31 +156,18 @@ internal static class RichTextReader
                 return false;
             }
 
-            switch (reader.NodeType)
+            if (reader.NodeType == XmlNodeType.Element)
             {
-                case XmlNodeType.Element:
-                {
-                    sawBody |= reader.LocalName.Equals("body", StringComparison.Ordinal);
-                    StartElement(reader, ref state, ref text, ref chunk, cancellationToken);
-                    break;
-                }
-
-                case XmlNodeType.EndElement:
-                {
-                    state.EndElement(IsParagraph(reader.LocalName), ref text);
-                    break;
-                }
-
-                case XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace:
-                {
-                    AddValue(reader, ref state, ref text, chunk, cancellationToken);
-                    break;
-                }
-
-                default:
-                {
-                    break;
-                }
+                sawBody |= reader.LocalName.Equals("body", StringComparison.Ordinal);
+                StartElement(reader, ref state, ref text, ref chunk, cancellationToken);
+            }
+            else if (reader.NodeType == XmlNodeType.EndElement)
+            {
+                state.EndElement(Paragraphs.Contains(reader.LocalName), ref text);
+            }
+            else if (TextNodes.Contains(reader.NodeType))
+            {
+                AddValue(reader, ref state, ref text, chunk, cancellationToken);
             }
         }
 
@@ -203,19 +205,20 @@ internal static class RichTextReader
             return;
         }
 
-        var paragraph = IsParagraph(name);
+        var paragraph = Paragraphs.Contains(name);
         if (paragraph)
         {
             state.StartParagraph(style.Alignment, ref text);
         }
 
-        if (empty)
+        if (!empty)
+        {
+            state.Push(style);
+        }
+        else if (paragraph)
         {
             state.EndParagraph(ref text);
-            return;
         }
-
-        state.Push(style);
     }
 
     /// <summary>Adds the value of the text node the reader is at, a chunk at a time.</summary>
@@ -226,12 +229,6 @@ internal static class RichTextReader
     /// <param name="cancellationToken">Cancels reading text.</param>
     private static void AddValue(XmlReader reader, ref RichTextState state, ref RichText text, char[] chunk, CancellationToken cancellationToken)
     {
-        if (!reader.CanReadValueChunk)
-        {
-            state.AddText(reader.Value, ref text);
-            return;
-        }
-
         int read;
         while ((read = reader.ReadValueChunk(chunk, 0, chunk.Length)) > 0)
         {
@@ -247,14 +244,6 @@ internal static class RichTextReader
     /// <returns>The number of characters in the value.</returns>
     private static int ReadAttributeValue(XmlReader reader, ref char[] buffer, CancellationToken cancellationToken)
     {
-        if (!reader.CanReadValueChunk)
-        {
-            var value = reader.Value;
-            Grow(ref buffer, value.Length);
-            value.CopyTo(buffer);
-            return value.Length;
-        }
-
         var length = 0;
         var reading = true;
         while (reading)
@@ -262,7 +251,7 @@ internal static class RichTextReader
             cancellationToken.ThrowIfCancellationRequested();
             if (length == buffer.Length)
             {
-                Grow(ref buffer, length + 1);
+                Grow(ref buffer);
             }
 
             var read = reader.ReadValueChunk(buffer, length, buffer.Length - length);
@@ -275,35 +264,32 @@ internal static class RichTextReader
 
     /// <summary>Replaces a pooled buffer with a larger one, keeping what it holds.</summary>
     /// <param name="buffer">The buffer.</param>
-    /// <param name="minimum">The least length needed.</param>
-    private static void Grow(ref char[] buffer, int minimum)
+    private static void Grow(ref char[] buffer)
     {
-        if (buffer.Length >= minimum)
-        {
-            return;
-        }
-
-        var larger = ArrayPool<char>.Shared.Rent(Math.Max(minimum, buffer.Length * GrowthFactor));
+        var larger = ArrayPool<char>.Shared.Rent(buffer.Length * GrowthFactor);
         buffer.AsSpan().CopyTo(larger);
         ArrayPool<char>.Shared.Return(buffer);
         buffer = larger;
     }
 
-    /// <summary>Identifies elements that start paragraphs.</summary>
-    /// <param name="name">The element's local name.</param>
-    /// <returns>Whether it starts a paragraph.</returns>
-    private static bool IsParagraph(string name) => name is "p" or "div" or "li" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6";
-
     /// <summary>Applies an element's text style.</summary>
     /// <param name="name">The element's local name.</param>
     /// <param name="style">The inherited style.</param>
     /// <returns>The element's style.</returns>
-    private static RichStyle ElementStyle(string name, RichStyle style) => name switch
-    {
-        "b" or "strong" => style with { Bold = true },
-        "i" or "em" => style with { Italic = true },
-        "u" => style with { Underline = true },
-        "s" or "strike" or "del" => style with { StrikeOut = true },
-        _ => style,
-    };
+    private static RichStyle ElementStyle(string name, RichStyle style) => Decorations.TryGetValue(name, out var apply) ? apply(style) : style;
+
+    /// <summary>Enables bold text without losing other decorations.</summary>
+    /// <param name="style">The inherited style.</param>
+    /// <returns>The bold style.</returns>
+    private static RichStyle Bold(RichStyle style) => style with { Bold = true };
+
+    /// <summary>Enables italic text without losing other decorations.</summary>
+    /// <param name="style">The inherited style.</param>
+    /// <returns>The italic style.</returns>
+    private static RichStyle Italic(RichStyle style) => style with { Italic = true };
+
+    /// <summary>Enables strike-out without losing other decorations.</summary>
+    /// <param name="style">The inherited style.</param>
+    /// <returns>The struck-out style.</returns>
+    private static RichStyle Strike(RichStyle style) => style with { StrikeOut = true };
 }

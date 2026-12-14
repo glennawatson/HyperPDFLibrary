@@ -59,11 +59,11 @@ internal sealed class ManagedPicture(PictureOp[] ops, RasterStyle style) : IPdfR
         var checkBounds = cull && TileCulling.IsPartial(Bounds, transform, canvas.ClipBounds);
         foreach (ref readonly var op in _ops.AsSpan())
         {
-            if (op.Kind <= PictureOpKind.Restore)
+            if (op.Kind is PictureOpKind.Save or PictureOpKind.Restore)
             {
                 DrawState(canvas, op.Kind);
             }
-            else if (op.Kind >= PictureOpKind.BeginLayer)
+            else if (op.Kind is >= PictureOpKind.BeginLayer and <= PictureOpKind.Mask)
             {
                 DrawLayer(canvas, op, transform);
             }
@@ -108,7 +108,7 @@ internal sealed class ManagedPicture(PictureOp[] ops, RasterStyle style) : IPdfR
                 return default;
             }
 
-            canvas.Images.Set(sampled, toImage, 0, alpha, true);
+            canvas.Images.Set(sampled, toImage, 0, alpha, gradient.Linear, gradient.Mode, gradient.VerticalMode);
             return new(0, RasterShaderKind.Image) { Blend = op.Blend };
         }
 

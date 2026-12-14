@@ -4,10 +4,9 @@
 
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using HyperPdf.Core.Signatures;
-using HyperPdf.TestAssets;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Signatures;
+using HyperPdfLibrary.TestAssets;
 
 namespace HyperPdfLibrary.Tests.Signatures;
 
@@ -42,7 +41,7 @@ public sealed class Sha3SignatureValidationTests
     /// <summary>Gets the digests the fixture's seed value lists.</summary>
     private static PdfDigestMethod[] SeedDigests => [PdfDigestMethod.Sha3_256, PdfDigestMethod.Sha3_384, PdfDigestMethod.Sha3_512, PdfDigestMethod.Shake256];
 
-    /// <summary>OpenSSL's SHA-3 and SHAKE256 signatures validate in the library and the viewer, and meet the seed value.</summary>
+    /// <summary>OpenSSL's SHA-3 and SHAKE256 signatures validate and meet the seed value.</summary>
     /// <param name="name">The signature file.</param>
     /// <param name="digest">Its digest.</param>
     /// <param name="ecdsa">Whether the P-256 key made it, rather than the RSA key.</param>
@@ -57,7 +56,6 @@ public sealed class Sha3SignatureValidationTests
         using var root = ecdsa ? Sha3Signatures.P256Certificate() : Sha3Signatures.RsaCertificate();
         var file = Sha3Signatures.Sign(Sha3Signatures.Read(name));
         var report = SignatureFixtures.Validate(file, root)[0];
-        var viewer = SignatureFixtures.ViewerCheck(file, root);
 
         using (Assert.Multiple())
         {
@@ -70,11 +68,10 @@ public sealed class Sha3SignatureValidationTests
             await Assert.That(report.Signature.SeedDigest!.Methods).IsEquivalentTo(SeedDigests);
             await Assert.That(report.Signature.SeedDigest.IsRequired).IsTrue();
             await Assert.That(report.Signature.ReferenceDigestMethods).IsEquivalentTo([PdfDigestMethod.Sha3_256]);
-            await Assert.That(viewer.Integrity).IsEqualTo(SignatureIntegrity.Intact);
         }
     }
 
-    /// <summary>Changing one signed byte fails each independent signature in the library and the viewer.</summary>
+    /// <summary>Changing one signed byte fails each independent signature.</summary>
     /// <param name="name">The signature file.</param>
     /// <param name="digest">Its digest.</param>
     /// <param name="ecdsa">Whether the P-256 key made it.</param>
@@ -95,7 +92,6 @@ public sealed class Sha3SignatureValidationTests
             await Assert.That(report.Cms.Status).IsEqualTo(PdfCmsStatus.Checked);
             await Assert.That(report.DigestValid).IsFalse();
             await Assert.That(report.SignatureValid).IsFalse();
-            await Assert.That(SignatureFixtures.ViewerCheck(file, root).Integrity).IsEqualTo(SignatureIntegrity.Invalid);
         }
     }
 
@@ -137,7 +133,6 @@ public sealed class Sha3SignatureValidationTests
             await Assert.That(pssReport.DigestValid).IsTrue();
             await Assert.That(pssReport.SignatureValid).IsTrue();
             await Assert.That(pssTampered.SignatureValid).IsFalse();
-            await Assert.That(SignatureFixtures.ViewerCheck(pss, SignatureFixtures.Signer).Integrity).IsEqualTo(SignatureIntegrity.Intact);
         }
     }
 
@@ -162,15 +157,12 @@ public sealed class Sha3SignatureValidationTests
         foreach (var file in files)
         {
             var report = SignatureFixtures.Validate(file, ecdsa)[0];
-            var viewer = SignatureFixtures.ViewerCheck(file, ecdsa);
             using (Assert.Multiple())
             {
                 await Assert.That(report.Cms.Status).IsEqualTo(PdfCmsStatus.DigestNotAllowed);
                 await Assert.That(report.SignatureValid).IsFalse();
                 await Assert.That(report.DigestValid).IsFalse();
                 await Assert.That(report.Cms.Detail).Contains("not allow");
-                await Assert.That(viewer.Integrity).IsEqualTo(SignatureIntegrity.DigestNotAllowed);
-                await Assert.That(viewer.Summary).Contains("not valid");
             }
         }
     }
@@ -182,15 +174,12 @@ public sealed class Sha3SignatureValidationTests
     {
         var file = Signed(static content => ShakeTestSigner.SignWithDigestOid(content, SignatureFixtures.Signer, Md5Oid));
         var report = SignatureFixtures.ValidateSingle(file);
-        var viewer = SignatureFixtures.ViewerCheck(file, SignatureFixtures.Signer);
 
         using (Assert.Multiple())
         {
             await Assert.That(report.Cms.Status).IsEqualTo(PdfCmsStatus.Unsupported);
             await Assert.That(report.SignatureValid).IsFalse();
             await Assert.That(report.Cms.Detail).Contains(Md5Oid);
-            await Assert.That(viewer.Integrity).IsEqualTo(SignatureIntegrity.Unsupported);
-            await Assert.That(viewer.Summary).Contains("could not be checked");
         }
     }
 
@@ -213,7 +202,6 @@ public sealed class Sha3SignatureValidationTests
 
         await Assert.That(report.Cms.Status).IsEqualTo(PdfCmsStatus.Unsupported);
         await Assert.That(report.SignatureValid).IsFalse();
-        await Assert.That(SignatureFixtures.ViewerCheck(file, root).Integrity).IsEqualTo(SignatureIntegrity.Unsupported);
     }
 
     /// <summary>Document timestamps whose imprint is SHA3-256 or SHAKE256 are checked, and fail when a stamped byte changes.</summary>
@@ -270,7 +258,6 @@ public sealed class Sha3SignatureValidationTests
         await Assert.That(report.SignatureValid).IsTrue();
         await Assert.That(report.HasTimestamp).IsTrue();
         await Assert.That(report.TimestampValid).IsTrue();
-        await Assert.That(SignatureFixtures.ViewerCheck(file, SignatureFixtures.Signer).Timestamp!.IsValid).IsTrue();
     }
 
     /// <summary>Skips a test when the platform cannot compute a digest, saying why.</summary>

@@ -116,6 +116,33 @@ public sealed class PdfDictionary
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public PdfStream? GetStream(PdfName key) => Get(key).AsStream();
 
+    /// <summary>Gets an array that has to be there.</summary>
+    /// <param name="key">The key.</param>
+    /// <returns>The array.</returns>
+    /// <exception cref="PdfException">The key does not hold an array.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public PdfArray RequireArray(PdfName key) => Get(key).RequireArray();
+
+    /// <summary>Gets a dictionary, or a stream's dictionary, that has to be there.</summary>
+    /// <param name="key">The key.</param>
+    /// <returns>The dictionary.</returns>
+    /// <exception cref="PdfException">The key does not hold a dictionary or a stream.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public PdfDictionary RequireDictionary(PdfName key) => Get(key).RequireDictionary();
+
+    /// <summary>Gets a stream that has to be there.</summary>
+    /// <param name="key">The key.</param>
+    /// <returns>The stream.</returns>
+    /// <exception cref="PdfException">The key does not hold a stream.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public PdfStream RequireStream(PdfName key) => Get(key).RequireStream();
+
+    /// <summary>Gets the objects references resolve against, for a dictionary that has to belong to a document.</summary>
+    /// <returns>The objects.</returns>
+    /// <exception cref="PdfException">The dictionary belongs to no document.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public PdfObjectStore RequireOwner() => Required.Value(Owner);
+
     /// <summary>Gets a name.</summary>
     /// <param name="key">The key.</param>
     /// <returns>The name, or no name.</returns>

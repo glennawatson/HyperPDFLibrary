@@ -3,7 +3,9 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Formats.Asn1;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography.X509Certificates;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Signing;
 
@@ -15,6 +17,26 @@ internal static class PdfSeedCertificateCheck
 
     /// <summary>The number of key usage characters the specification defines.</summary>
     private const int KeyUsageCharacters = 9;
+
+    /// <summary>Distinguished-name abbreviations used in certificate seed values and their object identifiers.</summary>
+    private static readonly Dictionary<string, string> NameOids = new(StringComparer.Ordinal)
+    {
+        ["CN"] = "2.5.4.3",
+        ["SN"] = "2.5.4.4",
+        ["SERIALNUMBER"] = "2.5.4.5",
+        ["serialNumber"] = "2.5.4.5",
+        ["C"] = "2.5.4.6",
+        ["L"] = "2.5.4.7",
+        ["ST"] = "2.5.4.8",
+        ["O"] = "2.5.4.10",
+        ["OU"] = "2.5.4.11",
+        ["T"] = "2.5.4.12",
+        ["TITLE"] = "2.5.4.12",
+        ["GN"] = "2.5.4.42",
+        ["E"] = "1.2.840.113549.1.9.1",
+        ["emailAddress"] = "1.2.840.113549.1.9.1",
+        ["DC"] = "0.9.2342.19200300.100.1.25",
+    };
 
     /// <summary>The key usages in the order Table 238 numbers them.</summary>
     private static readonly X509KeyUsageFlags[] KeyUsageOrder =
@@ -50,6 +72,32 @@ internal static class PdfSeedCertificateCheck
         CheckDetails(seed, signer, problems);
     }
 
+    /// <summary>Determines whether the subject name has every attribute of every required set.</summary>
+    /// <param name="sets">The required sets.</param>
+    /// <param name="subject">The distinguished name carried by the certificate.</param>
+    /// <returns>Whether all required attributes are present.</returns>
+    internal static bool HasSubjectNames(PdfSeedNameAttribute[][] sets, X500DistinguishedName subject)
+    {
+        var present = new List<PdfSeedNameAttribute>();
+        foreach (var part in subject.EnumerateRelativeDistinguishedNames())
+        {
+            ReadNameAttributes(part, present);
+        }
+
+        foreach (var set in sets)
+        {
+            foreach (var wanted in set)
+            {
+                if (!present.Contains(new(OidOf(wanted.Key), wanted.Value)))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>Checks the policy, subject name and key usage constraints.</summary>
     /// <param name="seed">The constraints.</param>
     /// <param name="signer">The signing certificate.</param>
@@ -61,7 +109,7 @@ internal static class PdfSeedCertificateCheck
             problems.Add("The signature field needs a certificate with a particular certificate policy, and this one does not have it.");
         }
 
-        if (seed.IsRequired(PdfSeedCertificate.SubjectNameFlag) && !HasSubjectNames(seed.SubjectNames, signer))
+        if (seed.IsRequired(PdfSeedCertificate.SubjectNameFlag) && !HasSubjectNames(seed.SubjectNames, signer.SubjectName))
         {
             problems.Add("The signature field needs a certificate whose subject name has certain details, and this one lacks them.");
         }
@@ -119,7 +167,8 @@ internal static class PdfSeedCertificateCheck
     {
         foreach (var extension in signer.Extensions)
         {
-            if (extension.Oid?.Value != CertificatePoliciesOid)
+            // A certificate's extensions always have an identifier.
+            if (Required.Value(extension.Oid).Value != CertificatePoliciesOid)
             {
                 continue;
             }
@@ -154,56 +203,62 @@ internal static class PdfSeedCertificateCheck
         catch (AsnContentException)
         {
             // A damaged extension lists no usable policy.
+            return [];
         }
 
         return found;
     }
 
-    /// <summary>Determines whether the subject name has every attribute of every required set.</summary>
-    /// <param name="sets">The required sets.</param>
-    /// <param name="signer">The certificate.</param>
-    /// <returns><see langword="true"/> when it does.</returns>
-    private static bool HasSubjectNames(PdfSeedNameAttribute[][] sets, X509Certificate2 signer)
+    /// <summary>Reads each string-valued attribute, including attributes in a multi-valued relative name.</summary>
+    /// <param name="part">One set of attribute values in the subject.</param>
+    /// <param name="present">Receives the values that can match a PDF text string.</param>
+    private static void ReadNameAttributes(X500RelativeDistinguishedName part, List<PdfSeedNameAttribute> present)
     {
-        var present = new List<PdfSeedNameAttribute>();
-        foreach (var part in signer.SubjectName.EnumerateRelativeDistinguishedNames())
+        if (!part.HasMultipleElements)
         {
-            present.Add(new(part.GetSingleElementType().Value ?? string.Empty, part.GetSingleElementValue() ?? string.Empty));
+            AddAttribute(part, present);
+            return;
         }
 
-        foreach (var set in sets)
+        // The platform's attribute accessors require a single-valued relative name.
+        var attributes = new AsnReader(part.RawData, AsnEncodingRules.DER).ReadSetOf();
+        var writer = new AsnWriter(AsnEncodingRules.DER);
+        while (attributes.HasData)
         {
-            foreach (var wanted in set)
+            using (writer.PushSequence())
+            using (writer.PushSetOf())
             {
-                if (!present.Contains(new(OidOf(wanted.Key), wanted.Value)))
-                {
-                    return false;
-                }
+                writer.WriteEncodedValue(attributes.ReadEncodedValue().Span);
             }
-        }
 
-        return true;
+            var name = new X500DistinguishedName(writer.Encode());
+            foreach (var relative in name.EnumerateRelativeDistinguishedNames())
+            {
+                AddAttribute(relative, present);
+            }
+
+            writer.Reset();
+        }
+    }
+
+    /// <summary>Reads a single-valued relative name using the platform's directory string decoding.</summary>
+    /// <param name="name">The relative name.</param>
+    /// <param name="present">Receives its object identifier and value.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void AddAttribute(X500RelativeDistinguishedName name, List<PdfSeedNameAttribute> present)
+    {
+        // Binary name attributes have no text value. They cannot satisfy a request for an empty string.
+        if (name.GetSingleElementValue() is { } value)
+        {
+            present.Add(new(Required.Value(name.GetSingleElementType().Value), value));
+        }
     }
 
     /// <summary>Gets the object identifier of a distinguished name attribute named by its usual abbreviation, or returns the text when it already is one.</summary>
     /// <param name="key">The attribute name or identifier.</param>
     /// <returns>The object identifier.</returns>
-    private static string OidOf(string key) => key switch
-    {
-        "CN" => "2.5.4.3",
-        "SN" => "2.5.4.4",
-        "SERIALNUMBER" or "serialNumber" => "2.5.4.5",
-        "C" => "2.5.4.6",
-        "L" => "2.5.4.7",
-        "ST" => "2.5.4.8",
-        "O" => "2.5.4.10",
-        "OU" => "2.5.4.11",
-        "T" or "TITLE" => "2.5.4.12",
-        "GN" => "2.5.4.42",
-        "E" or "emailAddress" => "1.2.840.113549.1.9.1",
-        "DC" => "0.9.2342.19200300.100.1.25",
-        _ => key,
-    };
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static string OidOf(string key) => NameOids.GetValueOrDefault(key, key);
 
     /// <summary>Determines whether the certificate matches any acceptable key usage pattern.</summary>
     /// <param name="patterns">The patterns, such as <c>1XXXXXXXX</c>.</param>

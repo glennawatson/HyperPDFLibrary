@@ -3,7 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
-using HyperPdf.Cms;
+using HyperPdfLibrary.Cms;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Signatures;
 using HyperPdfLibrary.Writing;
@@ -43,30 +43,6 @@ internal static class PdfSigningEngine
         return planned.Problems.Count > 0 ? throw new PdfSigningRefusedException(planned.Problems) : planned;
     }
 
-    /// <summary>Builds the file for a signature on a private copy of the document, for a signature built once.</summary>
-    /// <param name="document">The document.</param>
-    /// <param name="plan">The plan.</param>
-    /// <param name="ellipticCurve">Whether the signing key is an elliptic-curve key.</param>
-    /// <param name="options">The options.</param>
-    /// <param name="notes">What the user should know.</param>
-    /// <param name="capacity">The room to reserve for the signature value, in bytes.</param>
-    /// <param name="cancellationToken">Cancels the work.</param>
-    /// <returns>The prepared file.</returns>
-    /// <exception cref="PdfSigningRefusedException">The page cannot take the signature.</exception>
-    /// <exception cref="PdfException">The update cannot be written.</exception>
-    internal static PdfPreparedSignature Build(
-        PdfDocument document,
-        PdfSigningPlan plan,
-        bool ellipticCurve,
-        PdfSigningOptions options,
-        IReadOnlyList<string> notes,
-        int capacity,
-        CancellationToken cancellationToken)
-    {
-        using var workspace = PdfSigningWorkspace.Open(document);
-        return PdfSigningEngine.Build(workspace, plan, ellipticCurve, options, notes, capacity, cancellationToken);
-    }
-
     /// <summary>Builds the file for a signature: the update with room reserved for the signature value and the byte range patched in.</summary>
     /// <param name="workspace">The private copy of the document; the attempts of one signature share it.</param>
     /// <param name="plan">The plan.</param>
@@ -95,10 +71,11 @@ internal static class PdfSigningEngine
         var contents = workspace.Reserve(capacity, cancellationToken);
         var created = PdfSignatureObjects.Create(working, attempt.Transaction, workingPlan, contents);
         PdfSigningDeclarations.DeclareFor(working, plan.Format, plan.Digest, ellipticCurve, options.Timestamp is not null);
-        var keys = PdfSigningMac.IsNeeded(store) ? PdfSigningMac.Keys(store) : null;
-        var authCode = keys is null ? null : PdfSigningMac.AuthCode(store, created.Signature);
+        var withMac = PdfSigningMac.IsNeeded(store);
+        var authCode = withMac ? PdfSigningMac.AuthCode(store, created.Signature) : null;
         var bytes = PdfIncrementalWriter.BuildSigningFile(store, authCode, out var updateStart, cancellationToken);
-        return new(PdfSigningFileWriter.Prepare(bytes, updateStart, capacity, cancellationToken), plan, keys, options, notes, workspace.ScratchPools, cancellationToken);
+        var file = PdfSigningFileWriter.Prepare(bytes, updateStart, capacity, cancellationToken);
+        return new(file, plan, withMac ? PdfSigningMac.Keys(store) : null, options, notes, workspace.ScratchPools, cancellationToken);
     }
 
     /// <summary>Gets the room to reserve for the signature value.</summary>
@@ -144,9 +121,17 @@ internal static class PdfSigningEngine
     internal static byte[] HashOf(PdfDigestMethod digest, ReadOnlySpan<byte> data)
     {
         Span<byte> hash = stackalloc byte[CmsDigests.MaxLength];
-        var length = CmsDigests.Hash(PdfSigningDigests.ToCms(digest), data, hash);
-        return length == 0 ? throw new NotSupportedException($"This computer cannot compute the {PdfSigningDigests.DisplayName(digest)} digest.") : hash[..length].ToArray();
+        return Taken(hash, CmsDigests.Hash(PdfSigningDigests.ToCms(digest), data, hash), digest);
     }
+
+    /// <summary>Takes the hash a digest wrote.</summary>
+    /// <param name="hash">The buffer.</param>
+    /// <param name="length">The bytes written, zero when the digest is not available.</param>
+    /// <param name="digest">The digest.</param>
+    /// <returns>The hash.</returns>
+    /// <exception cref="NotSupportedException">The digest cannot be computed here.</exception>
+    internal static byte[] Taken(ReadOnlySpan<byte> hash, int length, PdfDigestMethod digest) =>
+        length == 0 ? throw new NotSupportedException($"This computer cannot compute the {PdfSigningDigests.DisplayName(digest)} digest.") : hash[..length].ToArray();
 
     /// <summary>Writes the container into the prepared file and checks the result.</summary>
     /// <param name="prepared">The prepared file.</param>
@@ -173,8 +158,6 @@ internal static class PdfSigningEngine
             notes = added is null ? notes : [.. notes, .. added];
         }
 
-        // The container is in the file, so the keys that made its MAC token are not needed again.
-        prepared.Mac?.Wipe();
         return new(prepared.File.File, plan.FieldName, plan.Format, plan.Digest, prepared.File.Capacity, container.Length, attempts, notes);
     }
 
@@ -185,19 +168,24 @@ internal static class PdfSigningEngine
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static int Grow(int needed, int headroom) => PdfContentsSizing.RoundUp((long)needed + Math.Max(headroom, 0));
 
-    /// <summary>Makes the exception for a signature that did not fit even after the file was built again with more room.</summary>
+    /// <summary>Grows the reservation or reports the actual room available on the last attempt.</summary>
     /// <param name="needed">The size the signature needs.</param>
     /// <param name="reserved">The room reserved.</param>
-    /// <returns>The exception.</returns>
-    internal static PdfException NoRoom(int needed, int reserved) =>
-        new(PdfError.Format, $"The signature needs {needed} bytes but {reserved} were reserved for it. Raise the headroom and sign again.");
+    /// <param name="headroom">The extra room requested.</param>
+    /// <param name="attempt">The attempt that did not fit.</param>
+    /// <returns>The next reservation.</returns>
+    /// <exception cref="PdfException">The last attempt did not fit.</exception>
+    internal static int RetryCapacity(int needed, int reserved, int headroom, int attempt) =>
+        attempt < MaxAttempts
+            ? Grow(needed, headroom)
+            : throw new PdfException(PdfError.Format, $"The signature needs {needed} bytes but {reserved} were reserved for it. Raise the headroom and sign again.");
 
     /// <summary>Finds the plan's field in a copy of the document, because the plan holds the field's dictionaries from the document it was made on.</summary>
     /// <param name="working">The copy.</param>
     /// <param name="plan">The plan.</param>
     /// <returns>The plan with the copy's field, or the plan itself when it adds a new field.</returns>
     /// <exception cref="PdfSigningRefusedException">The field is no longer in the document.</exception>
-    private static PdfSigningPlan OnCopy(PdfDocument working, PdfSigningPlan plan) =>
+    internal static PdfSigningPlan OnCopy(PdfDocument working, PdfSigningPlan plan) =>
         plan.Field is not { } field
             ? plan
             : plan with { Field = PdfSigningFields.Find(working.Objects, field.Name) ?? throw new PdfSigningRefusedException($"The document has no signature field named \"{field.Name}\".") };

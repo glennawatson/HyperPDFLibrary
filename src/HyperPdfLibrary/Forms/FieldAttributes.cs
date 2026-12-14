@@ -88,7 +88,7 @@ internal static class FieldAttributes
     internal static string ReadText(PdfValue value) => value.Kind switch
     {
         PdfKind.String => PdfText.Decode(value.AsStringBytes()),
-        PdfKind.Stream => PdfText.Decode(value.AsStream()!.DecodeToArray()),
+        PdfKind.Stream => PdfText.Decode(value.RequireStream().DecodeToArray()),
         _ => string.Empty,
     };
 

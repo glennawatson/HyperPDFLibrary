@@ -15,19 +15,15 @@ internal static class GridPlacer
     /// <returns>The slots, in reading order.</returns>
     internal static List<GridCellSlot> Place(PdfGrid grid, int rowCount, int columnCount, List<string> warnings)
     {
-        var covered = new bool[rowCount][];
-        for (var r = 0; r < rowCount; r++)
-        {
-            covered[r] = new bool[columnCount];
-        }
-
+        // The row each column is covered up to, by cells of earlier rows that span down.
+        var coveredTo = new int[columnCount];
         var slots = new List<GridCellSlot>();
         for (var row = 0; row < rowCount; row++)
         {
             var column = 0;
             foreach (var cell in grid.Rows[row].Cells)
             {
-                while (column < columnCount && covered[row][column])
+                while (column < columnCount && coveredTo[column] > row)
                 {
                     column++;
                 }
@@ -38,8 +34,8 @@ internal static class GridPlacer
                     break;
                 }
 
-                var slot = Clip(cell, row, column, rowCount, columnCount, warnings);
-                Cover(covered, slot);
+                var slot = Clip(cell, row, column, rowCount, coveredTo, warnings);
+                coveredTo.AsSpan(column, slot.ColumnSpan).Fill(row + slot.RowSpan);
                 slots.Add(slot);
                 column += slot.ColumnSpan;
             }
@@ -53,32 +49,24 @@ internal static class GridPlacer
     /// <param name="row">The cell's row.</param>
     /// <param name="column">The cell's column.</param>
     /// <param name="rowCount">The number of rows.</param>
-    /// <param name="columnCount">The number of columns.</param>
+    /// <param name="coveredTo">The row each column is covered up to.</param>
     /// <param name="warnings">Receives a note when a span is cut.</param>
     /// <returns>The slot.</returns>
-    private static GridCellSlot Clip(PdfGridCell cell, int row, int column, int rowCount, int columnCount, List<string> warnings)
+    private static GridCellSlot Clip(PdfGridCell cell, int row, int column, int rowCount, int[] coveredTo, List<string> warnings)
     {
         var rowSpan = Math.Clamp(cell.RowSpan, 1, rowCount - row);
-        var columnSpan = Math.Clamp(cell.ColumnSpan, 1, columnCount - column);
+        var columnSpan = Math.Clamp(cell.ColumnSpan, 1, coveredTo.Length - column);
+        var obstruction = coveredTo.AsSpan(column, columnSpan).IndexOfAnyExceptInRange(0, row);
+        if (obstruction >= 0)
+        {
+            columnSpan = obstruction;
+        }
+
         if (rowSpan != cell.RowSpan || columnSpan != cell.ColumnSpan)
         {
-            warnings.Add($"A cell at row {row + 1}, column {column + 1} of a grid spans past the grid; its span was cut.");
+            warnings.Add($"A cell at row {row + 1}, column {column + 1} of a grid exceeds the available space; its span was cut.");
         }
 
         return new(cell, row, column, rowSpan, columnSpan);
-    }
-
-    /// <summary>Marks the places a cell covers.</summary>
-    /// <param name="covered">The covered places, by row then column.</param>
-    /// <param name="slot">The cell.</param>
-    private static void Cover(bool[][] covered, GridCellSlot slot)
-    {
-        for (var r = slot.Row; r < slot.Row + slot.RowSpan; r++)
-        {
-            for (var c = slot.Column; c < slot.Column + slot.ColumnSpan; c++)
-            {
-                covered[r][c] = true;
-            }
-        }
     }
 }

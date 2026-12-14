@@ -6,8 +6,9 @@ using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
-using HyperPdf.Cms;
+using HyperPdfLibrary.Cms;
 using HyperPdfLibrary.IO;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Signatures;
 
@@ -69,11 +70,16 @@ internal static class PdfCmsVerifier
                 _ => VerifyContainer(signed, contents.AsSpan(0, length), true, context),
             };
         }
-        catch (Exception ex) when (ex is CryptographicException or AsnContentException or InvalidOperationException)
+        catch (Exception ex) when (IsMalformed(ex))
         {
             return PdfCmsResult.Failed(PdfCmsStatus.Malformed, ex.Message);
         }
     }
+
+    /// <summary>Determines whether an exception from reading a container means the container is damaged.</summary>
+    /// <param name="exception">The exception.</param>
+    /// <returns><see langword="true"/> for the exceptions the CMS and ASN.1 readers throw on bad input.</returns>
+    internal static bool IsMalformed(Exception exception) => exception is CryptographicException or AsnContentException or InvalidOperationException;
 
     /// <summary>Gets the length of the DER value at the start of /Contents, so the zero padding after it is ignored.</summary>
     /// <param name="contents">The padded contents.</param>
@@ -92,6 +98,26 @@ internal static class PdfCmsVerifier
             return false;
         }
     }
+
+    /// <summary>Maps a digest status to the container status it gives.</summary>
+    /// <param name="status">The digest status.</param>
+    /// <returns><see cref="PdfCmsStatus.Checked"/> for an available digest.</returns>
+    internal static PdfCmsStatus StatusOf(CmsDigestStatus status) => status switch
+    {
+        CmsDigestStatus.Available => PdfCmsStatus.Checked,
+        CmsDigestStatus.NotAllowed => PdfCmsStatus.DigestNotAllowed,
+        _ => PdfCmsStatus.Unsupported,
+    };
+
+    /// <summary>Maps a broken ISO/TS 32002 rule to the container status it gives.</summary>
+    /// <param name="status">The signer check's signature status, one of the rule violations.</param>
+    /// <returns>The container status.</returns>
+    internal static PdfCmsStatus RuleStatus(CmsSignatureStatus status) => status switch
+    {
+        CmsSignatureStatus.UnnamedCurve => PdfCmsStatus.UnnamedCurve,
+        CmsSignatureStatus.DigestMismatch => PdfCmsStatus.DigestMismatch,
+        _ => PdfCmsStatus.CurveDigestNotAllowed,
+    };
 
     /// <summary>
     /// Reads the signed parts of the file into one buffer, through the file's source. The buffer lives only for the check:
@@ -132,8 +158,10 @@ internal static class PdfCmsVerifier
         var signer = cms.SignerInfos[0];
         var certificate = signer.Certificate ?? CmsSignerChecks.Find(signer.SignerIdentifier, context.StoreCertificates);
         var check = CheckSigner(der, signer, signed, detached, certificate, context);
-        var algorithm = signer.DigestAlgorithm.Value ?? string.Empty;
-        if (Refused(check, certificate, signer) is { } refused)
+
+        // A decoded algorithm identifier always has its dotted value.
+        var algorithm = Required.Value(signer.DigestAlgorithm.Value);
+        if (Refused(check, certificate, signer, algorithm) is { } refused)
         {
             return refused;
         }
@@ -197,7 +225,9 @@ internal static class PdfCmsVerifier
         }
 
         var info = stamp.TokenInfo;
-        var oid = info.HashAlgorithmId.Value ?? string.Empty;
+
+        // A decoded algorithm identifier always has its dotted value.
+        var oid = Required.Value(info.HashAlgorithmId.Value);
         var check = CmsTimestamps.Verify(stamp, signed, context.StoreCertificates, out var authority);
         var status = StatusOf(check.DigestStatus);
         if (status != PdfCmsStatus.Checked)
@@ -213,16 +243,6 @@ internal static class PdfCmsVerifier
         return new(PdfCmsStatus.Checked, check.ImprintMatches, check.IsValid, authority, oid, info.Timestamp, result, chain, string.Empty);
     }
 
-    /// <summary>Maps a digest status to the container status it gives.</summary>
-    /// <param name="status">The digest status.</param>
-    /// <returns><see cref="PdfCmsStatus.Checked"/> for an available digest.</returns>
-    private static PdfCmsStatus StatusOf(CmsDigestStatus status) => status switch
-    {
-        CmsDigestStatus.Available => PdfCmsStatus.Checked,
-        CmsDigestStatus.NotAllowed => PdfCmsStatus.DigestNotAllowed,
-        _ => PdfCmsStatus.Unsupported,
-    };
-
     /// <summary>
     /// Gives the result for a signer that is not checked because its digest is unavailable or not allowed, or that
     /// breaks an ISO/TS 32002 rule; neither is ever a valid signature.
@@ -230,10 +250,10 @@ internal static class PdfCmsVerifier
     /// <param name="check">The signer check.</param>
     /// <param name="certificate">The signer's certificate, or <see langword="null"/>.</param>
     /// <param name="signer">The signer.</param>
+    /// <param name="algorithm">The signer's digest algorithm OID.</param>
     /// <returns>The result, or <see langword="null"/> when the signature was checked.</returns>
-    private static PdfCmsResult? Refused(in CmsSignerCheck check, X509Certificate2? certificate, SignerInfo signer)
+    private static PdfCmsResult? Refused(in CmsSignerCheck check, X509Certificate2? certificate, SignerInfo signer, string algorithm)
     {
-        var algorithm = signer.DigestAlgorithm.Value ?? string.Empty;
         if (check.DigestStatus != CmsDigestStatus.Available)
         {
             var detail = CmsCheckText.Describe(check.Digest, check.DigestStatus, algorithm);
@@ -244,16 +264,6 @@ internal static class PdfCmsVerifier
             ? new(RuleStatus(check.Signature), false, false, certificate, algorithm, SigningTime(signer), null, null, CmsCheckText.Rule(check.Signature, check.Digest))
             : null;
     }
-
-    /// <summary>Maps a broken ISO/TS 32002 rule to the container status it gives.</summary>
-    /// <param name="status">The signer check's signature status, one of the rule violations.</param>
-    /// <returns>The container status.</returns>
-    private static PdfCmsStatus RuleStatus(CmsSignatureStatus status) => status switch
-    {
-        CmsSignatureStatus.UnnamedCurve => PdfCmsStatus.UnnamedCurve,
-        CmsSignatureStatus.DigestMismatch => PdfCmsStatus.DigestMismatch,
-        _ => PdfCmsStatus.CurveDigestNotAllowed,
-    };
 
     /// <summary>Compares the signed messageDigest attribute with the hash of the signed bytes.</summary>
     /// <param name="signer">The signer.</param>
@@ -269,8 +279,10 @@ internal static class PdfCmsVerifier
         }
 
         Span<byte> actual = stackalloc byte[CmsDigests.MaxLength];
+
+        // The digest was checked as available, so the hash always fills part of the span.
         var length = CmsDigests.Hash(digest, signed, actual);
-        return length > 0 && CryptographicOperations.FixedTimeEquals(actual[..length], expected);
+        return CryptographicOperations.FixedTimeEquals(actual[..length], expected);
     }
 
     /// <summary>Finds the signed messageDigest attribute.</summary>
@@ -303,7 +315,12 @@ internal static class PdfCmsVerifier
         var content = cms.ContentInfo.Content.AsSpan();
 
         // Writers store the hash either bare or wrapped in an OCTET STRING.
-        return content.SequenceEqual(actual) || (content.Length == Sha1Length + OctetStringHeader && content[OctetStringHeader..].SequenceEqual(actual));
+        if (content.Length == Sha1Length + OctetStringHeader && content[0] == (byte)UniversalTagNumber.OctetString && content[1] == Sha1Length)
+        {
+            content = content[OctetStringHeader..];
+        }
+
+        return CryptographicOperations.FixedTimeEquals(content, actual);
     }
 
     /// <summary>Reads and checks the timestamp token in a signer's unsigned attributes.</summary>

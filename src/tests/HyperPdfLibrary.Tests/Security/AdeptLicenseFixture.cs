@@ -55,6 +55,50 @@ internal sealed record AdeptLicenseFixture(string Rights, string SignerPin, Guid
         return new(rights, certificate.GetCertHashString(HashAlgorithmName.SHA256), account, publication);
     }
 
+    /// <summary>Signs synthetic XML using the bare digest format used by ADEPT.</summary>
+    /// <param name="key">The temporary test key.</param>
+    /// <param name="token">The unsigned licence token.</param>
+    /// <returns>The padded RSA signature.</returns>
+    internal static byte[] Sign(RSA key, string token)
+    {
+        using var input = new StringReader(token);
+        using var xml = XmlReader.Create(input);
+        _ = xml.MoveToContent();
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
+        _ = AdeptLicenseSignature.ReadElement(hash, xml, CancellationToken.None);
+        return SignBlock(key, Block(key, hash.GetHashAndReset()));
+    }
+
+    /// <summary>Makes the padded block a signature holds, with a zero byte first so it is as long as the modulus.</summary>
+    /// <param name="key">The key.</param>
+    /// <param name="digest">The digest.</param>
+    /// <returns>The block: zero, one, 0xFF padding, zero and the digest.</returns>
+    internal static byte[] Block(RSA key, byte[] digest)
+    {
+        const byte padding = 0xff;
+        const int paddingStart = 2;
+        var block = new byte[key.ExportParameters(false).Modulus!.Length];
+        block[1] = 1;
+        var separator = block.Length - digest.Length - 1;
+        block.AsSpan(paddingStart, separator - paddingStart).Fill(padding);
+        digest.CopyTo(block.AsSpan(separator + 1));
+        return block;
+    }
+
+    /// <summary>Applies the private key to a block.</summary>
+    /// <param name="key">The key.</param>
+    /// <param name="block">A block smaller than the modulus.</param>
+    /// <returns>The signature, as long as the modulus.</returns>
+    internal static byte[] SignBlock(RSA key, byte[] block)
+    {
+        var parameters = key.ExportParameters(true);
+        var value = BigInteger.ModPow(new(block, true, true), new(parameters.D!, true, true), new(parameters.Modulus!, true, true));
+        var bytes = value.ToByteArray(isUnsigned: true, isBigEndian: true);
+        var signature = new byte[parameters.Modulus!.Length];
+        bytes.CopyTo(signature.AsSpan(signature.Length - bytes.Length));
+        return signature;
+    }
+
     /// <summary>Builds a minimal PDF containing this licence.</summary>
     /// <param name="bookId">The UUID declared by the encryption dictionary.</param>
     /// <returns>The synthetic PDF bytes.</returns>
@@ -75,33 +119,5 @@ internal sealed record AdeptLicenseFixture(string Rights, string SignerPin, Guid
             .Object(encryption, $"<< /Filter /EBX_HANDLER /EBX_BOOKID (urn:uuid:{bookId:D}) /ADEPT_LICENSE ({license}) >>")
             .Table(size, "/Root 1 0 R /Encrypt 2 0 R")
             .ToArray();
-    }
-
-    /// <summary>Signs synthetic XML using the bare digest format used by ADEPT.</summary>
-    /// <param name="key">The temporary test key.</param>
-    /// <param name="token">The unsigned licence token.</param>
-    /// <returns>The padded RSA signature.</returns>
-    private static byte[] Sign(RSA key, string token)
-    {
-        const byte padding = 0xff;
-        const int paddingStart = 2;
-        using var input = new StringReader(token);
-        using var xml = XmlReader.Create(input);
-        _ = xml.MoveToContent();
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
-        _ = AdeptLicenseSignature.ReadElement(hash, xml, CancellationToken.None);
-        var digest = hash.GetHashAndReset();
-        var parameters = key.ExportParameters(true);
-        var modulus = parameters.Modulus!;
-        var block = new byte[modulus.Length];
-        block[1] = 1;
-        var separator = block.Length - digest.Length - 1;
-        block.AsSpan(paddingStart, separator - paddingStart).Fill(padding);
-        digest.CopyTo(block.AsSpan(separator + 1));
-        var value = BigInteger.ModPow(new(block, true, true), new(parameters.D!, true, true), new(modulus, true, true));
-        var bytes = value.ToByteArray(isUnsigned: true, isBigEndian: true);
-        var signature = new byte[modulus.Length];
-        bytes.CopyTo(signature.AsSpan(signature.Length - bytes.Length));
-        return signature;
     }
 }

@@ -27,15 +27,16 @@ internal static class TextPageBuild
     /// <param name="state">The cleaned state.</param>
     internal static void Return(PdfDocument document, TextPageBuildState state)
     {
-        if (document.IsDisposed || Interlocked.CompareExchange(ref document.State.TextBuild, state, null) is not null)
+        if (Interlocked.CompareExchange(ref document.State.TextBuild, state, null) is not null)
         {
             Share(document, state);
             return;
         }
 
-        if (document.IsDisposed && Interlocked.CompareExchange(ref document.State.TextBuild, null, state) == state)
+        // Check after publishing: a disposal that already drained the slot cannot see this return.
+        if (document.IsDisposed)
         {
-            Share(document, state);
+            Release(document);
         }
     }
 

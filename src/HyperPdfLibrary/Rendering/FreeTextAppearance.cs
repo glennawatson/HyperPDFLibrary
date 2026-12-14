@@ -64,17 +64,13 @@ internal readonly record struct FreeTextAppearance(PdfRectangle Rect, PdfRectang
     /// <returns>The appearance.</returns>
     internal static GeneratedAppearance? Create(in AnnotationContext context)
     {
-        var frame = AnnotationAppearances.Build<FreeTextAppearance>(context);
-        if (frame is null)
-        {
-            return null;
-        }
-
         var annotation = context.Annotation;
+        _ = TryRead(annotation, out var plan);
+        var frame = AnnotationAppearances.Emit(context, plan);
         var form = context.Store.Catalog.GetDictionary(KnownName.AcroForm);
         var widget = new AppearanceContext(context.Store, annotation, annotation, PdfFieldType.Text, PdfFieldFlags.Multiline, form, context.Page.Resources) { Fonts = context.Cache.Fonts };
         var contents = annotation.Get(KnownName.Contents);
         var text = FormTextAppearance.CreateText(widget, contents.Kind == PdfKind.String ? contents : default);
-        return frame.Value with { Overlay = text };
+        return frame with { Overlay = text };
     }
 }

@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using HyperPdfLibrary.Creation;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Composition;
 
@@ -46,7 +47,7 @@ internal sealed class MathBox
         {
             if (piece.Text is { } text)
             {
-                commands.Add(new TextCommand(node, artifact, piece.Font!, piece.Size, piece.Color, piece.X, piece.Y, text));
+                commands.Add(new TextCommand(node, artifact, Required.Value(piece.Font), piece.Size, piece.Color, piece.X, piece.Y, text));
             }
             else if (piece.Path is { } path)
             {

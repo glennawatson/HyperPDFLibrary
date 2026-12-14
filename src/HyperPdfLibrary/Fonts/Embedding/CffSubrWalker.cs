@@ -176,6 +176,19 @@ internal sealed class CffSubrWalker
     /// <summary>Gets the StandardEncoding code of the accent glyph of the last glyph walked.</summary>
     internal int AccentCode { get; private set; }
 
+    /// <summary>Gets the bias added to a subroutine number.</summary>
+    /// <param name="count">The number of subroutines.</param>
+    /// <returns>The bias.</returns>
+    internal static int Bias(int count)
+    {
+        if (count < SmallSubrLimit)
+        {
+            return SmallSubrBias;
+        }
+
+        return count < MediumSubrLimit ? MediumSubrBias : LargeSubrBias;
+    }
+
     /// <summary>Gets whether a global subroutine is called.</summary>
     /// <param name="index">The subroutine.</param>
     /// <returns><see langword="true"/> when the subroutine must be kept.</returns>
@@ -196,19 +209,6 @@ internal sealed class CffSubrWalker
         _ended = false;
         HasAccent = false;
         Run(_face.CharStrings.Get(_face.Data.Span, glyph), _face.DictOf(glyph), 0);
-    }
-
-    /// <summary>Gets the bias added to a subroutine number.</summary>
-    /// <param name="count">The number of subroutines.</param>
-    /// <returns>The bias.</returns>
-    private static int Bias(int count)
-    {
-        if (count < SmallSubrLimit)
-        {
-            return SmallSubrBias;
-        }
-
-        return count < MediumSubrLimit ? MediumSubrBias : LargeSubrBias;
     }
 
     /// <summary>Runs a charstring or subroutine.</summary>

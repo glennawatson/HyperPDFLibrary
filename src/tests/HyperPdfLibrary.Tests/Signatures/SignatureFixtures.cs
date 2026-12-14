@@ -4,10 +4,9 @@
 
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using HyperPdf.Core.Signatures;
-using HyperPdf.TestAssets;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Signatures;
+using HyperPdfLibrary.TestAssets;
 
 namespace HyperPdfLibrary.Tests.Signatures;
 
@@ -17,7 +16,7 @@ internal static class SignatureFixtures
     /// <summary>Gets the self-signed signer, made once because RSA key generation is slow.</summary>
     internal static X509Certificate2 Signer { get; } = PdfSigning.CreateCertificate("Tester Signer", null, false, TimeProvider.System);
 
-    /// <summary>Builds a one-page file with no form, for the viewer's signer to add its own field to.</summary>
+    /// <summary>Builds a one-page file with no form, for the signer to add its own field to.</summary>
     /// <returns>The file.</returns>
     internal static byte[] Blank() => MiniPdf.Build(
         "<< /Type /Catalog /Pages 2 0 R >>",
@@ -38,27 +37,6 @@ internal static class SignatureFixtures
     /// <param name="file">The file.</param>
     /// <returns>The report.</returns>
     internal static PdfSignatureValidationReport ValidateSingle(byte[] file) => Validate(file, Signer)[0];
-
-    /// <summary>Checks the first signature of a file with the viewer's verifier, trusting one root.</summary>
-    /// <param name="file">The file.</param>
-    /// <param name="root">The trusted root.</param>
-    /// <returns>The viewer's result.</returns>
-    internal static DocumentSignature ViewerCheck(byte[] file, X509Certificate2 root)
-    {
-        var path = Path.Combine(Path.GetTempPath(), $"hyperpdf-signature-{Guid.NewGuid():N}.pdf");
-        File.WriteAllBytes(path, file);
-        try
-        {
-            using var document = PdfDocumentReader.Open(file, null);
-            var field = PdfDocumentAttachments.GetSignatures(document)[0];
-            var raw = new RawSignature(field.Index, field.Contents, field.ByteRange, field.SubFilter, field.Reason, field.SigningTime);
-            return SignatureVerifier.Verify(raw, path, [root]);
-        }
-        finally
-        {
-            File.Delete(path);
-        }
-    }
 
     /// <summary>Replaces the first occurrence of some text in a file with text of the same length.</summary>
     /// <param name="file">The file.</param>

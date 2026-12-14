@@ -8,8 +8,8 @@ using System.Runtime.CompilerServices;
 namespace HyperPdfLibrary.Accessibility;
 
 /// <summary>
-/// What HyperPdf can say about each rule of one veraPDF profile for one document. Every rule of the profile appears once.
-/// Rules HyperPdf checks are <see cref="PdfStandardsRuleStatus.Passed"/> or <see cref="PdfStandardsRuleStatus.Failed"/>;
+/// What HyperPdfLibrary can say about each rule of one veraPDF profile for one document. Every rule of the profile appears once.
+/// Rules HyperPdfLibrary checks are <see cref="PdfStandardsRuleStatus.Passed"/> or <see cref="PdfStandardsRuleStatus.Failed"/>;
 /// rules that need a person and rules without a check are listed apart and are never reported as passing. A report that
 /// has no failed rule is therefore not a claim that the document conforms: veraPDF is the reference for that.
 /// </summary>
@@ -38,7 +38,7 @@ public sealed record PdfStandardsRuleReport(PdfStandardsProfile Profile, IReadOn
     /// <summary>
     /// Groups the results by the WCAG 2.2 success criterion they bear on, so a reader who works to WCAG can read the report by criterion. A
     /// rule is listed under each criterion it bears on; a rule that no criterion is known for is left out. Rules that need a person and rules
-    /// without a check stay in their groups with their status, so a criterion is never shown as met only because HyperPdf cannot check it.
+    /// without a check stay in their groups with their status, so a criterion is never shown as met only because HyperPdfLibrary cannot check it.
     /// </summary>
     /// <returns>One entry for each criterion, in numeric order.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

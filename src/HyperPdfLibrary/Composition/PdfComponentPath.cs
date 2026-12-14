@@ -3,8 +3,11 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Drawing;
+using HyperPdfLibrary.Objects;
+using HyperPdfLibrary.PageObjects;
 
 namespace HyperPdfLibrary.Composition;
 
@@ -108,7 +111,7 @@ public sealed class PdfComponentPath
         return copy;
     }
 
-    /// <summary>Gets the lowest and highest y of the path's points.</summary>
+    /// <summary>Gets the lowest and highest y reached by the path.</summary>
     /// <param name="low">The lowest y.</param>
     /// <param name="high">The highest y.</param>
     internal void GetVerticalRange(out float low, out float high)
@@ -116,17 +119,49 @@ public sealed class PdfComponentPath
         low = 0F;
         high = 0F;
         var any = false;
+        var current = default(PdfPoint);
+        var start = default(PdfPoint);
         foreach (var segment in _segments)
         {
             if (segment.Kind == PathSegmentKind.Close)
             {
+                current = start;
                 continue;
             }
 
-            low = any ? MathF.Min(low, segment.End.Y) : segment.End.Y;
-            high = any ? MathF.Max(high, segment.End.Y) : segment.End.Y;
+            if (segment.Kind == PathSegmentKind.Move)
+            {
+                start = segment.End;
+            }
+
+            var bottom = segment.End.Y;
+            var top = bottom;
+            if (segment.Kind == PathSegmentKind.Curve)
+            {
+                var bounds = CurveBounds(current, segment);
+                bottom = bounds.Bottom;
+                top = bounds.Top;
+            }
+
+            low = any ? MathF.Min(low, bottom) : bottom;
+            high = any ? MathF.Max(high, top) : top;
+            current = segment.End;
             any = true;
         }
+    }
+
+    /// <summary>Measures a cubic using the same turning points as a page path.</summary>
+    /// <param name="start">Where the curve begins.</param>
+    /// <param name="curve">Its end and control points.</param>
+    /// <returns>The curve's bounds.</returns>
+    private static PdfRectangle CurveBounds(PdfPoint start, in PathSegment curve)
+    {
+        ReadOnlySpan<PdfPathSegment> segments =
+        [
+            new(PdfPathSegmentKind.MoveTo, start.X, start.Y, 0, 0, 0, 0),
+            new(PdfPathSegmentKind.CurveTo, curve.Control1.X, curve.Control1.Y, curve.Control2.X, curve.Control2.Y, curve.End.X, curve.End.Y),
+        ];
+        return PathBounds.Measure(segments, Matrix3x2.Identity, 0);
     }
 
     /// <summary>Moves a point.</summary>

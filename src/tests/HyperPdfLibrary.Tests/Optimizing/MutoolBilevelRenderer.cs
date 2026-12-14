@@ -6,7 +6,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using HyperPdf.TestAssets;
+using HyperPdfLibrary.TestAssets;
 
 namespace HyperPdfLibrary.Tests.Optimizing;
 

@@ -120,7 +120,7 @@ internal static class PdfLayerEditor
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         _ = Require(edits, layerId, out var id);
-        edits.Edit(id)!.Set(KnownName.Name, PdfValue.FromString(PdfText.Encode(name, edits.Store.Version)));
+        edits.RequireEdit(id).Set(KnownName.Name, PdfValue.FromString(PdfText.Encode(name, edits.Store.Version)));
     }
 
     /// <summary>Sets whether a layer starts shown. Turning a layer on turns off the other layers of its radio groups.</summary>
@@ -176,7 +176,7 @@ internal static class PdfLayerEditor
     internal static void SetUsage(PdfObjectEdits edits, int layerId, PdfLayerUsage? usage)
     {
         _ = Require(edits, layerId, out var id);
-        var group = edits.Edit(id)!;
+        var group = edits.RequireEdit(id);
         if (usage is null)
         {
             _ = group.Remove(KnownName.Usage);
@@ -251,7 +251,7 @@ internal static class PdfLayerEditor
     {
         var groups = properties?.GetArray(KnownName.OCGs);
         var at = PdfEditDictionaries.IndexOf(groups, layerId);
-        reference = at >= 0 ? groups!.GetRaw(at) : default;
+        reference = at >= 0 ? Required.Value(groups).GetRaw(at) : default;
         return at >= 0;
     }
 
@@ -310,7 +310,7 @@ internal static class PdfLayerEditor
         {
             var info = new PdfDictionary(store);
             info.Set(KnownName.Creator, PdfValue.FromString(PdfText.Encode(usage.Creator, store.Version)));
-            info.Set(KnownName.Subtype, PdfValue.FromName(store.Names.Intern(usage.CreatorSubtype!)));
+            info.Set(KnownName.Subtype, PdfValue.FromName(store.Names.Intern(Required.Value(usage.CreatorSubtype))));
             result.Set(store.Names.Intern("CreatorInfo"u8), PdfValue.FromDictionary(info));
         }
 
@@ -345,7 +345,7 @@ internal static class PdfLayerEditor
         // A missing order lists no layer in a viewer's panel (Table 99), so start from all of them, as every layer must appear (ISO 19005-2 6.9).
         if (configuration.GetArray(KnownName.Order) is null)
         {
-            configuration.Set(KnownName.Order, PdfValue.FromArray(properties.GetArray(KnownName.OCGs)!.Clone()));
+            configuration.Set(KnownName.Order, PdfValue.FromArray(properties.RequireArray(KnownName.OCGs).Clone()));
             return;
         }
 
@@ -575,7 +575,7 @@ internal static class PdfLayerEditor
             {
                 if (i + 1 < source.Count && IsChildList(source, i + 1) && depth < PdfLimits.MaxNesting)
                 {
-                    SpliceChildren(result, StripOrder(source.GetArray(i + 1)!, number, depth + 1));
+                    SpliceChildren(result, StripOrder(source.RequireArray(i + 1), number, depth + 1));
                     i++;
                 }
 
@@ -625,7 +625,9 @@ internal static class PdfLayerEditor
             if (node.IsLabel)
             {
                 var group = new PdfArray(target.Owner, node.Children.Length + 1);
-                group.Add(PdfValue.FromString(PdfText.Encode(node.Name, target.Owner?.Version)));
+
+                // Every order array is built on the document's store.
+                group.Add(PdfValue.FromString(PdfText.Encode(node.Name, target.RequireOwner().Version)));
                 BuildOrder(group, node.Children, references, seen, depth + 1);
                 target.Add(PdfValue.FromArray(group));
                 continue;

@@ -67,7 +67,7 @@ internal static class ShadingShaders
     /// <param name="colors">Receives one colour per sample.</param>
     internal static void SampleColors(PdfShading shading, float start, float end, Span<PdfColor> colors)
     {
-        var function = shading.Function;
+        var function = Required.Value(shading.Function);
         Span<float> output = stackalloc float[PdfFunction.MaxComponents];
         Span<float> components = stackalloc float[PdfColorSpace.MaxComponents];
         Span<float> input = stackalloc float[1];
@@ -75,7 +75,7 @@ internal static class ShadingShaders
         {
             input[0] = start + ((end - start) * i / (colors.Length - 1));
             components.Clear();
-            function!.Evaluate(input, output);
+            function.Evaluate(input, output);
             output[..Math.Min(function.OutputCount, components.Length)].CopyTo(components);
             colors[i] = PdfShading.ToColor(shading.ColorSpace, components);
         }
@@ -87,7 +87,7 @@ internal static class ShadingShaders
     private static IPdfRenderShader? CreateAxial(PdfShading shading)
     {
         Span<float> coords = stackalloc float[AxialCoords];
-        if (shading.Function is null || !TryReadGradient(shading, coords, out var domain))
+        if (shading.Function is not { InputCount: 1 } || !TryReadGradient(shading, coords, out var domain))
         {
             return null;
         }
@@ -111,7 +111,7 @@ internal static class ShadingShaders
     private static IPdfRenderShader? CreateRadial(PdfShading shading)
     {
         Span<float> coords = stackalloc float[RadialCoords];
-        if (shading.Function is null || !TryReadGradient(shading, coords, out var domain))
+        if (shading.Function is not { InputCount: 1 } || !TryReadGradient(shading, coords, out var domain))
         {
             return null;
         }
@@ -136,12 +136,11 @@ internal static class ShadingShaders
         var count = coords.Length;
         domain = new(0, 1);
         var array = dictionary.GetArray(KnownName.Coords);
-        if (array is null || array.Count < count)
+        if (array is null || array.ReadNumbers(coords) != count)
         {
             return false;
         }
 
-        _ = array.ReadNumbers(coords);
         if (dictionary.GetArray(KnownName.Domain) is { Count: >= FunctionInputs } range)
         {
             domain = new(range.GetSingle(0), range.GetSingle(1));
@@ -188,7 +187,7 @@ internal static class ShadingShaders
     private static IPdfRenderShader? CreateFunctionBased(PdfShading shading)
     {
         var function = shading.Function;
-        if (function is null || function.InputCount < FunctionInputs)
+        if (function is not { InputCount: FunctionInputs })
         {
             return null;
         }

@@ -27,6 +27,8 @@ jobs:
       solutionFile: HyperPdfLibrary.slnx
       testTimeout: '45m'
       uploadCodecov: false
+      # Benchmarks, test helpers and tools do not ship, so only the library counts towards coverage.
+      sonarCoverageExclusions: '**/*Tests/**,**/*Tests.cs,**/Generated/**,**/tests/**,**/benchmarks/**,**/tools/**'
       dotnetVersions: |
         11.x
         10.x

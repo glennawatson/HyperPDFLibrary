@@ -237,13 +237,8 @@ public sealed class PdfShading
     private static uint? ReadBackground(PdfDictionary dictionary, PdfColorSpace space)
     {
         var array = dictionary.GetArray(KnownName.Background);
-        if (array is null || array.Count < space.Components || space.Components > PdfColorSpace.MaxComponents)
-        {
-            return null;
-        }
-
         Span<float> components = stackalloc float[PdfColorSpace.MaxComponents];
-        _ = array.ReadNumbers(components);
-        return ColorState.Resolve(space, components).Rgb;
+        components = components[..space.Components];
+        return array is not null && array.ReadNumbers(components) == components.Length ? ColorState.Resolve(space, components).Rgb : null;
     }
 }

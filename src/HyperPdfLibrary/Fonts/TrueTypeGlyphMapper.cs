@@ -98,25 +98,12 @@ internal static class TrueTypeGlyphMapper
         }
 
         var supportsWindows = program.HasUnicodeCmap || program.HasSymbolCmap;
-        return baseEncoding == FontEncoding.WinAnsi
-            ? Supported(supportsWindows, program.HasMacCmap, FontEncoding.WinAnsi, FontEncoding.MacRoman)
-            : Supported(program.HasMacCmap, supportsWindows, FontEncoding.MacRoman, FontEncoding.WinAnsi);
-    }
-
-    /// <summary>Keeps an encoding the font's cmaps support, else switches to the other one, else the built-in encoding.</summary>
-    /// <param name="supported">Whether the cmaps support the encoding.</param>
-    /// <param name="otherSupported">Whether the cmaps support the other encoding.</param>
-    /// <param name="encoding">The encoding.</param>
-    /// <param name="other">The other encoding.</param>
-    /// <returns>The encoding to use.</returns>
-    private static FontEncoding Supported(bool supported, bool otherSupported, FontEncoding encoding, FontEncoding other)
-    {
-        if (supported)
+        if (baseEncoding == FontEncoding.WinAnsi)
         {
-            return encoding;
+            return supportsWindows ? FontEncoding.WinAnsi : FontEncoding.MacRoman;
         }
 
-        return otherSupported ? other : FontEncoding.None;
+        return program.HasMacCmap ? FontEncoding.MacRoman : FontEncoding.WinAnsi;
     }
 
     /// <summary>Chooses the cmap for non-symbolic lookups.</summary>

@@ -18,7 +18,9 @@ internal static class PdfObjectReachability
     /// <returns>The object numbers.</returns>
     internal static HashSet<int> FromTrailer(PdfObjectStore store, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var reached = new HashSet<int>();
+        var containers = new HashSet<object>(ReferenceEqualityComparer.Instance);
         var pending = new Stack<PdfValue>();
         pending.Push(store.Trailer.GetRaw(KnownName.Root));
         pending.Push(store.Trailer.GetRaw(KnownName.Info));
@@ -31,7 +33,7 @@ internal static class PdfObjectReachability
                 cancellationToken.ThrowIfCancellationRequested();
             }
 
-            Visit(store, pending.Pop(), reached, pending);
+            Visit(store, pending.Pop(), reached, pending, containers);
         }
 
         return reached;
@@ -42,7 +44,8 @@ internal static class PdfObjectReachability
     /// <param name="value">The value.</param>
     /// <param name="reached">The numbers reached so far.</param>
     /// <param name="pending">The values still to visit.</param>
-    private static void Visit(PdfObjectStore store, PdfValue value, HashSet<int> reached, Stack<PdfValue> pending)
+    /// <param name="containers">Direct arrays and dictionaries already visited.</param>
+    private static void Visit(PdfObjectStore store, PdfValue value, HashSet<int> reached, Stack<PdfValue> pending, HashSet<object> containers)
     {
         switch (value.Kind)
         {
@@ -57,9 +60,9 @@ internal static class PdfObjectReachability
                 break;
             }
 
-            case PdfKind.Array:
+            case PdfKind.Array when containers.Add(value.RequireArray()):
             {
-                foreach (var item in value.AsArray()!.Items)
+                foreach (var item in value.RequireArray().Items)
                 {
                     pending.Push(item);
                 }
@@ -67,9 +70,9 @@ internal static class PdfObjectReachability
                 break;
             }
 
-            case PdfKind.Dictionary or PdfKind.Stream:
+            case PdfKind.Dictionary or PdfKind.Stream when containers.Add(value.RequireDictionary()):
             {
-                var dictionary = value.AsDictionary()!;
+                var dictionary = value.RequireDictionary();
                 for (var i = 0; i < dictionary.Count; i++)
                 {
                     pending.Push(dictionary.GetValueAt(i));

@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Document;
@@ -35,27 +36,8 @@ internal static class PageBoxes
     /// <param name="page">The page dictionary.</param>
     /// <param name="key">The box key.</param>
     /// <returns>How the box reads.</returns>
-    internal static BoxState Inspect(PdfDictionary page, KnownName key)
-    {
-        if (!page.ContainsKey(key) || page.Get(key).IsNull)
-        {
-            return BoxState.Missing;
-        }
-
-        Span<float> corners = stackalloc float[Corners];
-        if (page.GetArray(key) is not { } array || array.ReadNumbers(corners) < Corners)
-        {
-            return BoxState.Unusable;
-        }
-
-        var box = PdfRectangle.FromCorners(corners[0], corners[1], corners[2], corners[3]);
-        if (!PdfPage.IsUsableBox(box))
-        {
-            return BoxState.Unusable;
-        }
-
-        return corners[0] > corners[2] || corners[1] > corners[3] ? BoxState.Swapped : BoxState.Valid;
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static BoxState Inspect(PdfDictionary page, KnownName key) => Inspect(page.Get(key), out _);
 
     /// <summary>Reports a fault in a page's own boxes.</summary>
     /// <param name="page">The page dictionary.</param>
@@ -77,9 +59,34 @@ internal static class PageBoxes
     /// <param name="key">The box key.</param>
     /// <returns>The corrected box array, or <see langword="null"/> when the box is valid or missing; an unusable box has no correction here.</returns>
     internal static PdfArray? Corrected(PdfDictionary page, KnownName key) =>
-        Inspect(page, key) == BoxState.Swapped && PdfRectangle.TryFromArray(page.GetArray(key), out var box)
-            ? box.ToArray(page.Owner)
-            : null;
+        Inspect(page.Get(key), out var box) == BoxState.Swapped ? box.ToArray(page.Owner) : null;
+
+    /// <summary>Classifies one resolved box and computes its normalized coordinates.</summary>
+    /// <param name="value">The box entry.</param>
+    /// <param name="box">The normalized coordinates when four numbers could be read.</param>
+    /// <returns>The state of the box.</returns>
+    private static BoxState Inspect(PdfValue value, out PdfRectangle box)
+    {
+        box = default;
+        if (value.IsNull)
+        {
+            return BoxState.Missing;
+        }
+
+        Span<float> corners = stackalloc float[Corners];
+        if (value.AsArray() is not { } array || array.ReadNumbers(corners) < Corners)
+        {
+            return BoxState.Unusable;
+        }
+
+        box = PdfRectangle.FromCorners(corners[0], corners[1], corners[2], corners[3]);
+        if (!PdfPage.IsUsableBox(box))
+        {
+            return BoxState.Unusable;
+        }
+
+        return corners[0] > corners[2] || corners[1] > corners[3] ? BoxState.Swapped : BoxState.Valid;
+    }
 
     /// <summary>Reports one box when it is swapped or unusable.</summary>
     /// <param name="page">The page dictionary.</param>

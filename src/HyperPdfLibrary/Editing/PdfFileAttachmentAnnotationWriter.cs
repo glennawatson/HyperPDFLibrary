@@ -44,6 +44,7 @@ internal static class PdfFileAttachmentAnnotationWriter
     {
         ArgumentOutOfRangeException.ThrowIfNegative(pageIndex);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(pageIndex, document.PageCount);
+        var iconName = Enum.GetName(icon) ?? throw new ArgumentOutOfRangeException(nameof(icon));
         var store = document.Objects;
         var page = PdfDocumentPages.GetPage(document, pageIndex);
         var needsAssociation = PdfEditConformance.NeedsAssociatedFile(document);
@@ -53,9 +54,13 @@ internal static class PdfFileAttachmentAnnotationWriter
         annotation.Set(KnownName.Type, PdfValue.FromName(KnownName.Annot));
         annotation.Set(KnownName.Subtype, PdfValue.FromName(KnownName.FileAttachment));
         annotation.Set(KnownName.Rect, PdfValue.FromArray(rectangle.ToArray(store)));
-        annotation.Set(KnownName.P, PdfValue.FromReference(page.Id));
+        if (page.Id.IsValid)
+        {
+            annotation.Set(KnownName.P, PdfValue.FromReference(page.Id));
+        }
+
         annotation.Set(store.Names.Intern("FS"u8), PdfValue.FromReference(fileId));
-        annotation.Set(KnownName.Name, PdfValue.FromName(store.Names.Intern(icon.ToString())));
+        annotation.Set(KnownName.Name, PdfValue.FromName(store.Names.Intern(iconName)));
         annotation.Set(KnownName.Contents, PdfValue.FromString(PdfText.Encode(contents ?? file.Name, store.Version)));
         annotation.Set(KnownName.F, PdfValue.FromInteger(PrintFlag));
         var states = new PdfDictionary(store);
@@ -94,12 +99,7 @@ internal static class PdfFileAttachmentAnnotationWriter
         var fileId = annotation.GetRaw(store.Names.Intern("FS"u8)).AsReference();
         var appearance = annotation.GetDictionary(KnownName.AP)?.GetRaw(KnownName.N).AsReference() ?? default;
         edits.Delete(id);
-        if (appearance.IsValid)
-        {
-            edits.Delete(appearance);
-        }
-
-        PdfAttachmentEditing.DeleteUnlessUsed(edits, document, fileId, string.Empty);
+        PdfAttachmentEditing.DeleteUnlessUsed(edits, fileId, appearance, CancellationToken.None);
         return true;
     }
 
@@ -111,7 +111,7 @@ internal static class PdfFileAttachmentAnnotationWriter
     {
         for (var i = 0; array is not null && i < array.Count; i++)
         {
-            if (array.GetRaw(i).AsReference().Number == id.Number)
+            if (array.GetRaw(i).AsReference() == id)
             {
                 return i;
             }

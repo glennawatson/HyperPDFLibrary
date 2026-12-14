@@ -33,12 +33,11 @@ internal static class PdfAMetadataRules
     /// <param name="context">The validation.</param>
     internal static void Check(PdfAValidationContext context)
     {
-        var document = context.Document;
-        var main = PdfAMetadataStreams.Main(document);
+        var main = PdfAMetadataStreams.Main(context.Document);
         var mainPacket = main is null ? null : PdfAXmpPacketReader.Read(main.DecodeOrEmpty(context.CancellationToken));
         if (context.Part == Part1)
         {
-            PdfAInfoCrosswalkRules.Check(context, CatalogPacket(document, main, mainPacket));
+            PdfAInfoCrosswalkRules.Check(context, CatalogPacket(context, main, mainPacket));
         }
 
         if (mainPacket is not null)
@@ -60,7 +59,7 @@ internal static class PdfAMetadataRules
     /// <param name="mainPacket">The catalog's packet, or <see langword="null"/>.</param>
     private static void CheckOthers(PdfAValidationContext context, PdfStream? main, PdfAXmpPacket? mainPacket)
     {
-        var catalogPacket = CatalogPacket(context.Document, main, mainPacket);
+        var catalogPacket = CatalogPacket(context, main, mainPacket);
         var mainDefinitions = PdfAXmpExtensionDefinitions.Build(catalogPacket?.ExtensionSchemas, false, []);
         foreach (var other in PdfAMetadataStreams.Others(context.Document, main, context.CancellationToken))
         {
@@ -90,18 +89,13 @@ internal static class PdfAMetadataRules
     /// Gets the packet of the catalog's <c>/Metadata</c> stream of any type, which the document information crosswalk
     /// compares with and the other packets' extension schemas build on.
     /// </summary>
-    /// <param name="document">The document.</param>
+    /// <param name="context">The validation.</param>
     /// <param name="main">The catalog's proper metadata stream, or <see langword="null"/>.</param>
     /// <param name="mainPacket">Its packet, or <see langword="null"/>.</param>
     /// <returns>The packet, or <see langword="null"/> when the catalog has no metadata stream.</returns>
-    private static PdfAXmpPacket? CatalogPacket(PdfDocument document, PdfStream? main, PdfAXmpPacket? mainPacket)
+    private static PdfAXmpPacket? CatalogPacket(PdfAValidationContext context, PdfStream? main, PdfAXmpPacket? mainPacket)
     {
-        var stream = PdfAMetadataStreams.Catalog(document);
-        if (ReferenceEquals(stream, main))
-        {
-            return mainPacket;
-        }
-
-        return stream is null ? null : PdfAXmpPacketReader.Read(stream.DecodeOrEmpty());
+        var stream = PdfAMetadataStreams.Catalog(context.Document);
+        return stream is not null && !ReferenceEquals(stream, main) ? PdfAXmpPacketReader.Read(stream.DecodeOrEmpty(context.CancellationToken)) : mainPacket;
     }
 }

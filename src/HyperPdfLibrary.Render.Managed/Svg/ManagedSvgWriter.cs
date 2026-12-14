@@ -110,7 +110,7 @@ internal static class ManagedSvgWriter
                 continue;
             }
 
-            if (op.Kind > PictureOpKind.Stroke || op.Blend != PdfBlendMode.Normal || op.Shader is not null || op.Picture is not null)
+            if (op.Kind is < PictureOpKind.Save or > PictureOpKind.Stroke || op.Blend != PdfBlendMode.Normal || op.Shader is not null || op.Picture is not null)
             {
                 return false;
             }
@@ -133,6 +133,12 @@ internal static class ManagedSvgWriter
         {
             cancellationToken.ThrowIfCancellationRequested();
             var matrix = op.Matrix * transform;
+            if (op.Picture is { } nested)
+            {
+                WritePicture(svg, nested, matrix, ref clipId, cancellationToken);
+                continue;
+            }
+
             switch (op.Kind)
             {
                 case PictureOpKind.Save:
@@ -141,50 +147,64 @@ internal static class ManagedSvgWriter
                         break;
                     }
 
-                case PictureOpKind.Restore when saved.TryPop(out var previous):
+                case PictureOpKind.Restore:
                     {
-                        CloseClips(svg, ref clips, previous);
+                        if (saved.TryPop(out var previous))
+                        {
+                            CloseClips(svg, ref clips, previous);
+                        }
+
                         break;
                     }
 
-                case PictureOpKind.Clip when op.Path is { } path:
+                case PictureOpKind.Clip:
                     {
-                        clipId++;
-                        var clipName = string.Create(CultureInfo.InvariantCulture, $"clip{clipId}");
-                        svg.WriteStartElement("clipPath", SvgNamespace);
-                        svg.WriteAttributeString("id", clipName);
-                        WritePath(svg, path, matrix);
-                        svg.WriteAttributeString("clip-rule", op.Flag ? "evenodd" : "nonzero");
-                        svg.WriteEndElement();
-                        svg.WriteEndElement();
-                        svg.WriteStartElement("g", SvgNamespace);
-                        svg.WriteAttributeString("clip-path", $"url(#{clipName})");
-                        clips++;
-                        break;
-                    }
-
-                case PictureOpKind.Fill or PictureOpKind.Stroke when op.Path is { } shape:
-                    {
-                        WritePath(svg, shape, matrix);
-                        WritePaint(svg, op);
-                        svg.WriteEndElement();
-                        break;
-                    }
-
-                case PictureOpKind.Picture when op.Picture is { } nested:
-                    {
-                        WritePicture(svg, nested, matrix, ref clipId, cancellationToken);
+                        WriteClip(svg, op, matrix, ref clipId, ref clips);
                         break;
                     }
 
                 default:
                     {
+                        // SupportsVectors admits only filled and stroked paths after clips, state changes and nested pictures.
+                        if (op.Path is { } shape)
+                        {
+                            WritePath(svg, shape, matrix);
+                            WritePaint(svg, op);
+                            svg.WriteEndElement();
+                        }
+
                         break;
                     }
             }
         }
 
         CloseClips(svg, ref clips, 0);
+    }
+
+    /// <summary>Opens a clipping group for a recorded path.</summary>
+    /// <param name="svg">The SVG writer.</param>
+    /// <param name="op">The recorded clip.</param>
+    /// <param name="matrix">The transform into page coordinates.</param>
+    /// <param name="clipId">The last assigned clip identifier.</param>
+    /// <param name="clips">The number of open clipping groups.</param>
+    private static void WriteClip(XmlWriter svg, in PictureOp op, Matrix3x2 matrix, ref int clipId, ref int clips)
+    {
+        if (op.Path is not { } path)
+        {
+            return;
+        }
+
+        clipId++;
+        var name = string.Create(CultureInfo.InvariantCulture, $"clip{clipId}");
+        svg.WriteStartElement("clipPath", SvgNamespace);
+        svg.WriteAttributeString("id", name);
+        WritePath(svg, path, matrix);
+        svg.WriteAttributeString("clip-rule", op.Flag ? "evenodd" : "nonzero");
+        svg.WriteEndElement();
+        svg.WriteEndElement();
+        svg.WriteStartElement("g", SvgNamespace);
+        svg.WriteAttributeString("clip-path", $"url(#{name})");
+        clips++;
     }
 
     /// <summary>Ends clipping groups back to the saved depth.</summary>

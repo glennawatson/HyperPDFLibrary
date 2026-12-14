@@ -7,7 +7,7 @@ using HyperPdfLibrary.Document;
 
 namespace HyperPdfLibrary.Accessibility;
 
-/// <summary>What HyperPdf has found in one document, read only when a rule needs it. The owner disposes it to return the working storage.</summary>
+/// <summary>What HyperPdfLibrary has found in one document, read only when a rule needs it. The owner disposes it to return the working storage.</summary>
 internal ref struct StandardsEvidence : IDisposable
 {
     /// <summary>The document.</summary>

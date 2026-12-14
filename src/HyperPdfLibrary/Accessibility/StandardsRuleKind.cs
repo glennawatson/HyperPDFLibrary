@@ -4,10 +4,10 @@
 
 namespace HyperPdfLibrary.Accessibility;
 
-/// <summary>How HyperPdf decides one rule of a profile.</summary>
+/// <summary>How HyperPdfLibrary decides one rule of a profile.</summary>
 internal enum StandardsRuleKind
 {
-    /// <summary>HyperPdf has no check for the rule.</summary>
+    /// <summary>HyperPdfLibrary has no check for the rule.</summary>
     NotChecked = 0,
 
     /// <summary>A person has to judge the rule.</summary>

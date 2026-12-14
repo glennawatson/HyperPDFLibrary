@@ -129,7 +129,7 @@ internal static class PdfAColourSpaceParsing
         var defaultName = wasDefault || resources is null ? default : DefaultFor(state, resources, name);
         if (!defaultName.IsNone)
         {
-            return FromResources(state, resources!, defaultName, true);
+            return FromResources(state, Required.Value(resources), defaultName, true);
         }
 
         if (name.ToKnownName() is KnownName.DeviceGray or KnownName.DeviceRGB or KnownName.DeviceCMYK or KnownName.Pattern)
@@ -150,7 +150,7 @@ internal static class PdfAColourSpaceParsing
     /// <returns>The space, or null.</returns>
     private static PdfAColourSpace? ParseArray(PdfAColourState state, PdfValue value, PdfObjectId id, PdfDictionary? resources, bool wasDefault)
     {
-        var array = value.AsArray()!;
+        var array = value.RequireArray();
         return array.Count switch
         {
             0 => null,
@@ -168,7 +168,7 @@ internal static class PdfAColourSpaceParsing
     /// <returns>The space, or null when the family is unknown.</returns>
     private static PdfAColourSpace? ParseFamily(PdfAColourState state, PdfValue value, PdfObjectId id, PdfDictionary? resources, bool wasDefault)
     {
-        var family = value.AsArray()!.GetName(FamilyIndex);
+        var family = value.RequireArray().GetName(FamilyIndex);
         return family.ToKnownName() switch
         {
             KnownName.CalGray or
@@ -191,7 +191,7 @@ internal static class PdfAColourSpaceParsing
     /// <param name="wasDefault">Whether it is reached through a Default space.</param>
     /// <returns>The pattern, or null when it has no valid <c>/PatternType</c>.</returns>
     private static PdfAColourSpace? ParsePattern(PdfValue value, PdfObjectId id, PdfDictionary? resources, bool wasDefault) =>
-        value.AsDictionary()!.Get(KnownName.PatternType).AsInteger(-1) is PdfAPatterns.Tiling or PdfAPatterns.Shading
+        value.RequireDictionary().Get(KnownName.PatternType).AsInteger(-1) is PdfAPatterns.Tiling or PdfAPatterns.Shading
             ? new PdfAColourSpace(value, id, resources, wasDefault)
             : null;
 }

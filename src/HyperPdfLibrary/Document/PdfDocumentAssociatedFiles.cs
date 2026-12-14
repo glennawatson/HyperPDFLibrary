@@ -73,6 +73,37 @@ public static class PdfDocumentAssociatedFiles
     public static IReadOnlyList<PdfAssociatedFile> GetAllAssociatedFiles(PdfDocument document) =>
         PdfReadSnapshots.Read(document, PdfReadKind.AssociatedFiles, PdfDocumentAssociatedFiles.ReadAllAssociatedFiles);
 
+    /// <summary>Adds the files of the structure elements, walking <c>/StructTreeRoot</c> within fixed limits.</summary>
+    /// <param name="document">The document.</param>
+    /// <param name="files">The result list.</param>
+    /// <param name="maxElements">The maximum number of distinct dictionaries to inspect, including the root.</param>
+    internal static void AddStructureFiles(PdfDocument document, List<PdfAssociatedFile> files, int maxElements)
+    {
+        if (document.Catalog.GetDictionary(KnownName.StructTreeRoot) is not { } root)
+        {
+            return;
+        }
+
+        var visited = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
+        var pending = new Stack<PdfDictionary>();
+        pending.Push(root);
+        while (pending.Count > 0 && visited.Count < maxElements)
+        {
+            var element = pending.Pop();
+            if (!visited.Add(element))
+            {
+                continue;
+            }
+
+            if (!ReferenceEquals(element, root))
+            {
+                files.AddRange(PdfDocumentAssociatedFiles.GetAssociatedFiles(document, element, PdfAssociatedOwner.StructureElement, null));
+            }
+
+            PdfDocumentAssociatedFiles.PushChildren(pending, element.Get(KnownName.K));
+        }
+    }
+
     /// <summary>Reads every associated file in the document.</summary>
     /// <param name="document">The document.</param>
     /// <returns>The files, each file specification once.</returns>
@@ -86,7 +117,7 @@ public static class PdfDocumentAssociatedFiles
             PdfDocumentAssociatedFiles.AddXObjectFiles(document, files, page);
         }
 
-        PdfDocumentAssociatedFiles.AddStructureFiles(document, files);
+        PdfDocumentAssociatedFiles.AddStructureFiles(document, files, MaxStructureElements);
         var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
         _ = files.RemoveAll(file => !seen.Add(file.Specification));
         return files.AsReadOnly();
@@ -174,40 +205,10 @@ public static class PdfDocumentAssociatedFiles
         var xobjects = page.Resources?.GetDictionary(KnownName.XObject);
         for (var i = 0; xobjects is not null && i < xobjects.Count; i++)
         {
-            if (xobjects.GetValueAt(i) is var raw && StoreReading.Resolve(document.Objects, raw).AsDictionary() is { } xobject)
+            if (StoreReading.Resolve(document.Objects, xobjects.GetValueAt(i)).AsDictionary() is { } xobject)
             {
                 files.AddRange(PdfDocumentAssociatedFiles.GetAssociatedFiles(document, xobject, PdfAssociatedOwner.XObject, page.Index));
             }
-        }
-    }
-
-    /// <summary>Adds the files of the structure elements, walking <c>/StructTreeRoot</c> within fixed limits.</summary>
-    /// <param name="document">The document.</param>
-    /// <param name="files">The result list.</param>
-    private static void AddStructureFiles(PdfDocument document, List<PdfAssociatedFile> files)
-    {
-        if (document.Catalog.GetDictionary(KnownName.StructTreeRoot) is not { } root)
-        {
-            return;
-        }
-
-        var visited = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
-        var pending = new Stack<PdfDictionary>();
-        pending.Push(root);
-        while (pending.Count > 0 && visited.Count < PdfDocumentAssociatedFiles.MaxStructureElements)
-        {
-            var element = pending.Pop();
-            if (!visited.Add(element))
-            {
-                continue;
-            }
-
-            if (!ReferenceEquals(element, root))
-            {
-                files.AddRange(PdfDocumentAssociatedFiles.GetAssociatedFiles(document, element, PdfAssociatedOwner.StructureElement, null));
-            }
-
-            PdfDocumentAssociatedFiles.PushChildren(pending, element.Get(KnownName.K));
         }
     }
 }

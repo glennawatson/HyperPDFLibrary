@@ -27,6 +27,9 @@ public sealed record PdfFlowCodeBlock(string Code) : PdfFlowBlock
     /// <summary>The default number of spaces a tab expands to.</summary>
     private const int DefaultTabSpaces = 4;
 
+    /// <summary>The default most spaces a tab may expand to.</summary>
+    private const int DefaultMaximumTabSpaces = 256;
+
     /// <summary>The default grey channel level of the code block background.</summary>
     private const float DefaultBackgroundShade = 0.95F;
 
@@ -54,8 +57,14 @@ public sealed record PdfFlowCodeBlock(string Code) : PdfFlowBlock
     /// <summary>Gets the left indentation from the surrounding text margin or cell inset, in points; the default is zero.</summary>
     public float Indent { get; init; }
 
-    /// <summary>Gets the number of spaces each tab character (<c>\t</c>) expands to; the default is 4.</summary>
+    /// <summary>Gets the number of spaces each tab character (<c>\t</c>) expands to, at most <see cref="MaximumTabSpaces"/>; the default is 4.</summary>
     public int TabSpaces { get; init; } = DefaultTabSpaces;
+
+    /// <summary>
+    /// Gets the most <see cref="TabSpaces"/> may be; the default is 256. Every tab becomes that many spaces, so raise it only
+    /// for code whose size is known.
+    /// </summary>
+    public int MaximumTabSpaces { get; init; } = DefaultMaximumTabSpaces;
 
     /// <summary>Gets the text colour; the default is black.</summary>
     public PdfRgbColor TextColor { get; init; } = PdfRgbColor.Black;

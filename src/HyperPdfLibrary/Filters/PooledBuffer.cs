@@ -6,6 +6,7 @@ using System.Buffers;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using HyperCodecs.Compression;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Filters;
 
@@ -25,9 +26,6 @@ public ref struct PooledBuffer : ILzwDecodeBuffer
     /// <summary>The rented array.</summary>
     private byte[]? _array;
 
-    /// <summary>The configured decode bound, or zero for the general-purpose buffer limit.</summary>
-    private int _maximumLength;
-
     /// <summary>Initializes a new instance of the <see cref="PooledBuffer"/> struct.</summary>
     /// <param name="capacity">The initial capacity.</param>
     public PooledBuffer(int capacity) => _array = ArrayPool<byte>.Shared.Rent(Math.Max(capacity, MinimumCapacity));
@@ -44,11 +42,14 @@ public ref struct PooledBuffer : ILzwDecodeBuffer
     /// <summary>Gets the written bytes as memory, for APIs that keep a reference while they work; valid until the buffer is disposed.</summary>
     internal readonly ReadOnlyMemory<byte> WrittenMemory => _array is null ? ReadOnlyMemory<byte>.Empty : _array.AsMemory(0, Length);
 
-    /// <summary>Gets or sets the logical output bound, independent of the rented array's capacity.</summary>
+    /// <summary>Gets or sets the output bound and the error to report when it is exceeded.</summary>
+    internal DecodeLimit Limit { readonly get; set; }
+
+    /// <summary>Gets or sets the logical output bound independently of the rented array's capacity. A nonzero setting is strict.</summary>
     internal int MaximumLength
     {
-        readonly get => _maximumLength == 0 ? PdfLimits.MaxDecodedLength : _maximumLength;
-        set => _maximumLength = value;
+        readonly get => Limit.Length;
+        set => Limit = new(value, value != 0);
     }
 
     /// <summary>Gets space to write at least a number of bytes.</summary>
@@ -85,6 +86,11 @@ public ref struct PooledBuffer : ILzwDecodeBuffer
     /// <param name="bytes">The bytes.</param>
     public void Write(scoped ReadOnlySpan<byte> bytes)
     {
+        if (bytes.IsEmpty)
+        {
+            return;
+        }
+
         bytes.CopyTo(GetSpan(bytes.Length));
         Length += bytes.Length;
     }
@@ -100,7 +106,7 @@ public ref struct PooledBuffer : ILzwDecodeBuffer
             Grow(1);
         }
 
-        _array![Length] = value;
+        Required.Value(_array)[Length] = value;
         Length++;
     }
 
@@ -150,7 +156,7 @@ public ref struct PooledBuffer : ILzwDecodeBuffer
     /// <exception cref="InvalidDataException">A general-purpose buffer exceeds the supported byte bound.</exception>
     internal readonly void ThrowSizeLimit()
     {
-        if (_maximumLength != 0)
+        if (Limit.Configured)
         {
             throw new PdfException("A stream exceeds the maximum decompressed byte count.");
         }
@@ -186,7 +192,7 @@ public ref struct PooledBuffer : ILzwDecodeBuffer
             Grow(needed);
         }
 
-        return _array!;
+        return Required.Value(_array);
     }
 
     /// <summary>Rents a larger array and copies the written bytes into it.</summary>
@@ -195,11 +201,6 @@ public ref struct PooledBuffer : ILzwDecodeBuffer
     private void Grow(int sizeHint)
     {
         var required = (long)Length + Math.Max(sizeHint, 1);
-        if (required > MaximumLength)
-        {
-            ThrowSizeLimit();
-        }
-
         var doubled = (long)(_array?.Length ?? 0) * GrowthFactor;
         var capacity = (int)Math.Min(MaximumLength, Math.Max(required, Math.Max(MinimumCapacity, doubled)));
         var larger = ArrayPool<byte>.Shared.Rent(capacity);
@@ -217,7 +218,7 @@ public ref struct PooledBuffer : ILzwDecodeBuffer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private readonly void CheckRoom(int count)
     {
-        if ((uint)count > (uint)(MaximumLength - Length))
+        if ((ulong)(uint)Length + (uint)count > (uint)MaximumLength)
         {
             ThrowSizeLimit();
         }

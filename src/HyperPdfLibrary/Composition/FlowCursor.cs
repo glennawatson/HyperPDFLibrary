@@ -3,7 +3,9 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Creation;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Composition;
 
@@ -100,13 +102,21 @@ internal sealed class FlowCursor
     internal float Bottom => BottomBase + NotesHeight;
 
     /// <summary>Gets a value indicating whether the cursor is at the top of the column, where nothing has been placed.</summary>
-    internal bool AtTop => Y >= Top - TopTolerance;
+    /// <remarks>
+    /// Every item goes on the page that it finds itself at the top of, which is what ends the layout. A page size or margin
+    /// that is not a number must count as the top too, or items would ask for new pages without end.
+    /// </remarks>
+    internal bool AtTop => !(Y < Top - TopTolerance);
 
     /// <summary>Gets a value indicating whether the cursor is at the top of the page, where nothing has been placed in any column.</summary>
-    internal bool AtPageTop => AtTop && Top >= PageTop - TopTolerance && (Region is null || Region.Index == 0);
+    internal bool AtPageTop => AtTop && !(Top < PageTop - TopTolerance) && (Region is null || Region.Index == 0);
+
+    /// <summary>Gets a value indicating whether the content is measured as one stack, so nothing runs out of room.</summary>
+    /// <remarks>A table cell, frame or header has no pages to move on to.</remarks>
+    internal bool IsUnbounded { get; init; }
 
     /// <summary>Gets the height left in the column.</summary>
-    internal float Remaining => Y - Bottom;
+    internal float Remaining => IsUnbounded ? float.PositiveInfinity : Y - Bottom;
 
     /// <summary>Gets a value indicating whether the cursor can start new pages.</summary>
     internal bool CanPage => _pager is not null;
@@ -180,10 +190,10 @@ internal sealed class FlowCursor
     }
 
     /// <summary>Moves to the top of the next column, or starts a new page after the last column.</summary>
-    /// <exception cref="InvalidOperationException">The cursor cannot start pages.</exception>
     internal void NewPage()
     {
-        var pager = _pager ?? throw new InvalidOperationException("Content that cannot break across pages ran out of room.");
+        // Only a cursor with pages is ever asked for one: without pages nothing runs out of room.
+        var pager = Required.Value(_pager);
         if (Region is { InLastColumn: false } region)
         {
             FinishColumn();
@@ -195,12 +205,8 @@ internal sealed class FlowCursor
     }
 
     /// <summary>Starts a new page, whatever column the text is in.</summary>
-    /// <exception cref="InvalidOperationException">The cursor cannot start pages.</exception>
-    internal void BreakPage()
-    {
-        var pager = _pager ?? throw new InvalidOperationException("Content that cannot break across pages ran out of room.");
-        pager.StartPage(this);
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void BreakPage() => Required.Value(_pager).StartPage(this);
 
     /// <summary>Draws the footnotes of the column and records how far down it was filled.</summary>
     internal void FinishColumn()
@@ -325,7 +331,7 @@ internal sealed class FlowCursor
     /// <param name="index">The column, counted from 0.</param>
     private void EnterColumn(int index)
     {
-        var region = Region!;
+        var region = Required.Value(Region);
         region.Index = index;
         Left = PageLeft + region.Offsets[index];
         Width = region.Widths[index];
@@ -352,19 +358,23 @@ internal sealed class FlowCursor
         CarriedNotes.Clear();
         var room = ((Top - BottomBase) * CarriedNotesShare) - NoteSeparatorHeight;
         NotesHeight += NoteSeparatorHeight;
+        var placedLine = false;
         for (var i = 0; i < carried.Count; i++)
         {
             var slice = carried[i];
-            if (slice.Height <= room)
+
+            // An empty note has no line to make room for, even where the column has less than none.
+            if (slice.Count == 0 || slice.Height <= room)
             {
                 ColumnNotes.Add(slice);
                 NotesHeight += slice.Height;
                 room -= slice.Height;
+                placedLine |= slice.Count > 0;
                 continue;
             }
 
             // At least one line goes in every column, so a note longer than any column still ends.
-            var count = Math.Max(ColumnNotes.Count == 0 ? 1 : 0, slice.Note.CountFit(slice.First, room));
+            var count = Math.Max(placedLine ? 0 : 1, slice.Note.CountFit(slice.First, room));
             if (count > 0)
             {
                 var part = slice with { Count = count, Height = slice.Note.Measure(slice.First, count) };

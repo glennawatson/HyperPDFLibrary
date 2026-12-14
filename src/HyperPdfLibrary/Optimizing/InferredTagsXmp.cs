@@ -20,10 +20,10 @@ namespace HyperPdfLibrary.Optimizing;
 internal static class InferredTagsXmp
 {
     /// <summary>The namespace of the optimiser's XMP properties.</summary>
-    internal const string Namespace = "https://github.com/glennawatson/HyperPDF/ns/hyperpdf/1.0/";
+    internal const string Namespace = "https://github.com/glennawatson/HyperPDFLibrary/ns/hyperpdflibrary/1.0/";
 
     /// <summary>The prefix of the optimiser's XMP properties.</summary>
-    internal const string Prefix = "hyperpdf";
+    internal const string Prefix = "hyperpdflibrary";
 
     /// <summary>The property's local name.</summary>
     internal const string Property = "InferredTags";
@@ -48,7 +48,7 @@ internal static class InferredTagsXmp
 
     /// <summary>Gets the PDF/A extension schema description of the property.</summary>
     private static XmpExtensionProperty Extension => new(
-        "HyperPdf optimiser",
+        "HyperPdfLibrary optimiser",
         Namespace,
         Prefix,
         Property,
@@ -84,7 +84,7 @@ internal static class InferredTagsXmp
         metadata.Set(KnownName.Subtype, PdfValue.FromName(store.Names.Intern("XML"u8)));
         var reference = StoreEditing.Add(store, PdfValue.FromStream(new(metadata, MinimalPacket)));
         var catalogRef = store.Trailer.GetRaw(KnownName.Root);
-        var catalog = StoreReading.Resolve(store, catalogRef).AsDictionary()!.Clone();
+        var catalog = StoreReading.Resolve(store, catalogRef).RequireDictionary().Clone();
         catalog.Set(KnownName.Metadata, PdfValue.FromReference(reference));
         StoreEditing.Replace(store, catalogRef.AsReference(), PdfValue.FromDictionary(catalog));
     }

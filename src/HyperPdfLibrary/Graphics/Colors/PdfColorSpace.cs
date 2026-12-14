@@ -191,14 +191,6 @@ public abstract class PdfColorSpace
     /// <param name="bgra">Receives four bytes per pixel.</param>
     /// <param name="pixelCount">The number of pixels.</param>
     private protected virtual void ConvertRowCore(ReadOnlySpan<byte> samples, Span<byte> bgra, int pixelCount) =>
-        ConvertRowScalar(samples, bgra, pixelCount);
-
-    /// <summary>Converts a row one pixel at a time through <see cref="ToRgbCore"/>, reusing the result for repeated pixels.</summary>
-    /// <param name="samples">The samples.</param>
-    /// <param name="bgra">Receives four bytes per pixel.</param>
-    /// <param name="pixelCount">The number of pixels.</param>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private protected void ConvertRowScalar(ReadOnlySpan<byte> samples, Span<byte> bgra, int pixelCount) =>
         ConvertRowScalar(samples, bgra, pixelCount, null);
 
     /// <summary>
@@ -214,7 +206,6 @@ public abstract class PdfColorSpace
     {
         var count = Components;
         var decode = SampleDecode;
-        var useCache = cache is not null && count <= ColorCache.MaxComponents;
         Span<float> components = stackalloc float[MaxComponents];
         components = components[..count];
         Span<float> rgb = stackalloc float[RgbComponents];
@@ -225,7 +216,7 @@ public abstract class PdfColorSpace
             var pixel = samples.Slice(p * count, count);
             if (p == 0 || !pixel.SequenceEqual(previous))
             {
-                word = useCache ? ConvertCached(pixel, decode, components, rgb, cache!) : ConvertPixel(pixel, decode, components, rgb);
+                word = cache is null ? ConvertPixel(pixel, decode, components, rgb) : ConvertCached(pixel, decode, components, rgb, cache);
                 previous = pixel;
             }
 

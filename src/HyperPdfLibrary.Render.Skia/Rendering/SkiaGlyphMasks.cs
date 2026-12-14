@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 
 namespace HyperPdfLibrary.Rendering;
 
@@ -60,7 +61,7 @@ internal sealed class SkiaGlyphMasks
     /// <param name="key">The glyph, size and position.</param>
     /// <param name="mask">Receives the mask.</param>
     /// <returns><see langword="true"/> when the mask was made before.</returns>
-    internal bool TryGet(in GlyphMaskKey key, out GlyphMask? mask)
+    internal bool TryGet(in GlyphMaskKey key, [NotNullWhen(true)] out GlyphMask? mask)
     {
         lock (_gate)
         {

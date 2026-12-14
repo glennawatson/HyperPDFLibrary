@@ -13,9 +13,6 @@ namespace HyperPdfLibrary.Fonts;
 [DebuggerDisplay("CompositeCMap: {Coding} {Collection}")]
 internal sealed class CompositeCMap
 {
-    /// <summary>The first high surrogate.</summary>
-    private const int HighSurrogateStart = 0xD800;
-
     /// <summary>The bits of a two-byte code.</summary>
     private const int UnitBits = 16;
 
@@ -61,9 +58,9 @@ internal sealed class CompositeCMap
     /// <returns>The code point, or zero.</returns>
     internal int ToUnicode(int code, CidToUnicodeTable? cidToUnicode) => Coding switch
     {
-        CidCoding.Ucs2 => code is > 0 and <= MaxUnit ? code : 0,
+        CidCoding.Ucs2 => code <= MaxUnit && Rune.IsValid(code) ? code : 0,
         CidCoding.Utf16 => FromUtf16(code),
-        CidCoding.Utf32 => code > 0 && Rune.IsValid(code) ? code : 0,
+        CidCoding.Utf32 => Rune.IsValid(code) ? code : 0,
         CidCoding.Cid => cidToUnicode?.Lookup(code) ?? 0,
         CidCoding.Native => cidToUnicode?.Lookup(Map.ToCid(code)) ?? 0,
         _ => 0,
@@ -81,6 +78,6 @@ internal sealed class CompositeCMap
 
         var high = (char)((uint)code >> UnitBits);
         var low = (char)(code & MaxUnit);
-        return high >= HighSurrogateStart && char.IsSurrogatePair(high, low) ? char.ConvertToUtf32(high, low) : 0;
+        return char.IsSurrogatePair(high, low) ? char.ConvertToUtf32(high, low) : 0;
     }
 }

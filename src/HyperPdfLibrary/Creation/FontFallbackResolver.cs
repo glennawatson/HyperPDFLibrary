@@ -229,16 +229,12 @@ internal static class FontFallbackResolver
             return 1;
         }
 
+        // DecodeFromUtf16 consumes at least one code unit on nonempty input, including an unpaired surrogate.
         _ = Rune.DecodeFromUtf16(text, out var firstRune, out var consumed);
-        if (consumed <= 0)
-        {
-            return 1;
-        }
-
         if (IsRegionalIndicator(firstRune.Value) && consumed < text.Length)
         {
             _ = Rune.DecodeFromUtf16(text.Slice(consumed), out var secondRune, out var secondConsumed);
-            if (secondConsumed > 0 && IsRegionalIndicator(secondRune.Value))
+            if (IsRegionalIndicator(secondRune.Value))
             {
                 consumed += secondConsumed;
             }
@@ -281,17 +277,9 @@ internal static class FontFallbackResolver
     /// <returns><see langword="true"/> when all visible runes in the cluster exist in <paramref name="font"/>.</returns>
     private static bool SupportsMultiRuneCluster(PdfCanvasFont font, ReadOnlySpan<char> cluster, Rune firstRune)
     {
-        var offset = 0;
         var checkedAny = false;
-        while (offset < cluster.Length)
+        foreach (var rune in cluster.EnumerateRunes())
         {
-            _ = Rune.DecodeFromUtf16(cluster.Slice(offset), out var rune, out var consumed);
-            if (consumed <= 0)
-            {
-                return false;
-            }
-
-            offset += consumed;
             if (ShapingCharacters.IsDefaultIgnorable(rune.Value))
             {
                 continue;
@@ -314,17 +302,9 @@ internal static class FontFallbackResolver
     /// <returns><see langword="true"/> when all visible runes in the cluster exist in <paramref name="source"/>.</returns>
     private static bool SupportsMultiRuneCluster(PdfFontSource source, ReadOnlySpan<char> cluster, Rune firstRune)
     {
-        var offset = 0;
         var checkedAny = false;
-        while (offset < cluster.Length)
+        foreach (var rune in cluster.EnumerateRunes())
         {
-            _ = Rune.DecodeFromUtf16(cluster.Slice(offset), out var rune, out var consumed);
-            if (consumed <= 0)
-            {
-                return false;
-            }
-
-            offset += consumed;
             if (ShapingCharacters.IsDefaultIgnorable(rune.Value))
             {
                 continue;
@@ -349,11 +329,6 @@ internal static class FontFallbackResolver
         while (offset < text.Length)
         {
             _ = Rune.DecodeFromUtf16(text.Slice(offset), out var rune, out var step);
-            if (step <= 0)
-            {
-                break;
-            }
-
             if (rune.Value == ZeroWidthJoiner)
             {
                 offset = ConsumeJoinedRune(text, offset + step);
@@ -383,7 +358,7 @@ internal static class FontFallbackResolver
         }
 
         _ = Rune.DecodeFromUtf16(text.Slice(afterJoinerOffset), out _, out var joinedStep);
-        return joinedStep > 0 ? afterJoinerOffset + joinedStep : afterJoinerOffset;
+        return afterJoinerOffset + joinedStep;
     }
 
     /// <summary>Determines whether <paramref name="rune"/> continues the preceding grapheme cluster.</summary>

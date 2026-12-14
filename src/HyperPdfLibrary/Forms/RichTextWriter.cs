@@ -66,8 +66,15 @@ internal static class RichTextWriter
     private static string Style(string text, string? bodyStyle)
     {
         var style = string.IsNullOrWhiteSpace(bodyStyle) ? DefaultFontStyle : bodyStyle.Trim().TrimEnd(';');
-        var keepsSpaces = text.Contains("  ", StringComparison.Ordinal) || text.StartsWith(' ') || text.Contains(" \n", StringComparison.Ordinal) || text.Contains('\t');
-        return keepsSpaces ? string.Create(CultureInfo.InvariantCulture, $"{style}; xfa-spacerun:yes") : style;
+        foreach (var line in text.AsSpan().EnumerateLines())
+        {
+            if (line.StartsWith(" ") || line.EndsWith(" ") || line.Contains("  ", StringComparison.Ordinal) || line.Contains('\t'))
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"{style}; xfa-spacerun:yes");
+            }
+        }
+
+        return style;
     }
 
     /// <summary>Removes the characters XML 1.0 cannot hold, which would make the value unreadable.</summary>

@@ -6,7 +6,7 @@ using System.Diagnostics;
 
 namespace HyperPdfLibrary.Accessibility;
 
-/// <summary>Everything HyperPdf works out about one rule of a profile before it looks at any document, so a check only has to read the document.</summary>
+/// <summary>Everything HyperPdfLibrary works out about one rule of a profile before it looks at any document, so a check only has to read the document.</summary>
 /// <param name="Rule">The rule.</param>
 /// <param name="Kind">How the rule is decided.</param>
 /// <param name="Link">The link that decides the rule when <paramref name="Kind"/> is <see cref="StandardsRuleKind.Linked"/>.</param>

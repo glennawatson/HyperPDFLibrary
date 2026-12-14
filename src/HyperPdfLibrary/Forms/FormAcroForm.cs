@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Editing;
 using HyperPdfLibrary.Fonts.Data;
 using HyperPdfLibrary.Objects;
@@ -31,7 +32,7 @@ internal static class FormAcroForm
         var catalog = store.Catalog.Clone();
         catalog.Set(KnownName.AcroForm, PdfValue.FromDictionary(form));
         PdfPageTreeWriter.ReplaceCatalog(transaction, store, catalog);
-        return store.Catalog.GetDictionary(KnownName.AcroForm)!;
+        return store.Catalog.RequireDictionary(KnownName.AcroForm);
     }
 
     /// <summary>Makes sure the form's default resources hold the Helvetica font the default appearance names.</summary>
@@ -76,16 +77,9 @@ internal static class FormAcroForm
     /// <param name="transaction">The transaction.</param>
     /// <param name="form">The form dictionary being rewritten; changed when the array is direct.</param>
     /// <param name="fields">The new array.</param>
-    internal static void SetFields(PdfEditTransaction transaction, PdfDictionary form, PdfArray fields)
-    {
-        if (form.GetRaw(KnownName.Fields).AsReference() is { IsValid: true } id)
-        {
-            transaction.Replace(id, PdfValue.FromArray(fields));
-            return;
-        }
-
-        form.Set(KnownName.Fields, PdfValue.FromArray(fields));
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void SetFields(PdfEditTransaction transaction, PdfDictionary form, PdfArray fields) =>
+        SetArray(transaction, form, KnownName.Fields, fields);
 
     /// <summary>Replaces an array that sits in a dictionary: in its own object when it is indirect, otherwise in the dictionary.</summary>
     /// <param name="transaction">The transaction.</param>

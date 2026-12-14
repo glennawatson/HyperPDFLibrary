@@ -60,6 +60,14 @@ public static class StoreReading
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static PdfDictionary? GetDictionary(PdfObjectStore self, PdfObjectId id) => StoreReading.GetObject(self, id).AsDictionary();
 
+    /// <summary>Gets an indirect dictionary, or a stream's dictionary, that has to be there.</summary>
+    /// <param name = "self">The owned object-store state.</param>
+    /// <param name = "id">The object id.</param>
+    /// <returns>The dictionary.</returns>
+    /// <exception cref="PdfException">The object is not a dictionary or a stream.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static PdfDictionary RequireDictionary(PdfObjectStore self, PdfObjectId id) => StoreReading.GetObject(self, id).RequireDictionary();
+
     /// <summary>Converts a cached object back to a value.</summary>
     /// <param name = "cached">The cached object.</param>
     /// <returns>The value.</returns>
@@ -77,9 +85,9 @@ public static class StoreReading
     /// <returns>The object to cache.</returns>
     internal static object Box(PdfValue value) => value.Kind switch
     {
-        PdfKind.Dictionary => value.AsDictionary()!,
-        PdfKind.Stream => value.AsStream()!,
-        PdfKind.Array => value.AsArray()!,
+        PdfKind.Dictionary => value.RequireDictionary(),
+        PdfKind.Stream => value.RequireStream(),
+        PdfKind.Array => value.RequireArray(),
         PdfKind.Null => StoreReading.ValueBox.NullValue,
         _ => new ValueBox(value),
     };

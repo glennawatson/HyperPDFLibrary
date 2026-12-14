@@ -8,8 +8,8 @@ using HyperPdfLibrary.Document;
 namespace HyperPdfLibrary.Tests.Conformance.VeraPdf;
 
 /// <summary>
-/// Compares the WCAG 2.2 rules HyperPdf checks with veraPDF's own WCAG profiles on veraPDF's PDF/UA test files (CC BY 4.0): on every file,
-/// each rule HyperPdf checks must fail in HyperPdf exactly when it fails in veraPDF. Rules HyperPdf does not check, and rules that need a
+/// Compares the WCAG 2.2 rules HyperPdfLibrary checks with veraPDF's own WCAG profiles on veraPDF's PDF/UA test files (CC BY 4.0): on every file,
+/// each rule HyperPdfLibrary checks must fail in HyperPdfLibrary exactly when it fails in veraPDF. Rules HyperPdfLibrary does not check, and rules that need a
 /// person, are not compared. The profiles are read from the folder named by <see cref="VeraPdfValidator.ProfilesVariable"/>.
 /// </summary>
 [NotInParallel(nameof(VeraPdfValidator))]
@@ -18,8 +18,8 @@ public sealed class WcagAgreementTests
     /// <summary>The fewest rule comparisons that must be made, so an empty folder cannot pass.</summary>
     private const int MinimumComparisons = 1000;
 
-    /// <summary>Every WCAG rule HyperPdf checks gives veraPDF's pass or fail on veraPDF's PDF/UA test files.</summary>
-    /// <param name="profile">The HyperPdf profile.</param>
+    /// <summary>Every WCAG rule HyperPdfLibrary checks gives veraPDF's pass or fail on veraPDF's PDF/UA test files.</summary>
+    /// <param name="profile">The HyperPdfLibrary profile.</param>
     /// <param name="profileFile">The name of veraPDF's profile file.</param>
     /// <param name="testFolder">The PDF/UA test file folder to read.</param>
     /// <param name="cancellationToken">Cancels the checks.</param>
@@ -55,9 +55,9 @@ public sealed class WcagAgreementTests
         await Assert.That(disagreements).IsEmpty().Because($"{disagreements.Count} disagreements: {string.Join(" | ", disagreements)}");
     }
 
-    /// <summary>Compares each rule HyperPdf checks with veraPDF's result for one file.</summary>
+    /// <summary>Compares each rule HyperPdfLibrary checks with veraPDF's result for one file.</summary>
     /// <param name="name">The file's name, for messages.</param>
-    /// <param name="report">HyperPdf's report.</param>
+    /// <param name="report">HyperPdfLibrary's report.</param>
     /// <param name="job">veraPDF's result.</param>
     /// <param name="disagreements">Receives each rule that differs.</param>
     /// <returns>The number of rules compared.</returns>
@@ -79,7 +79,7 @@ public sealed class WcagAgreementTests
             var weaker = StandardsRuleIndex.Find(result.Rule)?.Difference is not null;
             if (weaker ? theirs && !ours : theirs != ours)
             {
-                disagreements.Add($"{name}: {result.Rule.Reference} HyperPdf {result.Status}, veraPDF {(theirs ? "fails" : "passes")}");
+                disagreements.Add($"{name}: {result.Rule.Reference} HyperPdfLibrary{result.Status}, veraPDF {(theirs ? "fails" : "passes")}");
             }
         }
 

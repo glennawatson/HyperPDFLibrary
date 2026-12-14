@@ -103,7 +103,7 @@ internal sealed class GridGroupSplit
             DrawCell(sink, i, picks[i], left, top, height, artifact);
         }
 
-        _offset += height;
+        _offset = GetNextOffset(height, room);
         return height;
     }
 
@@ -127,6 +127,27 @@ internal sealed class GridGroupSplit
     /// <param name="command">The command.</param>
     /// <returns>The depth in points; 0 for a command with no place.</returns>
     private static float Bottom(DrawCommand command) => float.IsNaN(command.Low) ? 0F : -command.Low;
+
+    /// <summary>Works out how far down the rows the next part starts.</summary>
+    /// <param name="height">The height of this part.</param>
+    /// <param name="room">The room a part has.</param>
+    /// <returns>The offset from the top of the rows.</returns>
+    private float GetNextOffset(float height, float room)
+    {
+        var next = _offset + height;
+        var earliest = float.MaxValue;
+        for (var i = 0; i < _cells.Count; i++)
+        {
+            if (FirstLeft(i) >= 0)
+            {
+                earliest = MathF.Min(earliest, _tops[i]);
+            }
+        }
+
+        // Rows can be of any height. Where the content still to draw is more than a whole part further down, the parts
+        // between would be blank pages without number, so the next part starts at that content.
+        return !Finished && earliest - next > room ? earliest : next;
+    }
 
     /// <summary>Gets the room above a cell's content in this part: the part of the cell above it, its top border and padding.</summary>
     /// <param name="index">The cell.</param>

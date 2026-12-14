@@ -94,7 +94,7 @@ internal static class AccessibilityStructureScan
     /// <param name="element">The table or one of its descendants.</param>
     /// <param name="isRoot">Whether the element is the table itself.</param>
     /// <returns>The flags: header cell, scope and headers list.</returns>
-    private static int CollectTableFlags(PdfStructureElement element, bool isRoot)
+    internal static int CollectTableFlags(PdfStructureElement element, bool isRoot)
     {
         if (!isRoot && element.Type == PdfStructureType.Table)
         {
@@ -127,9 +127,47 @@ internal static class AccessibilityStructureScan
     /// <param name="type">The type's spelling.</param>
     /// <param name="namespaces">The standard namespaces to look in: <see cref="PdfStructureTypes.Pdf17Flag"/>, <see cref="PdfStructureTypes.Pdf20Flag"/> or both.</param>
     /// <returns><see langword="true"/> when it is.</returns>
-    private static bool IsStandard(PdfDictionary dictionary, PdfName type, int namespaces) =>
+    internal static bool IsStandard(PdfDictionary dictionary, PdfName type, int namespaces) =>
         dictionary.Owner is { } owner
         && PdfStructureTypes.IsStandardIn(PdfStructureTypes.Find(owner.Names.GetSpelling(type)), namespaces);
+
+    /// <summary>Follows the root role map from a type.</summary>
+    /// <param name="map">The root role map.</param>
+    /// <param name="type">The type's spelling.</param>
+    /// <param name="first">The first mapped name, known to be present.</param>
+    /// <param name="cancellation">Cancels the bounded role-map walk.</param>
+    /// <returns>Whether the map loops back on a type already seen, and whether it remaps a standard type.</returns>
+    internal static RoleMapFacts ReadRoleMapFacts(PdfDictionary map, PdfName type, PdfName first, CancellationToken cancellation)
+    {
+        Span<PdfName> seen = stackalloc PdfName[MaxRoleMapSteps + 1];
+        seen[0] = type;
+        var current = first;
+        var loops = false;
+        for (var step = 0; step < MaxRoleMapSteps && !current.IsNone && !loops; step++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            loops = seen[..(step + 1)].Contains(current);
+            seen[step + 1] = current;
+            current = map.GetName(current);
+        }
+
+        var remaps = first != type && IsStandard(map, type, PdfStructureTypes.Pdf17Flag);
+        return new(loops, remaps);
+    }
+
+    /// <summary>Reports a type that reaches no standard type.</summary>
+    /// <param name="state">The operation's exclusively owned state.</param>
+    /// <param name="element">The element.</param>
+    internal static void CheckMapped(ref AccessibilityStructureState state, PdfStructureElement element)
+    {
+        // Remapped standard types have their own finding, rather than an unmapped-type finding.
+        if (element.Type == PdfStructureType.Unknown && !element.ResolvesToMathMl
+        && !(element.Namespace is null
+        && IsStandard(element.Dictionary, element.Dictionary.GetName(KnownName.S), PdfStructureTypes.AnyStandardFlag)))
+        {
+            AccessibilityFindingCollection.Add(state.Findings, PdfAccessibilityCode.UnmappedStructureType, element.PageIndex, element.Id);
+        }
+    }
 
     /// <summary>Visits an element, then its kids.</summary>
     /// <param name="state">The operation's exclusively owned state.</param>
@@ -261,20 +299,6 @@ internal static class AccessibilityStructureScan
         }
     }
 
-    /// <summary>Reports a type that reaches no standard type.</summary>
-    /// <param name="state">The operation's exclusively owned state.</param>
-    /// <param name="element">The element.</param>
-    private static void CheckMapped(ref AccessibilityStructureState state, PdfStructureElement element)
-    {
-        // Remapped standard types have their own finding, rather than an unmapped-type finding.
-        if (element.Type == PdfStructureType.Unknown && !element.ResolvesToMathMl
-        && !(element.Namespace is null
-        && IsStandard(element.Dictionary, element.Dictionary.GetName(KnownName.S), PdfStructureTypes.AnyStandardFlag)))
-        {
-            AccessibilityFindingCollection.Add(state.Findings, PdfAccessibilityCode.UnmappedStructureType, element.PageIndex, element.Id);
-        }
-    }
-
     /// <summary>Reports an element's own <c>/Lang</c> when it is not a language identifier (ISO 14289-1 7.2; ISO 14289-2 8.4.4).</summary>
     /// <param name="state">The operation's exclusively owned state.</param>
     /// <param name="element">The element.</param>
@@ -321,7 +345,7 @@ internal static class AccessibilityStructureScan
     /// <returns>The facts.</returns>
     private static RoleMapFacts GetRoleMapFacts(ref AccessibilityStructureState state, string spelling)
     {
-        var map = state.RoleMap!;
+        var map = Required.Value(state.RoleMap);
         var type = map.Key(spelling);
         var first = map.GetName(type);
         if (first.IsNone)
@@ -344,30 +368,6 @@ internal static class AccessibilityStructureScan
         }
 
         return facts;
-    }
-
-    /// <summary>Follows the root role map from a type.</summary>
-    /// <param name="map">The root role map.</param>
-    /// <param name="type">The type's spelling.</param>
-    /// <param name="first">The first mapped name, known to be present.</param>
-    /// <param name="cancellation">Cancels the bounded role-map walk.</param>
-    /// <returns>Whether the map loops back on a type already seen, and whether it remaps a standard type.</returns>
-    private static RoleMapFacts ReadRoleMapFacts(PdfDictionary map, PdfName type, PdfName first, CancellationToken cancellation)
-    {
-        Span<PdfName> seen = stackalloc PdfName[MaxRoleMapSteps + 1];
-        seen[0] = type;
-        var current = first;
-        var loops = false;
-        for (var step = 0; step < MaxRoleMapSteps && !current.IsNone && !loops; step++)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            loops = seen[..(step + 1)].Contains(current);
-            seen[step + 1] = current;
-            current = map.GetName(current);
-        }
-
-        var remaps = first != type && IsStandard(map, type, PdfStructureTypes.Pdf17Flag);
-        return new(loops, remaps);
     }
 
     /// <summary>Checks the top of the tree for PDF/UA-2: a single Document element in the PDF 2.0 namespace (ISO 14289-2 8.2.5.2).</summary>

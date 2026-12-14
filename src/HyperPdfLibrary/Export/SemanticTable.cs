@@ -46,7 +46,7 @@ internal sealed class SemanticTable
             }
 
             var width = Rows[0].Count;
-            return Rows.TrueForAll(r => r.Count == width && r.TrueForAll(static c => c.RowSpan <= 1 && c.ColumnSpan <= 1));
+            return width > 0 && Rows.TrueForAll(r => r.Count == width && r.TrueForAll(static c => c.RowSpan <= 1 && c.ColumnSpan <= 1));
         }
     }
 

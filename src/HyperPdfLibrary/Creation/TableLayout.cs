@@ -161,12 +161,6 @@ internal ref struct TableLayout
     /// <returns>The width including padding.</returns>
     internal readonly float GetWidth(int column) => Lefts[column + 1] - Lefts[column];
 
-    /// <summary>Gets the combined width of a range of columns.</summary>
-    /// <param name="column">The start column.</param>
-    /// <param name="span">The number of spanned columns.</param>
-    /// <returns>The combined width including padding.</returns>
-    internal readonly float GetSpanWidth(int column, int span) => Lefts[column + span] - Lefts[column];
-
     /// <summary>Gets how the text of a cell lines up.</summary>
     /// <param name="row">The row.</param>
     /// <param name="column">The column.</param>
@@ -174,20 +168,6 @@ internal ref struct TableLayout
     internal readonly PdfTableAlignment GetAlignment(PdfTableRow row, int column)
     {
         if (column < row.Cells.Count && row.Cells[column].Alignment is { } own)
-        {
-            return own;
-        }
-
-        return column < Table.ColumnAlignments.Count ? Table.ColumnAlignments[column] : PdfTableAlignment.Left;
-    }
-
-    /// <summary>Gets how a specific cell's content lines up.</summary>
-    /// <param name="cell">The cell, or <see langword="null"/>.</param>
-    /// <param name="column">The starting column of the cell.</param>
-    /// <returns>The alignment.</returns>
-    internal readonly PdfTableAlignment GetCellAlignment(PdfTableCell? cell, int column)
-    {
-        if (cell?.Alignment is { } own)
         {
             return own;
         }

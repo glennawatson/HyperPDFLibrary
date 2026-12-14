@@ -13,8 +13,8 @@ using HyperPdfLibrary.Writing;
 namespace HyperPdfLibrary.Tests.Conformance.VeraPdf;
 
 /// <summary>
-/// Checks, with veraPDF as the independent PDF/UA-1 validator, that files HyperPdf saves after each kind of edit still pass every PDF/UA-1
-/// rule HyperPdf checks: the claim a saved file keeps is a claim veraPDF accepts for those rules. Without veraPDF the test skips.
+/// Checks, with veraPDF as the independent PDF/UA-1 validator, that files HyperPdfLibrary saves after each kind of edit still pass every PDF/UA-1
+/// rule HyperPdfLibrary checks: the claim a saved file keeps is a claim veraPDF accepts for those rules. Without veraPDF the test skips.
 /// </summary>
 [NotInParallel(nameof(VeraPdfValidator))]
 public sealed class PdfUaSavedFileValidationTests
@@ -37,7 +37,7 @@ public sealed class PdfUaSavedFileValidationTests
     /// <summary>The veraPDF flavour of PDF/UA-1.</summary>
     private const string Flavour = "ua1";
 
-    /// <summary>A file saved after a metadata edit, an annotation, a redaction, a page copy or an optimiser run passes the rules HyperPdf checks.</summary>
+    /// <summary>A file saved after a metadata edit, an annotation, a redaction, a page copy or an optimiser run passes the rules HyperPdfLibrary checks.</summary>
     /// <param name="cancellationToken">Cancels the saves and the validation.</param>
     /// <returns>A task.</returns>
     [Test]

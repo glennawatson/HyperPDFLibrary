@@ -77,6 +77,7 @@ public static class PdfImageDecoder
     /// <param name="resources">The colour-space resources.</param>
     /// <param name="cancellationToken">Cancels decoding.</param>
     /// <returns>The decoded image, or null.</returns>
+    /// <exception cref="OperationCanceledException">The caller cancelled decoding.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static PdfImageData? DecodeInline(PdfDictionary dictionary, ReadOnlySpan<byte> data, PdfDictionary? resources, CancellationToken cancellationToken) =>
         DecodeInline(dictionary, data, resources, null, cancellationToken);
@@ -109,6 +110,7 @@ public static class PdfImageDecoder
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dictionary);
+        cancellationToken.ThrowIfCancellationRequested();
         var scratchPools = ScratchFor(dictionary);
         var colorSpaces = resources?.GetDictionary(KnownName.ColorSpace) ?? resources;
         if (ImageHeader.FromInline(dictionary, colorSpaces, colors) is not { } header)
@@ -123,10 +125,12 @@ public static class PdfImageDecoder
         var buffer = default(PooledBuffer);
         try
         {
-            var codec = PdfStreamDecoder.Apply(data, filters, parameters, ref buffer, cancellationToken);
+            var codec = PdfStreamDecoder.HasUnknownFilter(filters)
+                ? PdfImageCodec.Unknown
+                : PdfStreamDecoder.Apply(data, filters, parameters, ref buffer, cancellationToken);
             return DecodeData(header, codec, buffer.WrittenSpan, CodecParameters(filters, parameters), 0, new(dictionary.Owner?.Context, 0, 0, scratchPools), cancellationToken);
         }
-        catch (Exception e) when (e is InvalidDataException or ArgumentException or OutOfMemoryException)
+        catch (Exception e) when (IsUnreadable(e, true))
         {
             return null;
         }
@@ -245,7 +249,7 @@ public static class PdfImageDecoder
             var codec = image.Decode(ref buffer, cancellationToken);
             var softMaskInData = role == ImageRole.Image ? dictionary.GetInt32(KnownName.SMaskInData, 0) : 0;
             var parameters = CodecParameters(dictionary.Get(KnownName.Filter), dictionary.Get(KnownName.DecodeParms));
-            var report = new ImageDecodeReport(dictionary.Owner?.Context, image.Id.Number, SelectReduction(role, levels.Codec), scratchPools);
+            var report = new ImageDecodeReport(dictionary.Owner?.Context, image.Id.Number, Math.Max(0, levels.Codec), scratchPools);
 
             // The mask is read first, so its alpha can go onto the rows of an image that is averaged while they convert.
             var mask = ReadMask(role, header, dictionary, colorSpaces, report, colors.Substitutes, cancellationToken);
@@ -253,7 +257,7 @@ public static class PdfImageDecoder
             var result = DecodeData(header, codec, buffer.WrittenSpan, parameters, softMaskInData, report, cancellationToken);
             return WithMask(result, mask, scratchPools);
         }
-        catch (Exception e) when (e is InvalidDataException or ArgumentException)
+        catch (Exception e) when (IsUnreadable(e, false))
         {
             // An out-of-memory error is not a verdict on the image, so it propagates and the image cache does not remember it.
             return null;
@@ -389,6 +393,13 @@ public static class PdfImageDecoder
             ?? DecodeColor(header, rows, space, unpacker, scratchPools);
     }
 
+    /// <summary>Identifies failures that the caller treats as an unreadable image.</summary>
+    /// <param name="error">The failure during decoding.</param>
+    /// <param name="inline">Whether this is an inline image, whose result is not cached.</param>
+    /// <returns>Whether to return no pixels instead of propagating the error.</returns>
+    internal static bool IsUnreadable(Exception error, bool inline) =>
+        error is InvalidDataException or ArgumentException || (inline && error is OutOfMemoryException);
+
     /// <summary>Decodes a stencil mask to coverage.</summary>
     /// <param name="header">The image header.</param>
     /// <param name="data">The 1-bit samples.</param>
@@ -457,16 +468,6 @@ public static class PdfImageDecoder
         return IsRowAlpha(mask.Data, header) ? header with { BoxLevels = boxLevels, AlphaPlane = mask.Data.Pixels, Matte = mask.Matte } : header;
     }
 
-    /// <summary>Determines whether the colour decoder averages rows while converting them.</summary>
-    /// <param name="header">The header.</param>
-    /// <param name="unpacker">The sample unpacker.</param>
-    /// <returns>
-    /// <see langword="true"/> when halvings were asked for and any colour key is worked out as the rows unpack, which it
-    /// always is: a keyed image is never unpacked directly.
-    /// </returns>
-    private static bool ReducesWhileDecoding(in ImageHeader header, in SampleUnpacker unpacker) =>
-        header.BoxLevels > 0 && (!unpacker.HasColorKey || !unpacker.IsDirect);
-
     /// <summary>Adjusts a header for the role the stream is decoded in.</summary>
     /// <param name="header">The header as the dictionary gives it.</param>
     /// <param name="role">The image role.</param>
@@ -480,13 +481,6 @@ public static class PdfImageDecoder
         ImageRole.StencilMask => header with { IsStencil = true, BitsPerComponent = OneBit, ColorSpace = null, ColorKey = null },
         _ => header with { Compact = compact && !HasMask(dictionary), ColorSpace = header.ColorSpace?.ForRendering(rendering) },
     };
-
-    /// <summary>Uses the requested resolution for images and soft masks.</summary>
-    /// <param name="role">The image role.</param>
-    /// <param name="requested">The requested reduction.</param>
-    /// <returns>The safe reduction level.</returns>
-    private static int SelectReduction(ImageRole role, int requested) =>
-        (role is ImageRole.Image or ImageRole.SoftMask or ImageRole.StencilMask) && requested > 0 ? requested : 0;
 
     /// <summary>Decodes data after the byte filters, by codec, reporting damage to a context.</summary>
     /// <param name="header">The image header.</param>
@@ -538,7 +532,7 @@ public static class PdfImageDecoder
     private static PdfImageData DecodeFax(in ImageHeader header, ReadOnlySpan<byte> data, PdfDictionary? parameters, ScratchPools scratchPools, CancellationToken cancellationToken)
     {
         var fax = header with { BitsPerComponent = OneBit };
-        if (fax.ColorSpace?.Components > 1)
+        if (fax.ColorSpace is { Components: > 1 })
         {
             fax = fax with { ColorSpace = PdfColorSpace.DeviceGray, Decode = null };
         }
@@ -587,7 +581,7 @@ public static class PdfImageDecoder
     /// <returns>The image.</returns>
     private static PdfImageData DecodeColor<TRows>(in ImageHeader header, TRows rows, PdfColorSpace space, in SampleUnpacker unpacker, ScratchPools scratchPools)
         where TRows : IImageRows, allows ref struct =>
-        ReducesWhileDecoding(header, unpacker)
+        header.BoxLevels > 0
             ? ReducedColorDecoder.Decode(header, rows, space, unpacker, scratchPools)
             : DecodeFullColor(header, rows, space, unpacker, scratchPools);
 
@@ -610,9 +604,11 @@ public static class PdfImageDecoder
         var alpha = unpacker.HasColorKey ? pool.Rent(width * header.Height) : null;
         try
         {
+            var buffer = rowBuffer.AsSpan();
+            buffer = buffer[..Math.Min(buffer.Length, header.RowBytes)];
             for (var y = 0; y < header.Height; y++)
             {
-                var row = rows.GetRow(y, rowBuffer is null ? [] : rowBuffer.AsSpan(0, header.RowBytes));
+                var row = rows.GetRow(y, buffer);
                 var rowAlpha = alpha is null ? [] : alpha.AsSpan(y * width, width);
                 if (!unpacker.IsDirect)
                 {

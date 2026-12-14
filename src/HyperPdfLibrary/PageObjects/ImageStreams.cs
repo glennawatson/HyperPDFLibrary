@@ -36,6 +36,11 @@ internal static class ImageStreams
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        if (format is not (PdfImagePixelFormat.Gray8 or PdfImagePixelFormat.Rgb24))
+        {
+            throw new ArgumentOutOfRangeException(nameof(format), format, "Use a gray or RGB pixel format.");
+        }
+
         var perPixel = format == PdfImagePixelFormat.Rgb24 ? RgbBytes : GrayBytes;
         var count = checked(width * height);
         if (pixels.Length != checked(count * perPixel))

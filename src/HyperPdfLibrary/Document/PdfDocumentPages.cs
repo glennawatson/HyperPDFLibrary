@@ -82,18 +82,26 @@ public static class PdfDocumentPages
             return pages;
         }
 
+        // Publish while holding the edit lock so undo cannot invalidate a tree that is still being read.
         lock (document.Objects.Gate)
         {
-            if (Volatile.Read(ref document.State.PageSet) is { } current)
-            {
-                return current;
-            }
-
-            // Publish while holding the edit lock so undo cannot invalidate a tree that is still being read.
-            pages = PdfPageSet.Read(document.Objects);
-            Volatile.Write(ref document.State.PageSet, pages);
-            return pages;
+            return PublishPageSet(document);
         }
+    }
+
+    /// <summary>Reads the page tree, unless another reader published it while this one waited for the edit lock.</summary>
+    /// <param name="document">The document, whose edit lock the caller holds.</param>
+    /// <returns>The published pages.</returns>
+    internal static PdfPageSet PublishPageSet(PdfDocument document)
+    {
+        if (Volatile.Read(ref document.State.PageSet) is { } current)
+        {
+            return current;
+        }
+
+        var pages = PdfPageSet.Read(document.Objects);
+        Volatile.Write(ref document.State.PageSet, pages);
+        return pages;
     }
 
     /// <summary>Waits for a page's load to finish, then hands the page back.</summary>

@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Buffers;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Export;
 
@@ -34,7 +35,7 @@ internal ref struct TextExportSink
     internal void Append(char c)
     {
         Reserve(1);
-        _buffer![_length] = c;
+        Required.Value(_buffer)[_length] = c;
         _length++;
     }
 
@@ -61,6 +62,7 @@ internal ref struct TextExportSink
 
         ArrayPool<char>.Shared.Return(buffer);
         _buffer = null;
+        _length = 0;
     }
 
     /// <summary>Makes room for more characters.</summary>

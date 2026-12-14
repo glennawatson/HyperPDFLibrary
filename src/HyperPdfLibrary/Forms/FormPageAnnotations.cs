@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using HyperPdfLibrary.Annotations;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Editing;
 using HyperPdfLibrary.Objects;
@@ -41,7 +42,7 @@ internal sealed class FormPageAnnotations
         {
             cancellationToken.ThrowIfCancellationRequested();
             var page = PdfDocumentPages.GetPage(document, pageIndex);
-            if (page.Dictionary.GetArray(KnownName.Annots) is not { } annotations || !ContainsAny(annotations, widgets))
+            if (PdfPageAnnotations.GetArray(document.Objects, page) is not { } annotations || !ContainsAny(annotations, widgets))
             {
                 continue;
             }
@@ -79,7 +80,7 @@ internal sealed class FormPageAnnotations
         {
             list = [];
             _added[pageIndex] = list;
-            _counts[pageIndex] = PdfDocumentPages.GetPage(_document, pageIndex).Dictionary.GetArray(KnownName.Annots)?.Count ?? 0;
+            _counts[pageIndex] = PdfPageAnnotations.GetArray(_document.Objects, PdfDocumentPages.GetPage(_document, pageIndex))?.Count ?? 0;
         }
 
         list.Add(widget);

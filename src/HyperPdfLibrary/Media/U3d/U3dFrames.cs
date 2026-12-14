@@ -28,32 +28,48 @@ internal static class U3dFrames
     internal static U3dBlock? Next(ReadOnlyMemory<byte> region, ref int at)
     {
         var rest = region[at..];
-        if (rest.Length < FrameLength)
+        if (ReadLayout(rest.Span) is not { } layout)
         {
             return null;
         }
 
-        var frame = rest.Span;
+        at += layout.Length;
+        return new(layout.Type, rest[layout.Data], rest[layout.Meta]);
+    }
+
+    /// <summary>Finds both sections of a block. Only padding after the final section may be absent.</summary>
+    /// <param name="frame">The bytes starting at the block header.</param>
+    /// <returns>The layout, or null when a header field or section is incomplete.</returns>
+    internal static Layout? ReadLayout(ReadOnlySpan<byte> frame)
+    {
+        if (frame.Length < FrameLength)
+        {
+            return null;
+        }
+
         var type = BinaryPrimitives.ReadUInt32LittleEndian(frame);
         var dataSize = BinaryPrimitives.ReadUInt32LittleEndian(frame[DataSizeOffset..]);
         var metaSize = BinaryPrimitives.ReadUInt32LittleEndian(frame[MetaSizeOffset..]);
         var padded = Padded(dataSize);
-        var total = FrameLength + padded + Padded(metaSize);
-
-        // The last block of a file may leave out its padding, so it is only cut short when its sections do not fit unpadded.
-        if (dataSize > rest.Length - FrameLength || (total > rest.Length && FrameLength + (long)dataSize + metaSize > rest.Length))
+        var end = FrameLength + (metaSize == 0 ? dataSize : padded + metaSize);
+        if (end > frame.Length)
         {
             return null;
         }
 
-        var metaStart = FrameLength + (int)Math.Min(padded, rest.Length - FrameLength);
-        var metaLength = (int)Math.Min(metaSize, rest.Length - metaStart);
-        at += (int)Math.Min(total, rest.Length);
-        return new(type, rest.Slice(FrameLength, (int)dataSize), rest.Slice(metaStart, metaLength));
+        var length = (int)Math.Min(FrameLength + padded + Padded(metaSize), frame.Length);
+        return new(type, FrameLength..(FrameLength + (int)dataSize), (int)(end - metaSize)..(int)end, length);
     }
 
     /// <summary>Gets the length of a section after padding it to the alignment.</summary>
     /// <param name="length">The section's length.</param>
     /// <returns>The padded length.</returns>
     private static long Padded(uint length) => (((long)length + Alignment) - 1) / Alignment * Alignment;
+
+    /// <summary>The sections of one validated block.</summary>
+    /// <param name="Type">The block type.</param>
+    /// <param name="Data">The data section, relative to the start of the header.</param>
+    /// <param name="Meta">The metadata section, relative to the start of the header.</param>
+    /// <param name="Length">The bytes occupied by the block, including available trailing padding.</param>
+    internal readonly record struct Layout(uint Type, Range Data, Range Meta, int Length);
 }

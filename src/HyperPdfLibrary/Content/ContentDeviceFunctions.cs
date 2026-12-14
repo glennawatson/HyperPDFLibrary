@@ -74,7 +74,7 @@ internal static class ContentDeviceFunctions
     /// <returns><see langword="true"/> when the value is usable.</returns>
     internal static bool TryReadBoolean(PdfValue value, out bool result)
     {
-        result = value.AsBoolean() || value.AsInt32() != 0;
+        result = value.AsBoolean() || value.AsNumber() is < 0 or > 0;
         return value.Kind == PdfKind.Boolean || value.IsNumber;
     }
 
@@ -332,10 +332,10 @@ internal static class ContentDeviceFunctions
     /// <summary>Samples a one-input function at the 256 byte values into a table.</summary>
     /// <param name="function">The function.</param>
     /// <param name="table">The table.</param>
-    /// <returns><see langword="false"/> when the function does not take one input and give an output.</returns>
+    /// <returns><see langword="false"/> when the function does not take one input; every parsed function has an output.</returns>
     private static bool Sample(PdfFunction function, Span<byte> table)
     {
-        if (function.InputCount != 1 || function.OutputCount < 1)
+        if (function.InputCount != 1)
         {
             return false;
         }

@@ -8,11 +8,11 @@
 using System.Diagnostics;
 using System.Text.Json;
 
-namespace HyperPdf.Scripts;
+namespace HyperPdfLibrary.Tools;
 
 /// <summary>
 /// Checks out the <c>PDF_UA</c> folder of veraPDF's validation profiles (CC BY 4.0) at the commit <c>src/verapdf.json</c> pins, for the tests
-/// that compare HyperPdf's parent-child and WCAG rule reports with veraPDF's own tagged PDF and WCAG profiles. It uses a sparse, blob-less
+/// that compare HyperPdfLibrary's parent-child and WCAG rule reports with veraPDF's own tagged PDF and WCAG profiles. It uses a sparse, blob-less
 /// git clone, so only the PDF/UA profile files are downloaded, and reuses a checkout already at the pinned commit.
 /// </summary>
 internal static class FetchVeraPdfProfiles

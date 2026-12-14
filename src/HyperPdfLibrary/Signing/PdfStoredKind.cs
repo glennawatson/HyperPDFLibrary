@@ -91,7 +91,7 @@ internal ref struct PdfStoredKind
                 continue;
             }
 
-            reference = _hashReferences![i];
+            reference = Required.Value(_hashReferences)[i];
             return true;
         }
 

@@ -19,9 +19,9 @@ public enum PdfMarkdownIssue
     /// <summary>A link with a scheme that could run code, such as <c>javascript:</c>; its text was shown without the link.</summary>
     UnsafeLink = 3,
 
-    /// <summary>A footnote reference with no definition; it was shown as text.</summary>
+    /// <summary>A footnote reference with no definition, or one inside its own note; it was shown as text.</summary>
     MissingFootnote = 4,
 
-    /// <summary>Lists or quotes nested deeper than the options allow; the deeper content was shown as plain paragraphs.</summary>
+    /// <summary>Lists, quotes or chains of footnotes nested deeper than the options allow; the deeper content was shown as plain text.</summary>
     NestingTooDeep = 5,
 }

@@ -149,7 +149,7 @@ internal static class PdfAColourChecks
             return;
         }
 
-        var array = space.Value.AsArray()!;
+        var array = space.Value.RequireArray();
         Visit(state, PdfAColourSpaceParsing.Parse(state, array.GetRaw(SecondIndex), space.Resources, false));
     }
 
@@ -172,7 +172,7 @@ internal static class PdfAColourChecks
     /// <param name="use">How it is used.</param>
     private static void VisitIccBased(PdfAColourState state, in PdfAColourSpace space, in PdfAColourUse use)
     {
-        var profile = StoreReading.Resolve(state.Store, space.Value.AsArray()!.GetRaw(SecondIndex)).AsStream();
+        var profile = StoreReading.Resolve(state.Store, space.Value.RequireArray().GetRaw(SecondIndex)).AsStream();
         var components = profile?.Dictionary.Get(KnownName.N) ?? default;
         var isCmyk = components.IsNumber && components.AsInteger() == CmykComponents;
         if (isCmyk ? !FirstCmykVisit(state, space, use) : !FirstVisit(state, space))
@@ -182,7 +182,7 @@ internal static class PdfAColourChecks
 
         if (isCmyk)
         {
-            CheckCmykUse(state, profile!, space, use);
+            CheckCmykUse(state, Required.Value(profile), space, use);
         }
 
         if (profile is not null)
@@ -218,7 +218,7 @@ internal static class PdfAColourChecks
             return;
         }
 
-        var raw = space.Value.AsArray()!.GetRaw(SecondIndex);
+        var raw = space.Value.RequireArray().GetRaw(SecondIndex);
         CheckProfileReuse(state, PdfAIccProfiles.Identity(state, profile), raw.IsReference ? raw.AsReference() : default);
     }
 
@@ -234,7 +234,7 @@ internal static class PdfAColourChecks
             return null;
         }
 
-        var raw = blending.Value.AsArray()!.GetRaw(SecondIndex);
+        var raw = blending.Value.RequireArray().GetRaw(SecondIndex);
         id = raw.IsReference ? raw.AsReference() : default;
         return StoreReading.Resolve(state.Store, raw).AsStream();
     }

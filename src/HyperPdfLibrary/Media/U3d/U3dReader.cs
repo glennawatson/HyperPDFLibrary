@@ -2,8 +2,6 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using System.Buffers.Binary;
-
 namespace HyperPdfLibrary.Media.U3d;
 
 /// <summary>
@@ -18,18 +16,6 @@ public static class U3dReader
 
     /// <summary>The most modifiers one modifier chain may declare.</summary>
     private const int ChainModifierLimit = 1_000;
-
-    /// <summary>The position of the data size in a block's frame.</summary>
-    private const int DataSizeOffset = 4;
-
-    /// <summary>The position of the meta data size in a block's frame.</summary>
-    private const int MetaSizeOffset = 8;
-
-    /// <summary>The bytes of a block's type, data size and meta data size.</summary>
-    private const int FrameLength = 12;
-
-    /// <summary>The alignment of blocks and their sections.</summary>
-    private const int Alignment = 4;
 
     /// <summary>The profile flag for defined units.</summary>
     private const uint DefinedUnits = 8;
@@ -75,10 +61,37 @@ public static class U3dReader
         return builder.Build();
     }
 
-    /// <summary>Gets the length of a section after padding it to the alignment.</summary>
-    /// <param name="length">The section's length.</param>
-    /// <returns>The padded length.</returns>
-    private static long Padded(uint length) => ((long)length + Alignment - 1) / Alignment * Alignment;
+    /// <summary>Reads the blocks of a region one after another.</summary>
+    /// <param name="region">The bytes of the blocks.</param>
+    /// <param name="builder">Receives what the blocks declare.</param>
+    /// <param name="insideChain">Whether the region is the inside of a modifier chain.</param>
+    internal static void ReadBlocks(ReadOnlySpan<byte> region, U3dSceneBuilder builder, bool insideChain)
+    {
+        var at = 0;
+        while (at < region.Length && !builder.Stopped)
+        {
+            if (builder.BlockCount >= BlockLimit)
+            {
+                builder.Stop("The file has more blocks than will be read.");
+                return;
+            }
+
+            if (!NextBlock(region, ref at, out var type, out var payload))
+            {
+                builder.Stop("A block is cut short or declares more data than the file has.");
+                return;
+            }
+
+            builder.BlockCount++;
+            if (type == (uint)U3dBlockType.ModifierChain && !insideChain)
+            {
+                ReadChain(payload, builder);
+                continue;
+            }
+
+            U3dDeclarations.Apply(type, payload, builder);
+        }
+    }
 
     /// <summary>Finds the next block in a region.</summary>
     /// <param name="region">The bytes from the start of the block to the end of the region.</param>
@@ -88,25 +101,17 @@ public static class U3dReader
     /// <returns><see langword="false"/> when the block is cut short.</returns>
     private static bool NextBlock(ReadOnlySpan<byte> region, ref int at, out uint type, out ReadOnlySpan<byte> payload)
     {
-        type = 0;
-        payload = default;
-        if (region.Length - at < FrameLength)
-        {
-            return false;
-        }
-
         var frame = region[at..];
-        type = BinaryPrimitives.ReadUInt32LittleEndian(frame);
-        var dataSize = BinaryPrimitives.ReadUInt32LittleEndian(frame[DataSizeOffset..]);
-        var metaSize = BinaryPrimitives.ReadUInt32LittleEndian(frame[MetaSizeOffset..]);
-        var total = FrameLength + Padded(dataSize) + Padded(metaSize);
-        if (dataSize > frame.Length - FrameLength || (total > frame.Length && FrameLength + (long)dataSize + metaSize > frame.Length))
+        if (U3dFrames.ReadLayout(frame) is not { } layout)
         {
+            type = 0;
+            payload = default;
             return false;
         }
 
-        payload = frame.Slice(FrameLength, (int)dataSize);
-        at += (int)Math.Min(total, frame.Length);
+        type = layout.Type;
+        payload = frame[layout.Data];
+        at += layout.Length;
         return true;
     }
 
@@ -144,38 +149,6 @@ public static class U3dReader
         if (!cursor.Failed && declared > (ulong)length)
         {
             builder.Problem("The file is shorter than its header says, so it was cut short.");
-        }
-    }
-
-    /// <summary>Reads the blocks of a region one after another.</summary>
-    /// <param name="region">The bytes of the blocks.</param>
-    /// <param name="builder">Receives what the blocks declare.</param>
-    /// <param name="insideChain">Whether the region is the inside of a modifier chain.</param>
-    private static void ReadBlocks(ReadOnlySpan<byte> region, U3dSceneBuilder builder, bool insideChain)
-    {
-        var at = 0;
-        while (at < region.Length && !builder.Stopped)
-        {
-            if (builder.BlockCount >= BlockLimit)
-            {
-                builder.Stop("The file has more blocks than will be read.");
-                return;
-            }
-
-            if (!NextBlock(region, ref at, out var type, out var payload))
-            {
-                builder.Stop("A block is cut short or declares more data than the file has.");
-                return;
-            }
-
-            builder.BlockCount++;
-            if (type == (uint)U3dBlockType.ModifierChain && !insideChain)
-            {
-                ReadChain(payload, builder);
-                continue;
-            }
-
-            U3dDeclarations.Apply(type, payload, builder);
         }
     }
 

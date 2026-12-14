@@ -62,7 +62,7 @@ internal static class DegenerateSubpaths
                 end++;
             }
 
-            if (commands[start].Kind == PdfPathCommandKind.MoveTo && end - start > 1 && IsDegenerate(commands[start..end]))
+            if (IsDegenerate(commands[start..end]))
             {
                 return true;
             }
@@ -92,7 +92,8 @@ internal static class DegenerateSubpaths
                 continue;
             }
 
-            if (command.Point != origin || (command.Kind != PdfPathCommandKind.LineTo && (command.Control1 != origin || command.Control2 != origin)))
+            if (command.Point != origin || (command.Kind != PdfPathCommandKind.LineTo && command.Control1 != origin)
+                || (command.Kind == PdfPathCommandKind.CubicTo && command.Control2 != origin))
             {
                 return false;
             }

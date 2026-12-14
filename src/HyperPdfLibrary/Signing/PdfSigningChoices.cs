@@ -4,7 +4,7 @@
 
 using System.Runtime.CompilerServices;
 using System.Text;
-using HyperPdf.Cms;
+using HyperPdfLibrary.Cms;
 using HyperPdfLibrary.Signatures;
 
 namespace HyperPdfLibrary.Signing;
@@ -124,7 +124,7 @@ internal static class PdfSigningChoices
             return reason;
         }
 
-        if (!seed.HasReasons || (seed.Reasons.Length == 1 && seed.Reasons[0] == "."))
+        if (seed.Reasons.Length == 0 || (seed.Reasons.Length == 1 && seed.Reasons[0] == "."))
         {
             if (reason is not null)
             {
@@ -148,6 +148,53 @@ internal static class PdfSigningChoices
         return reason;
     }
 
+    /// <summary>Explains why a digest cannot be used with a certificate on a computer that may not compute it.</summary>
+    /// <param name="digest">The digest.</param>
+    /// <param name="signer">The signing certificate, or <see langword="null"/> when it is not known.</param>
+    /// <param name="status">Whether the platform can compute the digest.</param>
+    /// <returns>The reason in plain words, or <see langword="null"/> when the digest can be used.</returns>
+    internal static string? DigestProblem(PdfDigestMethod digest, PdfSignerCertificate? signer, CmsDigestStatus status)
+    {
+        var cms = PdfSigningDigests.ToCms(digest);
+        if (cms == CmsDigestAlgorithm.Unknown)
+        {
+            return "MD5, SHA-1 and RIPEMD-160 are not used for new signatures. Choose SHA-256 or stronger.";
+        }
+
+        if (status != CmsDigestStatus.Available)
+        {
+            return $"This computer cannot compute the {PdfSigningDigests.DisplayName(digest)} digest. Choose SHA-256 instead.";
+        }
+
+        if (signer is not { } certificate)
+        {
+            return null;
+        }
+
+        if (!certificate.IsEllipticCurve)
+        {
+            return digest == PdfDigestMethod.Shake256
+                ? "SHAKE256 signatures need an elliptic-curve (ECDSA) certificate; this certificate's key is not one. Choose SHA3-256 or SHA-256 instead."
+                : null;
+        }
+
+        return CurveProblem(CmsEcRules.CheckCurveSigner(certificate.Parameters, cms), digest);
+    }
+
+    /// <summary>Explains in plain words why an elliptic-curve certificate cannot sign with a digest.</summary>
+    /// <param name="rule">The rule the signer would break.</param>
+    /// <param name="digest">The digest.</param>
+    /// <returns>The explanation, or <see langword="null"/> when no rule is broken.</returns>
+    internal static string? CurveProblem(CmsSignatureStatus rule, PdfDigestMethod digest) => rule switch
+    {
+        CmsSignatureStatus.Valid => null,
+        CmsSignatureStatus.CurveDigestNotAllowed =>
+            $"This certificate's elliptic curve cannot sign with {PdfSigningDigests.DisplayName(digest)} in a PDF (ISO/TS 32002, Table 3). "
+            + "Choose SHA-256 for P-256, SHA-384 for P-384, or SHA-512 for P-521 and brainpoolP512r1.",
+        CmsSignatureStatus.UnnamedCurve => "This certificate gives its elliptic curve as explicit parameters, not a named curve, so a PDF signature cannot use it (ISO/TS 32002, 5.1.3).",
+        _ => "This certificate's elliptic curve is not one PDF signatures use (P-256, P-384, P-521 or Brainpool), or this computer's cryptography library lacks it.",
+    };
+
     /// <summary>Gets the first sub-filter in a seed value list that this library makes.</summary>
     /// <param name="seed">The seed values, or <see langword="null"/>.</param>
     /// <returns>The format, or <see cref="PdfSignatureFormat.Unknown"/> when there is no list or no listed format is one this library makes.</returns>
@@ -167,7 +214,7 @@ internal static class PdfSigningChoices
     /// <summary>Determines whether the seed values require one of their sub-filters.</summary>
     /// <param name="seed">The seed values, or <see langword="null"/>.</param>
     /// <returns><see langword="true"/> when they do.</returns>
-    private static bool RequiresFormat(PdfSeedValues? seed) => seed is { SubFilters.Length: > 0 } && seed.IsRequired(PdfSeedValues.SubFilterFlag);
+    private static bool RequiresFormat(PdfSeedValues? seed) => seed is not null && seed.SubFilters.Length > 0 && seed.IsRequired(PdfSeedValues.SubFilterFlag);
 
     /// <summary>Chooses the format when the options do not name one.</summary>
     /// <param name="preferred">The first format the seed values list that this library makes.</param>
@@ -259,47 +306,9 @@ internal static class PdfSigningChoices
     /// <param name="digest">The digest.</param>
     /// <param name="signer">The signing certificate, or <see langword="null"/> when it is not known.</param>
     /// <returns>The reason in plain words, or <see langword="null"/> when the digest can be used.</returns>
-    private static string? DigestProblem(PdfDigestMethod digest, PdfSignerCertificate? signer)
-    {
-        var cms = PdfSigningDigests.ToCms(digest);
-        if (cms == CmsDigestAlgorithm.Unknown)
-        {
-            return "MD5, SHA-1 and RIPEMD-160 are not used for new signatures. Choose SHA-256 or stronger.";
-        }
-
-        if (CmsDigests.Status(cms) != CmsDigestStatus.Available)
-        {
-            return $"This computer cannot compute the {PdfSigningDigests.DisplayName(digest)} digest. Choose SHA-256 instead.";
-        }
-
-        if (signer is not { } certificate)
-        {
-            return null;
-        }
-
-        if (!certificate.IsEllipticCurve)
-        {
-            return digest == PdfDigestMethod.Shake256
-                ? "SHAKE256 signatures need an elliptic-curve (ECDSA) certificate; this certificate's key is not one. Choose SHA3-256 or SHA-256 instead."
-                : null;
-        }
-
-        return CurveProblem(CmsEcRules.CheckCurveSigner(certificate.Parameters, cms), digest);
-    }
-
-    /// <summary>Explains in plain words why an elliptic-curve certificate cannot sign with a digest.</summary>
-    /// <param name="rule">The rule the signer would break.</param>
-    /// <param name="digest">The digest.</param>
-    /// <returns>The explanation, or <see langword="null"/> when no rule is broken.</returns>
-    private static string? CurveProblem(CmsSignatureStatus rule, PdfDigestMethod digest) => rule switch
-    {
-        CmsSignatureStatus.Valid => null,
-        CmsSignatureStatus.CurveDigestNotAllowed =>
-            $"This certificate's elliptic curve cannot sign with {PdfSigningDigests.DisplayName(digest)} in a PDF (ISO/TS 32002, Table 3). "
-            + "Choose SHA-256 for P-256, SHA-384 for P-384, or SHA-512 for P-521 and brainpoolP512r1.",
-        CmsSignatureStatus.UnnamedCurve => "This certificate gives its elliptic curve as explicit parameters, not a named curve, so a PDF signature cannot use it (ISO/TS 32002, 5.1.3).",
-        _ => "This certificate's elliptic curve is not one PDF signatures use (P-256, P-384, P-521 or Brainpool), or this computer's cryptography library lacks it.",
-    };
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static string? DigestProblem(PdfDigestMethod digest, PdfSignerCertificate? signer) =>
+        DigestProblem(digest, signer, CmsDigests.Status(PdfSigningDigests.ToCms(digest)));
 
     /// <summary>Lists digest names for a message.</summary>
     /// <param name="digests">The digests.</param>

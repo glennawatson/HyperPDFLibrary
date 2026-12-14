@@ -4,7 +4,7 @@
 
 using System.Globalization;
 using System.Text;
-using HyperPdf.TestAssets;
+using HyperPdfLibrary.TestAssets;
 
 namespace HyperPdfLibrary.Tests.Robustness;
 

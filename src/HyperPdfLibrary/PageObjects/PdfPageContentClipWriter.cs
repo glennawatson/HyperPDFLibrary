@@ -14,9 +14,6 @@ namespace HyperPdfLibrary.PageObjects;
 /// </summary>
 internal static class PdfPageContentClipWriter
 {
-    /// <summary>How near to zero a matrix's skew may be for the matrix to keep a rectangle a rectangle.</summary>
-    private const float SkewTolerance = 1e-6F;
-
     /// <summary>Writes the original content from the end of the last object to the start of this one, with the object's own clips moved with it.</summary>
     /// <param name="state">The owned parse or content state.</param>
     /// <param name="builder">The output.</param>
@@ -178,13 +175,13 @@ internal static class PdfPageContentClipWriter
     private static void WriteRectangle(ref PdfContentBuilder builder, PdfPathSegment segment, Matrix3x2 matrix)
     {
         var lower = Vector2.Transform(new(segment.X1, segment.Y1), matrix);
-        var upper = Vector2.Transform(new(segment.X1 + segment.X2, segment.Y1 + segment.Y2), matrix);
-        if (MathF.Abs(matrix.M12) < SkewTolerance && MathF.Abs(matrix.M21) < SkewTolerance)
+        if (matrix is { M12: 0, M21: 0 })
         {
-            builder.Rectangle(lower.X, lower.Y, upper.X - lower.X, upper.Y - lower.Y);
+            builder.Rectangle(lower.X, lower.Y, segment.X2 * matrix.M11, segment.Y2 * matrix.M22);
             return;
         }
 
+        var upper = Vector2.Transform(new(segment.X1 + segment.X2, segment.Y1 + segment.Y2), matrix);
         var right = Vector2.Transform(new(segment.X1 + segment.X2, segment.Y1), matrix);
         var left = Vector2.Transform(new(segment.X1, segment.Y1 + segment.Y2), matrix);
         builder.MoveTo(lower.X, lower.Y);

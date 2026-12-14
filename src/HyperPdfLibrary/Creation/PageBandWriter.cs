@@ -4,6 +4,7 @@
 
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Creation;
 
@@ -174,7 +175,7 @@ internal static class PageBandWriter
             var itemWidth = Measure(item, lines[i], job);
             if (item is PdfPageBandText text)
             {
-                DrawTextLines(ref canvas, text, lines[i]!, job.Options, x, itemWidth, middle);
+                DrawTextLines(ref canvas, text, Required.Value(lines[i]), job.Options, x, itemWidth, middle);
             }
             else
             {
@@ -257,7 +258,7 @@ internal static class PageBandWriter
         var font = GetFont(text, job.Options);
         var size = GetSize(text, job.Options);
         var widest = 0F;
-        foreach (var line in lines!)
+        foreach (var line in Required.Value(lines))
         {
             widest = Math.Max(widest, font.Measure(line, size));
         }

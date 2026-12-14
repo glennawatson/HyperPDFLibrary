@@ -2,6 +2,8 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using HyperPdfLibrary.Objects;
+
 namespace HyperPdfLibrary.Composition;
 
 /// <summary>Works out how wide a tab is: the distance to the next tab stop, less what the stop's alignment takes.</summary>
@@ -80,7 +82,7 @@ internal static class TabResolver
             var atom = atoms[i];
             if (alignment == PdfTabAlignment.Decimal && atom.Kind == AtomKind.Word && FindDecimalPoint(atom.Text) is var point and >= 0)
             {
-                return width + atom.Font!.Measure(atom.Text.AsSpan(0, point), atom.Size);
+                return width + Required.Value(atom.Font).Measure(atom.Text.AsSpan(0, point), atom.Size);
             }
 
             width += atom.Width;

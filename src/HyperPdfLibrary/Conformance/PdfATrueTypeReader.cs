@@ -7,6 +7,7 @@ using System.Buffers.Binary;
 using System.Text;
 using HyperPdfLibrary.Fonts.Data;
 using HyperPdfLibrary.IO;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Conformance;
 
@@ -247,7 +248,7 @@ internal static class PdfATrueTypeReader
                 }
                 else if (index - CffStandardData.MacGlyphCount < stringCount)
                 {
-                    names[strings![index - CffStandardData.MacGlyphCount]] = i;
+                    names[Required.Value(strings)[index - CffStandardData.MacGlyphCount]] = i;
                 }
             }
         }

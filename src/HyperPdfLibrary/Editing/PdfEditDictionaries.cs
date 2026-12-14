@@ -71,7 +71,7 @@ internal static class PdfEditDictionaries
         var removed = false;
         for (var at = IndexOf(array, number); at >= 0; at = IndexOf(array, number))
         {
-            array!.RemoveAt(at);
+            Required.Value(array).RemoveAt(at);
             removed = true;
         }
 

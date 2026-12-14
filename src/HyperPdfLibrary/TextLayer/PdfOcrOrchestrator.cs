@@ -30,6 +30,7 @@ public static class PdfOcrOrchestrator
     /// <param name="cancellationToken">Cancels between regions and inside rendering and recognition.</param>
     /// <returns>A report for each page that has image regions.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="document"/> or <paramref name="recogniser"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A region needs sizing and <see cref="PdfOcrOptions.MaximumPixels"/> is less than one.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     public static async ValueTask<IReadOnlyList<PdfOcrPageReport>> RecogniseAsync(PdfDocument document, PdfRegionRecogniser recogniser, PdfOcrOptions? options, CancellationToken cancellationToken)
     {
@@ -114,7 +115,7 @@ public static class PdfOcrOrchestrator
     /// <returns>The region's geometry and pixels.</returns>
     private static async ValueTask<PdfOcrRegion> RenderAsync(int pageIndex, PdfViewerRect bounds, PdfOcrOptions options, CancellationToken cancellationToken)
     {
-        var scale = (float)Math.Min(options.Scale, Math.Sqrt(options.MaximumPixels / Math.Max((double)bounds.Width * bounds.Height, 1D)));
+        var scale = FitScale(bounds, options);
         var width = Math.Max((int)MathF.Ceiling(bounds.Width * scale), 1);
         var height = Math.Max((int)MathF.Ceiling(bounds.Height * scale), 1);
         if (options.Renderer is not { } renderer)
@@ -126,6 +127,52 @@ public static class PdfOcrOrchestrator
         var request = new PdfTileRequest(pageIndex, scale, 0, (int)MathF.Floor(bounds.Left * scale), (int)MathF.Floor(bounds.Top * scale), PdfRenderFlags.None);
         var drawn = await renderer.RenderAsync(request, pixels, width, height, width * BytesPerPixel, cancellationToken).ConfigureAwait(false);
         return new(pageIndex, bounds, scale, width, height, drawn ? pixels : ReadOnlyMemory<byte>.Empty);
+    }
+
+    /// <summary>Chooses the greatest requested scale whose whole-pixel tile fits the budget.</summary>
+    /// <param name="bounds">The visible region in page points.</param>
+    /// <param name="options">The requested scale and pixel limit.</param>
+    /// <returns>The scale used for both the tile and the recogniser's coordinates.</returns>
+    private static float FitScale(PdfViewerRect bounds, PdfOcrOptions options)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.MaximumPixels, 1L);
+        var limit = options.Renderer is null ? options.MaximumPixels : Math.Min(options.MaximumPixels, Array.MaxLength / BytesPerPixel);
+        var scale = options.Scale;
+        if (FitsTile(bounds, scale, limit))
+        {
+            return scale;
+        }
+
+        // Positive floats have the same ordering as their bit patterns. Search for the last
+        // scale that fits after rounding each side up, including tiles only one pixel wide.
+        var low = 0;
+        var high = BitConverter.SingleToInt32Bits(scale);
+        while (high - low > 1)
+        {
+            var middle = low + ((high - low) >> 1);
+            if (FitsTile(bounds, BitConverter.Int32BitsToSingle(middle), limit))
+            {
+                low = middle;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+
+        return BitConverter.Int32BitsToSingle(low);
+    }
+
+    /// <summary>Checks the integer dimensions and the total number of pixels after rounding.</summary>
+    /// <param name="bounds">The region in page points.</param>
+    /// <param name="scale">The pixels per point.</param>
+    /// <param name="limit">The permitted number of pixels.</param>
+    /// <returns>Whether the region fits.</returns>
+    private static bool FitsTile(PdfViewerRect bounds, float scale, long limit)
+    {
+        var width = Math.Max(1D, MathF.Ceiling(bounds.Width * scale));
+        var height = Math.Max(1D, MathF.Ceiling(bounds.Height * scale));
+        return width <= int.MaxValue && height <= int.MaxValue && (long)width * (long)height <= limit;
     }
 
     /// <summary>Writes words to a page as an invisible text layer.</summary>

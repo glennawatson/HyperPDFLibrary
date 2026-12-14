@@ -31,6 +31,18 @@ internal sealed class TileComposer
     /// <summary>The recording wrapper reused for large periods on this backend thread.</summary>
     private SKPictureRecorder? _recorder;
 
+    /// <summary>Gets the first or last copy index along a direction, bounded so a huge box cannot run away.</summary>
+    /// <param name="distance">The distance from the box edge to the period edge.</param>
+    /// <param name="step">The step.</param>
+    /// <param name="last">Whether to round up for the last index rather than down for the first.</param>
+    /// <returns>The index.</returns>
+    internal static int CopyIndex(float distance, float step, bool last)
+    {
+        var index = distance / step;
+        var rounded = last ? MathF.Ceiling(index) : MathF.Floor(index);
+        return float.IsFinite(rounded) ? (int)Math.Clamp(rounded, -MaxCopies, MaxCopies) : 0;
+    }
+
     /// <summary>Composes one period of a tiling pattern.</summary>
     /// <param name="cell">The cell's content in pattern space.</param>
     /// <param name="box">The pattern's /BBox.</param>
@@ -86,18 +98,6 @@ internal sealed class TileComposer
                 canvas.Restore();
             }
         }
-    }
-
-    /// <summary>Gets the first or last copy index along a direction, bounded so a huge box cannot run away.</summary>
-    /// <param name="distance">The distance from the box edge to the period edge.</param>
-    /// <param name="step">The step.</param>
-    /// <param name="last">Whether to round up for the last index rather than down for the first.</param>
-    /// <returns>The index.</returns>
-    private static int CopyIndex(float distance, float step, bool last)
-    {
-        var index = distance / step;
-        var rounded = last ? MathF.Ceiling(index) : MathF.Floor(index);
-        return float.IsFinite(rounded) ? (int)Math.Clamp(rounded, -MaxCopies, MaxCopies) : 0;
     }
 
     /// <summary>Records one period as a picture.</summary>

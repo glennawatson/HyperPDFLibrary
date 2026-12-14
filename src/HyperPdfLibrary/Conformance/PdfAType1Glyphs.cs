@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using System.Text;
 using HyperPdfLibrary.Fonts.Programs;
 
@@ -52,18 +53,22 @@ internal static class PdfAType1Glyphs
         }
 
         // veraPDF falls back on the width of .notdef, then zero.
-        return metrics.TryGetWidth(".notdef"u8, out var missing) ? missing : 0;
+        _ = metrics.TryGetWidth(".notdef"u8, out var missing);
+        return missing;
     }
 
     /// <summary>Gets a CFF glyph's width in text units.</summary>
     /// <param name="program">The program.</param>
     /// <param name="glyph">The glyph.</param>
     /// <returns>The width.</returns>
-    internal static double CffWidth(CffProgram program, int glyph)
-    {
-        var width = program.GetAdvanceWidth(glyph);
-        return program.FontMatrix == FontMatrix.Default ? width : width * (program.FontMatrix.A * TextUnits);
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static double CffWidth(CffProgram program, int glyph) => ScaleWidth(program.FontMatrix, program.GetAdvanceWidth(glyph));
+
+    /// <summary>Converts horizontal advances from a font's coordinate system to text units.</summary>
+    /// <param name="matrix">The font's transform.</param>
+    /// <param name="width">The advance in font units.</param>
+    /// <returns>The unrounded advance in text units.</returns>
+    internal static double ScaleWidth(FontMatrix matrix, float width) => matrix == FontMatrix.Default ? width : width * (matrix.A * TextUnits);
 
     /// <summary>Determines whether the program has a glyph by name; a Type 1 program does not count .notdef.</summary>
     /// <param name="program">The program.</param>
@@ -112,7 +117,7 @@ internal static class PdfAType1Glyphs
         }
 
         var cffGlyph = cff.GetGlyphByName(bytes);
-        return CffWidth(cff, cffGlyph < 0 || cffGlyph >= cff.GlyphCount ? 0 : cffGlyph);
+        return CffWidth(cff, (uint)cffGlyph < (uint)cff.GlyphCount ? cffGlyph : 0);
     }
 
     /// <summary>Gets the program's width for a code through its built-in encoding, or -1.</summary>
@@ -133,16 +138,13 @@ internal static class PdfAType1Glyphs
         }
 
         var cffGlyph = cff.GetGlyphByCharCode(code);
-        return CffWidth(cff, cffGlyph < 0 || cffGlyph >= cff.GlyphCount ? 0 : cffGlyph);
+        return CffWidth(cff, (uint)cffGlyph < (uint)cff.GlyphCount ? cffGlyph : 0);
     }
 
     /// <summary>Gets a Type 1 glyph's width in text units, truncated to a whole number as veraPDF stores it.</summary>
     /// <param name="program">The program.</param>
     /// <param name="glyph">The glyph.</param>
     /// <returns>The width.</returns>
-    private static double Type1Width(Type1Program program, int glyph)
-    {
-        var width = program.GetAdvanceWidth(glyph);
-        return program.FontMatrix == FontMatrix.Default ? Math.Truncate(width) : Math.Truncate(width * (program.FontMatrix.A * TextUnits));
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static double Type1Width(Type1Program program, int glyph) => Math.Truncate(ScaleWidth(program.FontMatrix, program.GetAdvanceWidth(glyph)));
 }

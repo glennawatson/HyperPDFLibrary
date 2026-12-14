@@ -20,6 +20,9 @@ internal static class FuzzInputs
     /// <summary>The most tokens in a generated piece of PDF syntax.</summary>
     internal const int MaximumTokens = 256;
 
+    /// <summary>The sample size for rules whose outcome depends on several independent choices.</summary>
+    private const int ConfigurationSamples = 1024;
+
     /// <summary>The weight of token soup against random bytes: soup reaches deeper, so it runs more often.</summary>
     private const int SoupWeight = 2;
 
@@ -67,6 +70,9 @@ internal static class FuzzInputs
 
     /// <summary>Gets the time one input may take before the fuzz test calls it a hang.</summary>
     internal static TimeSpan InputBudget { get; } = TimeSpan.FromSeconds(InputBudgetSeconds);
+
+    /// <summary>Gets a larger sample for combinations of properties, font programs or form settings. An explicit CsCheck iteration setting takes precedence.</summary>
+    internal static long CombinedCases { get; } = Environment.GetEnvironmentVariable("CsCheck_Iter") is null ? ConfigurationSamples : Check.Iter;
 
     /// <summary>Gets random bytes of any length up to <see cref="MaximumBytes"/>.</summary>
     internal static Gen<byte[]> Bytes { get; } = Gen.Byte.Array[0, MaximumBytes];
@@ -122,6 +128,32 @@ internal static class FuzzInputs
     /// <summary>Gets a token that is cancelled once an input has run for <see cref="InputBudget"/>.</summary>
     /// <returns>The token source; the caller disposes it.</returns>
     internal static CancellationTokenSource Budget() => new(InputBudget);
+
+    /// <summary>Compares single-precision results at a tolerance below the smallest tested font coordinate step.</summary>
+    /// <param name="actual">The observed value.</param>
+    /// <param name="expected">The reference value.</param>
+    /// <returns>Whether the absolute error is at most one millionth.</returns>
+    internal static bool Near(float actual, float expected)
+    {
+        const float tolerance = 1e-6F;
+        return MathF.Abs(actual - expected) <= tolerance;
+    }
+
+    /// <summary>Checks that a reader rejects malformed data with a format error.</summary>
+    /// <param name="read">The operation on the malformed data.</param>
+    /// <returns>Whether the operation reported a format error.</returns>
+    internal static bool RejectsFormat(Action read)
+    {
+        try
+        {
+            read();
+            return false;
+        }
+        catch (PdfException ex) when (ex.Error == PdfError.Format)
+        {
+            return true;
+        }
+    }
 
     /// <summary>Applies one edit to a copy of a document.</summary>
     /// <param name="source">The document.</param>

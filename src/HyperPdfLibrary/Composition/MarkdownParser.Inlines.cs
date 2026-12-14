@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Buffers;
-using System.Runtime.InteropServices;
 using System.Text;
 
 namespace HyperPdfLibrary.Composition;
@@ -485,14 +484,15 @@ internal sealed partial class MarkdownParser
             return ParseFootnote(text, i, format, buffer, ref state);
         }
 
-        if (!TryReadLink(text, i, out var label, out var url, out var title, out var end))
+        // Links do not hold links, which also keeps a run of brackets from recursing once for each pair.
+        if (state.InLink || !TryReadLink(text, i, out var label, out var url, out var title, out var end))
         {
             return i;
         }
 
         Flush(buffer, format, ref state);
         var content = new List<PdfInline>();
-        var inner = new InlineState(content, state.Line);
+        var inner = new InlineState(content, state.Line) { InLink = true };
         ParseInto(label, format, ref inner);
         var target = MakeTarget(url, state.Line);
         if (target is null)
@@ -505,13 +505,21 @@ internal sealed partial class MarkdownParser
         return end;
     }
 
-    /// <summary>Makes a link's target, refusing schemes that could run code.</summary>
+    /// <summary>Makes a link's target, refusing schemes that could run code and links that lead nowhere.</summary>
     /// <param name="url">The URL.</param>
     /// <param name="line">The line, for notes.</param>
-    /// <returns>The target, or <see langword="null"/> when the link is refused.</returns>
+    /// <returns>The target, or <see langword="null"/> when only the link's text is shown.</returns>
     private PdfLinkTarget? MakeTarget(string url, int line)
     {
-        if (url.StartsWith('#'))
+        var isBookmark = url.StartsWith('#');
+
+        // [text]() and [text](#) name no place to go.
+        if (string.IsNullOrWhiteSpace(isBookmark ? url[1..] : url))
+        {
+            return null;
+        }
+
+        if (isBookmark)
         {
             return PdfLinkTarget.ToBookmark(url[1..]);
         }
@@ -556,13 +564,42 @@ internal sealed partial class MarkdownParser
             end = refClose + 1;
         }
 
-        if (!_references.TryGetValue(reference.Trim(), out var definition))
+        return TryUseReference(reference.Trim(), out url, out title);
+    }
+
+    /// <summary>Reads a link reference definition for one use of it.</summary>
+    /// <param name="name">The reference's label.</param>
+    /// <param name="url">The destination.</param>
+    /// <param name="title">The title, or <see langword="null"/>.</param>
+    /// <returns><see langword="false"/> when there is no definition, or it has been repeated too much.</returns>
+    private bool TryUseReference(string name, out string url, out string? title)
+    {
+        (url, title) = (string.Empty, null);
+        if (!_references.TryGetValue(name, out var definition))
         {
+            return false;
+        }
+
+        if (!_usedReferences.Add(name) && !TryCopy(definition.Url.Length + (definition.Title?.Length ?? 0)))
+        {
+            Report(PdfMarkdownIssue.UnsafeLink, 0, $"The link reference '{name}' repeats too much text; this use of it was shown as text.");
             return false;
         }
 
         (url, title) = definition;
         return true;
+    }
+
+    /// <summary>
+    /// Takes repeated text from the budget. A short reference can stand for a long address or note, so a small file that
+    /// repeats one often could otherwise ask for any amount of output.
+    /// </summary>
+    /// <param name="length">The characters the repeat copies.</param>
+    /// <returns><see langword="false"/> when the document has repeated as much as it may.</returns>
+    private bool TryCopy(int length)
+    {
+        _copyBudget -= length;
+        return _copyBudget >= 0;
     }
 
     /// <summary>Parses a footnote reference, <c>[^label]</c>.</summary>
@@ -587,11 +624,58 @@ internal sealed partial class MarkdownParser
             return i;
         }
 
-        ref var blocks = ref CollectionsMarshal.GetValueRefOrAddDefault(_footnoteBlocks, label, out _);
-        blocks ??= ParseBlocks(lines, 1);
+        List<PdfBlock> blocks;
+        if (_footnoteBlocks.TryGetValue(label, out var parsed))
+        {
+            // Every reference lays its note out again.
+            if (!TryCopy(parsed.Length))
+            {
+                Report(PdfMarkdownIssue.MissingFootnote, state.Line, $"The footnote '{label}' is repeated too often; this reference was shown as text.");
+                return i;
+            }
+
+            blocks = parsed.Blocks;
+        }
+        else if (!TryParseNote(label, lines, state.Line, out blocks))
+        {
+            return i;
+        }
+
         Flush(buffer, format, ref state);
         state.Output.Add(new PdfFootnote(blocks));
         return close + 1;
+    }
+
+    /// <summary>Parses a footnote's text the first time it is referred to.</summary>
+    /// <param name="label">The footnote's label.</param>
+    /// <param name="lines">Its lines.</param>
+    /// <param name="line">The line of the reference, for notes.</param>
+    /// <param name="blocks">The footnote's blocks.</param>
+    /// <returns><see langword="false"/> when the reference stays as text.</returns>
+    private bool TryParseNote(string label, List<MarkdownLine> lines, int line, out List<PdfBlock> blocks)
+    {
+        // A note that refers back to itself has no end, and each new note in a chain is one more level of recursion.
+        var cycle = _openFootnotes.Contains(label);
+        if (cycle || _openFootnotes.Count > _options.MaximumNesting)
+        {
+            var issue = cycle ? PdfMarkdownIssue.MissingFootnote : PdfMarkdownIssue.NestingTooDeep;
+            var reason = cycle ? "is inside its own note" : "is in a chain of notes that is too deep";
+            Report(issue, line, $"The footnote '{label}' {reason}; it was shown as text.");
+            blocks = [];
+            return false;
+        }
+
+        _ = _openFootnotes.Add(label);
+        blocks = ParseBlocks(lines, 1);
+        _ = _openFootnotes.Remove(label);
+        var length = 0;
+        foreach (var body in lines)
+        {
+            length += body.Text.Length;
+        }
+
+        _footnoteBlocks.Add(label, new(blocks, length));
+        return true;
     }
 
     /// <summary>Parses an angle bracket: an autolink such as <c>&lt;https://example.com&gt;</c>, raw HTML, or plain text.</summary>
@@ -643,5 +727,9 @@ internal sealed partial class MarkdownParser
     /// <summary>Where inlines go while they are parsed, and the line being parsed.</summary>
     /// <param name="Output">The inlines.</param>
     /// <param name="Line">The line.</param>
-    private record struct InlineState(List<PdfInline> Output, int Line);
+    private record struct InlineState(List<PdfInline> Output, int Line)
+    {
+        /// <summary>Gets a value indicating whether the text is a link's label.</summary>
+        internal bool InLink { get; init; }
+    }
 }

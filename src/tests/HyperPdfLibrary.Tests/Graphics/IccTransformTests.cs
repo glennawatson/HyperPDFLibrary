@@ -189,7 +189,7 @@ public class IccTransformTests
     /// <summary>Encodes a display profile with the sRGB colorants and one curve for every channel.</summary>
     /// <param name="curve">The curve: one u8Fixed8 gamma, or sampled 16-bit values.</param>
     /// <returns>The profile bytes.</returns>
-    private static byte[] Display(ushort[] curve)
+    internal static byte[] Display(ushort[] curve)
     {
         var profile = new IccRedGreenBlueDisplayProfile(
             "Test",
@@ -206,7 +206,7 @@ public class IccTransformTests
 
     /// <summary>Samples the sRGB decoding curve.</summary>
     /// <returns>The curve values.</returns>
-    private static ushort[] SrgbCurve()
+    internal static ushort[] SrgbCurve()
     {
         var curve = new ushort[CurveEntries];
         for (var i = 0; i < curve.Length; i++)

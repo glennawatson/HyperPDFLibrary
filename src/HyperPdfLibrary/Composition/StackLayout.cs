@@ -24,7 +24,7 @@ internal static class StackLayout
     {
         var page = new PagePlan(0, new(0, new PdfSection([])), 0, 0);
         var geometry = new PageGeometry(width, Unlimited, 0F, width, 0F, -Unlimited);
-        var cursor = new FlowCursor(env, page, geometry, null) { Artifact = artifact };
+        var cursor = new FlowCursor(env, page, geometry, null) { Artifact = artifact, IsUnbounded = true };
         var items = new Flattener(env).Flatten(blocks, scope);
         FlowEngine.Run(items, cursor, cancellationToken);
         return new(-cursor.Y, page.Commands);

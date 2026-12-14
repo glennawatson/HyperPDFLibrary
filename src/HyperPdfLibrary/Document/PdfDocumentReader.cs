@@ -73,8 +73,11 @@ public static class PdfDocumentReader
     /// <exception cref="PdfException">The file cannot be read, is not a PDF, or the password is wrong.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ValueTask<PdfDocument> OpenWithAsync(string path, PdfOpenOptions options, CancellationToken cancellationToken) =>
-        OpenWithAsync(path, options, cancellationToken, cancellationToken.CanBeCanceled ? cancellationToken : options.CancellationToken);
+    public static ValueTask<PdfDocument> OpenWithAsync(string path, PdfOpenOptions options, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return OpenWithAsync(path, options, cancellationToken, cancellationToken.CanBeCanceled ? cancellationToken : options.CancellationToken);
+    }
 
     /// <summary>Opens a file with a token for this open and a separate token retained by the document.</summary>
     /// <param name="path">The file path.</param>
@@ -132,8 +135,11 @@ public static class PdfDocumentReader
     /// <exception cref="PdfException">The file is not a PDF, or the password is wrong.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ValueTask<PdfDocument> OpenWithAsync(PdfByteSource source, bool ownsSource, PdfOpenOptions options, CancellationToken cancellationToken) =>
-        OpenWithAsync(source, ownsSource, options, cancellationToken, cancellationToken.CanBeCanceled ? cancellationToken : options.CancellationToken);
+    public static ValueTask<PdfDocument> OpenWithAsync(PdfByteSource source, bool ownsSource, PdfOpenOptions options, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return OpenWithAsync(source, ownsSource, options, cancellationToken, cancellationToken.CanBeCanceled ? cancellationToken : options.CancellationToken);
+    }
 
     /// <summary>Opens a byte source while keeping open cancellation separate from later document cancellation.</summary>
     /// <param name="source">The file.</param>
@@ -177,7 +183,7 @@ public static class PdfDocumentReader
             }
 
             var document = PdfDocumentReader.CreateScoped(objects, options.FontFactory, cancellationToken);
-            objects.Context?.CompleteOpen(documentCancellationToken);
+            Required.Value(objects.Context).CompleteOpen(documentCancellationToken);
             return document;
         }
         catch

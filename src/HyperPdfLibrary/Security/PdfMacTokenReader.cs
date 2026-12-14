@@ -4,7 +4,7 @@
 
 using System.Formats.Asn1;
 using System.Security.Cryptography;
-using HyperPdf.Cms;
+using HyperPdfLibrary.Cms;
 using HyperPdfLibrary.Compat;
 
 namespace HyperPdfLibrary.Security;
@@ -54,6 +54,12 @@ internal static class PdfMacTokenReader
             return PdfMacTokenResult.Failed(PdfMacTokenStatus.Malformed, CmsDigestAlgorithm.Unknown);
         }
     }
+
+    /// <summary>Maps whether this computer provides an allowed digest to the token status.</summary>
+    /// <param name="status">The digest's status here.</param>
+    /// <returns>Valid or <see cref="PdfMacTokenStatus.DigestUnavailable"/>.</returns>
+    internal static PdfMacTokenStatus Availability(CmsDigestStatus status) =>
+        status == CmsDigestStatus.Available ? PdfMacTokenStatus.Valid : PdfMacTokenStatus.DigestUnavailable;
 
     /// <summary>Reads the structure, then checks the digest, the key, the attributes and the MAC.</summary>
     /// <param name="token">The DER token.</param>
@@ -208,16 +214,8 @@ internal static class PdfMacTokenReader
     /// <summary>Checks that the digest is one of Table 8 and that this computer provides it.</summary>
     /// <param name="digest">The digest.</param>
     /// <returns>Valid, <see cref="PdfMacTokenStatus.DigestNotAllowed"/> or <see cref="PdfMacTokenStatus.DigestUnavailable"/>.</returns>
-    private static PdfMacTokenStatus CheckDigest(CmsDigestAlgorithm digest)
-    {
-        if (digest is not (CmsDigestAlgorithm.Sha256 or CmsDigestAlgorithm.Sha384 or CmsDigestAlgorithm.Sha512
-            or CmsDigestAlgorithm.Sha3_256 or CmsDigestAlgorithm.Sha3_384 or CmsDigestAlgorithm.Sha3_512))
-        {
-            return PdfMacTokenStatus.DigestNotAllowed;
-        }
-
-        return CmsDigests.Status(digest) == CmsDigestStatus.Available ? PdfMacTokenStatus.Valid : PdfMacTokenStatus.DigestUnavailable;
-    }
+    private static PdfMacTokenStatus CheckDigest(CmsDigestAlgorithm digest) =>
+        PdfMacDigest.IsAllowed(digest) ? Availability(CmsDigests.Status(digest)) : PdfMacTokenStatus.DigestNotAllowed;
 
     /// <summary>Derives the key-encryption key and unwraps the MAC key.</summary>
     /// <param name="wrapped">The wrapped MAC key.</param>
@@ -256,7 +254,7 @@ internal static class PdfMacTokenReader
 
         Span<byte> hash = stackalloc byte[CmsDigests.MaxLength];
         var length = CmsDigests.Hash(parts.Digest, parts.Content, hash);
-        if (length == 0 || !CryptographicOperations.FixedTimeEquals(hash[..length], attributes.MessageDigest))
+        if (!CryptographicOperations.FixedTimeEquals(hash[..length], attributes.MessageDigest))
         {
             return PdfMacTokenStatus.ContentDigestMismatch;
         }
@@ -389,10 +387,13 @@ internal static class PdfMacTokenReader
 
     /// <summary>Gets where a slice lies in the token.</summary>
     /// <param name="token">The token.</param>
-    /// <param name="part">A slice of it.</param>
+    /// <param name="part">A slice of it that is not empty.</param>
     /// <returns>The range.</returns>
-    private static Range Locate(ReadOnlySpan<byte> token, ReadOnlySpan<byte> part) =>
-        token.Overlaps(part, out var at) ? new Range(at, at + part.Length) : default;
+    private static Range Locate(ReadOnlySpan<byte> token, ReadOnlySpan<byte> part)
+    {
+        _ = token.Overlaps(part, out var at);
+        return new(at, at + part.Length);
+    }
 
     /// <summary>Determines whether a wrapped key's length is one the key wrap makes: whole 8-byte blocks, at least two and the check value.</summary>
     /// <param name="length">The length.</param>

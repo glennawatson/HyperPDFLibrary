@@ -109,7 +109,7 @@ public sealed class PdfEditHistory
     }
 
     /// <summary>Gets the record undo would revert, or <see langword="null"/>.</summary>
-    internal PdfEditRecord? NextUndo
+    public PdfEditRecord? NextUndo
     {
         get
         {
@@ -121,7 +121,7 @@ public sealed class PdfEditHistory
     }
 
     /// <summary>Gets the record redo would apply again, or <see langword="null"/>.</summary>
-    internal PdfEditRecord? NextRedo
+    public PdfEditRecord? NextRedo
     {
         get
         {

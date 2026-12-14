@@ -15,10 +15,12 @@ public static class PdfDocumentOptimizing
     /// file, so disposing it leaves the document readable.
     /// </summary>
     /// <param name="document">The document.</param>
-    /// <returns>The copy.</returns>
+    /// <returns>The copy, which the caller disposes.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="document"/> is <see langword="null"/>.</exception>
     /// <exception cref="PdfException">The file cannot be read again.</exception>
-    internal static PdfDocument OpenWorkingCopy(PdfDocument document)
+    public static PdfDocument OpenWorkingCopy(PdfDocument document)
     {
+        ArgumentNullException.ThrowIfNull(document);
         var store = StoreRevisions.OpenRevision(document.Objects, document.Objects.Source.Length);
 
         // The /Encrypt dictionary must keep the strings read before decryption was enabled.

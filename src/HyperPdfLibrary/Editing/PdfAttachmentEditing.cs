@@ -21,7 +21,7 @@ internal static class PdfAttachmentEditing
     internal static PdfObjectId Add(PdfObjectEdits edits, PdfDocument document, PdfAttachmentSpec spec, CancellationToken cancellationToken)
     {
         var key = PdfValue.FromString(PdfText.Encode(spec.Name, document.Objects.Version));
-        if (Find(document, spec.Name) is not null)
+        if (Find(edits, document, spec.Name, out _) is not null)
         {
             throw new ArgumentException($"The document already has an attached file named '{spec.Name}'.", nameof(spec));
         }
@@ -45,17 +45,17 @@ internal static class PdfAttachmentEditing
     /// <returns><see langword="true"/> when the document had the attachment.</returns>
     internal static bool Remove(PdfObjectEdits edits, PdfDocument document, string key, CancellationToken cancellationToken)
     {
-        if (Find(document, key) is not { } attachment)
+        if (Find(edits, document, key, out var rawKey) is not { } attachment)
         {
             return false;
         }
 
         var tree = PdfDocumentNameTrees.GetKey(document.Objects, PdfNameTreeKind.EmbeddedFiles);
-        _ = PdfNameTreeEditing.Remove(edits, tree, PdfValue.FromString(PdfText.Encode(key, document.Objects.Version)), cancellationToken);
+        _ = PdfNameTreeEditing.Remove(edits, tree, rawKey, cancellationToken);
         if (attachment.Id.IsValid)
         {
             RemoveAssociation(edits, attachment.Id);
-            DeleteUnlessUsed(edits, document, attachment.Id, attachment.Key);
+            DeleteUnlessUsed(edits, attachment.Id, default, cancellationToken);
         }
 
         return true;
@@ -72,70 +72,83 @@ internal static class PdfAttachmentEditing
     /// <exception cref="InvalidOperationException">The attachment's file specification is not an object of its own, so it cannot be changed in place.</exception>
     internal static bool Update(PdfObjectEdits edits, PdfDocument document, string key, PdfAttachmentChange change, CancellationToken cancellationToken)
     {
-        if (Find(document, key) is not { } attachment)
+        if (Find(edits, document, key, out var rawKey) is not { } attachment)
         {
             return false;
         }
 
-        if (!attachment.Id.IsValid)
+        if (edits.Edit(attachment.Id) is not { } filespec)
         {
             throw new InvalidOperationException("The attached file is stored inside the name tree and cannot be changed. Remove it and attach it again.");
         }
 
         var store = document.Objects;
-        var filespec = edits.Edit(attachment.Id)!;
+        var newName = string.Equals(change.Name, key, StringComparison.Ordinal) ? null : change.Name;
+        if (newName is not null)
+        {
+            ValidateNewName(edits, document, newName);
+        }
+
         PdfEmbeddedFileWriter.SetDescription(filespec, change.Description, store.Version);
         PdfEmbeddedFileWriter.SetRelationship(store, filespec, change.Relationship);
-        UpdateStream(edits, document, attachment, change);
-        if (change.Name is { } name && !string.Equals(name, key, StringComparison.Ordinal))
+        UpdateStream(edits, document, attachment, change, cancellationToken);
+        if (newName is not null)
         {
-            Rename(edits, document, attachment, name, cancellationToken);
+            Rename(edits, document, attachment.Id, rawKey, newName, cancellationToken);
         }
 
         return true;
     }
 
-    /// <summary>Deletes a file specification and its stream when no other name, list or annotation points at it.</summary>
+    /// <summary>Deletes the detached specification, embedded streams and appearance only if the rest of the document cannot reach them.</summary>
     /// <param name="edits">The edits.</param>
-    /// <param name="document">The document.</param>
     /// <param name="id">The file specification.</param>
-    /// <param name="removedKey">The name tree entry that was removed and does not count as a use; empty for none.</param>
-    internal static void DeleteUnlessUsed(PdfObjectEdits edits, PdfDocument document, PdfObjectId id, string removedKey)
+    /// <param name="appearance">The detached annotation's normal appearance, if any.</param>
+    /// <param name="cancellationToken">Cancels the reachability check.</param>
+    internal static void DeleteUnlessUsed(PdfObjectEdits edits, PdfObjectId id, PdfObjectId appearance, CancellationToken cancellationToken)
     {
-        if (!id.IsValid || PdfFileReferences.IsUsed(document, id, removedKey))
+        var candidates = new HashSet<PdfObjectId> { id, appearance };
+        var files = edits.Peek(id)?.GetDictionary(KnownName.EF);
+        for (var i = 0; files is not null && i < files.Count; i++)
         {
-            return;
+            _ = candidates.Add(files.GetValueAt(i).AsReference());
         }
 
-        var streamId = GetStreamId(StoreReading.GetDictionary(document.Objects, id));
-        var files = StoreReading.GetDictionary(document.Objects, id)?.GetDictionary(KnownName.EF);
-        var other = files?.GetRaw(KnownName.F).AsReference() ?? default;
-        edits.Delete(id);
-        if (streamId.IsValid)
+        edits.Flush();
+        var reached = PdfObjectReachability.FromTrailer(edits.Store, cancellationToken);
+        foreach (var candidate in candidates)
         {
-            edits.Delete(streamId);
-        }
+            if (!candidate.IsValid || reached.Contains(candidate.Number))
+            {
+                continue;
+            }
 
-        if (other.IsValid && other.Number != streamId.Number)
-        {
-            edits.Delete(other);
+            edits.Delete(candidate);
         }
     }
 
     /// <summary>Finds an attachment by its name in the name tree.</summary>
+    /// <param name="edits">The current edits to the tree.</param>
     /// <param name="document">The document.</param>
     /// <param name="key">The name.</param>
+    /// <param name="rawKey">Receives the original key: name trees compare encoded bytes, not decoded text.</param>
     /// <returns>The attachment, or <see langword="null"/>.</returns>
-    private static PdfAttachment? Find(PdfDocument document, string key)
+    private static PdfAttachment? Find(PdfObjectEdits edits, PdfDocument document, string key, out PdfValue rawKey)
     {
-        foreach (var attachment in PdfDocumentAttachments.GetAttachments(document))
+        var entries = PdfNameTreeEditing.Read(edits, KnownName.EmbeddedFiles);
+        for (var i = 0; i < entries.Count; i++)
         {
-            if (string.Equals(attachment.Key, key, StringComparison.Ordinal))
+            var entry = entries[i];
+            if (PdfText.Decode(entry.Key.AsStringBytes()) != key)
             {
-                return attachment;
+                continue;
             }
+
+            rawKey = entry.Key;
+            return PdfDocumentAttachments.ReadAttachment(document, i, entry);
         }
 
+        rawKey = default;
         return null;
     }
 
@@ -144,19 +157,64 @@ internal static class PdfAttachmentEditing
     /// <param name="document">The document.</param>
     /// <param name="attachment">The attachment.</param>
     /// <param name="change">The changes.</param>
-    private static void UpdateStream(PdfObjectEdits edits, PdfDocument document, PdfAttachment attachment, PdfAttachmentChange change)
+    /// <param name="cancellationToken">Cancels decoding or checking for other references to the old stream.</param>
+    private static void UpdateStream(PdfObjectEdits edits, PdfDocument document, PdfAttachment attachment, PdfAttachmentChange change, CancellationToken cancellationToken)
     {
-        var streamId = GetStreamId(edits.Peek(attachment.Id));
-        if (!TouchesStream(change) || attachment.Data is not { } current || !streamId.IsValid)
+        if (!TouchesStream(change) || attachment.Data is not { } current)
         {
             return;
         }
 
-        var bytes = change.Data is { } data ? data.ToArray() : current.DecodeToArray();
+        var bytes = change.Data is { } data ? data.ToArray() : current.DecodeToArray(cancellationToken);
         var modified = change.Modified ?? (change.Data is null ? attachment.Modified : TimeProvider.System.GetUtcNow());
-        var mime = change.MimeType ?? attachment.MimeType ?? string.Empty;
+        var mime = ResolveMime(document, change.MimeType ?? attachment.MimeType);
         var stream = PdfEmbeddedFileWriter.CreateStream(document.Objects, bytes, mime, change.Created ?? attachment.Created, modified, true);
-        edits.Transaction.Replace(streamId, PdfValue.FromStream(stream));
+        ReplaceEmbeddedStream(edits, edits.RequireEdit(attachment.Id), stream, cancellationToken);
+    }
+
+    /// <summary>Redirects aliases in this specification without overwriting a stream another specification uses.</summary>
+    /// <param name="edits">The pending edits.</param>
+    /// <param name="filespec">The editable file specification.</param>
+    /// <param name="stream">The replacement stream.</param>
+    /// <param name="cancellationToken">Cancels the reachability check.</param>
+    private static void ReplaceEmbeddedStream(PdfObjectEdits edits, PdfDictionary filespec, PdfStream stream, CancellationToken cancellationToken)
+    {
+        var files = filespec.RequireDictionary(KnownName.EF).Clone();
+        var old = files.GetStream(KnownName.UF) is null ? files.GetRaw(KnownName.F) : files.GetRaw(KnownName.UF);
+        var replacement = PdfValue.FromReference(edits.Transaction.Add(PdfValue.FromStream(stream)));
+        for (var i = 0; i < files.Count; i++)
+        {
+            if (files.GetValueAt(i) != old)
+            {
+                continue;
+            }
+
+            files.Set(files.GetKeyAt(i), replacement);
+        }
+
+        filespec.Set(KnownName.EF, PdfValue.FromDictionary(files));
+        edits.Flush();
+        var id = old.AsReference();
+        if (!id.IsValid || PdfObjectReachability.FromTrailer(edits.Store, cancellationToken).Contains(id.Number))
+        {
+            return;
+        }
+
+        edits.Delete(id);
+    }
+
+    /// <summary>Supplies a MIME type when the document's archival level requires one.</summary>
+    /// <param name="document">The document containing the stream.</param>
+    /// <param name="mime">The proposed MIME type, or the original type when unchanged.</param>
+    /// <returns>The type to write, or an empty string if none is required.</returns>
+    private static string ResolveMime(PdfDocument document, string? mime)
+    {
+        if (!string.IsNullOrEmpty(mime))
+        {
+            return mime;
+        }
+
+        return PdfEditConformance.NeedsAssociatedFile(document) ? PdfEmbeddedFileWriter.UnknownMimeType : string.Empty;
     }
 
     /// <summary>Determines whether a change alters the embedded file stream rather than only the file specification.</summary>
@@ -164,37 +222,36 @@ internal static class PdfAttachmentEditing
     /// <returns><see langword="true"/> when it sets the MIME type, a date or the bytes.</returns>
     private static bool TouchesStream(PdfAttachmentChange change) => change.MimeType is not null || change.Created is not null || change.Modified is not null || change.Data is not null;
 
-    /// <summary>Lists an attachment under a new name.</summary>
-    /// <param name="edits">The edits.</param>
+    /// <summary>Checks the replacement name before writing the replacement stream or altering the name tree.</summary>
+    /// <param name="edits">The current edits.</param>
     /// <param name="document">The document.</param>
-    /// <param name="attachment">The attachment.</param>
-    /// <param name="name">The new name.</param>
-    /// <param name="cancellationToken">Cancels a rebuild of the name tree.</param>
+    /// <param name="name">The new attachment name.</param>
     /// <exception cref="ArgumentException">The name is empty or already used.</exception>
-    private static void Rename(PdfObjectEdits edits, PdfDocument document, PdfAttachment attachment, string name, CancellationToken cancellationToken)
+    private static void ValidateNewName(PdfObjectEdits edits, PdfDocument document, string name)
     {
-        if (string.IsNullOrWhiteSpace(name) || Find(document, name) is not null)
+        if (string.IsNullOrWhiteSpace(name) || Find(edits, document, name, out _) is not null)
         {
             throw new ArgumentException($"'{name}' is empty or already the name of another attached file.", nameof(name));
         }
-
-        var store = document.Objects;
-        var tree = PdfDocumentNameTrees.GetKey(store, PdfNameTreeKind.EmbeddedFiles);
-        _ = PdfNameTreeEditing.Remove(edits, tree, PdfValue.FromString(PdfText.Encode(attachment.Key, store.Version)), cancellationToken);
-        PdfNameTreeEditing.Set(edits, tree, PdfValue.FromString(PdfText.Encode(name, store.Version)), PdfValue.FromReference(attachment.Id), cancellationToken);
-        var filespec = edits.Edit(attachment.Id)!;
-        filespec.Set(KnownName.F, PdfValue.FromString(Encoding.ASCII.GetBytes(PdfEmbeddedFileWriter.AsciiName(name))));
-        filespec.Set(KnownName.UF, PdfValue.FromString(PdfText.Encode(name, store.Version)));
     }
 
-    /// <summary>Gets the object of the embedded file stream a file specification points at.</summary>
-    /// <param name="filespec">The file specification, or <see langword="null"/>.</param>
-    /// <returns>The stream's object, or an invalid id.</returns>
-    private static PdfObjectId GetStreamId(PdfDictionary? filespec)
+    /// <summary>Lists an attachment under a new name.</summary>
+    /// <param name="edits">The edits.</param>
+    /// <param name="document">The document.</param>
+    /// <param name="id">The attachment's file specification.</param>
+    /// <param name="rawKey">The original name tree key.</param>
+    /// <param name="name">The new name.</param>
+    /// <param name="cancellationToken">Cancels a rebuild of the name tree.</param>
+    /// <exception cref="ArgumentException">The name is empty or already used.</exception>
+    private static void Rename(PdfObjectEdits edits, PdfDocument document, PdfObjectId id, PdfValue rawKey, string name, CancellationToken cancellationToken)
     {
-        var files = filespec?.GetDictionary(KnownName.EF);
-        var id = files?.GetRaw(KnownName.UF).AsReference() ?? default;
-        return id.IsValid ? id : files?.GetRaw(KnownName.F).AsReference() ?? default;
+        var store = document.Objects;
+        var tree = PdfDocumentNameTrees.GetKey(store, PdfNameTreeKind.EmbeddedFiles);
+        _ = PdfNameTreeEditing.Remove(edits, tree, rawKey, cancellationToken);
+        PdfNameTreeEditing.Set(edits, tree, PdfValue.FromString(PdfText.Encode(name, store.Version)), PdfValue.FromReference(id), cancellationToken);
+        var filespec = edits.RequireEdit(id);
+        filespec.Set(KnownName.F, PdfValue.FromString(Encoding.ASCII.GetBytes(PdfEmbeddedFileWriter.AsciiName(name))));
+        filespec.Set(KnownName.UF, PdfValue.FromString(PdfText.Encode(name, store.Version)));
     }
 
     /// <summary>Lists a file specification in the catalog's <c>/AF</c> array (ISO 32000-2 14.13.2).</summary>

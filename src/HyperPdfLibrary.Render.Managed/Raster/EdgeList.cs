@@ -27,6 +27,9 @@ internal sealed class EdgeList : IDisposable
     /// <summary>The edge coordinates.</summary>
     private float[] _values = ArrayPool<float>.Shared.Rent(InitialEdges * Stride);
 
+    /// <summary>Initializes a new instance of the <see cref="EdgeList"/> class with empty bounds.</summary>
+    internal EdgeList() => Clear();
+
     /// <summary>Gets a value indicating whether level edges are kept. They cover nothing, but a list used to walk a line needs them.</summary>
     internal bool KeepsLevelEdges { get; init; }
 

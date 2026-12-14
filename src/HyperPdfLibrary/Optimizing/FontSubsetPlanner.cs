@@ -85,7 +85,7 @@ internal static class FontSubsetPlanner
             var oldNumber = graph.GetOldNumber(number);
             users.Add(oldNumber);
             state.Streams[programNumber] = stream;
-            state.Users[oldNumber] = UserOf(graph.GetValue(number).AsDictionary()!, programNumber, names);
+            state.Users[oldNumber] = UserOf(graph.GetValue(number).RequireDictionary(), programNumber, names);
         }
     }
 
@@ -96,12 +96,12 @@ internal static class FontSubsetPlanner
     /// <returns>The objects.</returns>
     private static FontUser UserOf(PdfDictionary font, int program, PdfNameTable names)
     {
-        var isType0 = font.GetName(KnownName.Subtype).ToKnownName() == KnownName.Type0;
-        var descendants = isType0 ? font.GetArray(KnownName.DescendantFonts) : null;
-        var holder = isType0 ? descendants?.GetDictionary(0) : font;
+        // Only fonts whose descriptor was found reach here, so a composite font has its descendant and either kind has a descriptor.
+        var descendants = font.GetName(KnownName.Subtype).ToKnownName() == KnownName.Type0 ? font.GetArray(KnownName.DescendantFonts) : null;
+        var holder = descendants is null ? font : descendants.RequireDictionary(0);
         var descendant = descendants is null ? 0 : ReferenceNumber(descendants.GetRaw(0));
-        var descriptor = holder is null ? 0 : ReferenceNumber(holder.GetRaw(KnownName.FontDescriptor));
-        var name = FontNaming.BareName(names, holder?.GetDictionary(KnownName.FontDescriptor)?.GetName(KnownName.FontName) ?? default);
+        var descriptor = ReferenceNumber(holder.GetRaw(KnownName.FontDescriptor));
+        var name = FontNaming.BareName(names, holder.RequireDictionary(KnownName.FontDescriptor).GetName(KnownName.FontName));
         return new(program, descendant, descriptor, name);
     }
 

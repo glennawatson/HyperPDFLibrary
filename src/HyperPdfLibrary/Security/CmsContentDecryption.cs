@@ -34,7 +34,7 @@ internal static class CmsContentDecryption
         var oid = CmsDer.ReadAlgorithm(ref encryptedContentInfo, out var parameters);
         var iv = CmsDer.ReadContents(ref parameters, Asn1Tag.PrimitiveOctetString);
         var ciphertext = ReadCiphertext(encryptedContentInfo);
-        if (CmsAlgorithms.AesCbcKeyLength(oid) != key.Length || iv.Length != PdfSecurityHandler.AesBlock
+        if (key.IsEmpty || CmsAlgorithms.AesCbcKeyLength(oid) != key.Length || iv.Length != PdfSecurityHandler.AesBlock
             || ciphertext.IsEmpty || ciphertext.Length % PdfSecurityHandler.AesBlock != 0)
         {
             return CmsRecipientResult.Damaged;

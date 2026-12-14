@@ -35,6 +35,25 @@ public static class PdfXReader
     /// <summary>The overview section that states the document level rules.</summary>
     private const string DocumentReference = "ISO 15930-7; PDF/X in a Nutshell, core principles";
 
+    /// <summary>The required spellings. Case-insensitive lookup also identifies misspelled versions without accepting them.</summary>
+    private static readonly Dictionary<string, PdfXLevel> VersionNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["PDF/X-1:2001"] = PdfXLevel.X1a,
+        ["PDF/X-1a:2001"] = PdfXLevel.X1a,
+        ["PDF/X-1a:2003"] = PdfXLevel.X1a,
+        ["PDF/X-2:2003"] = PdfXLevel.X2,
+        ["PDF/X-3:2002"] = PdfXLevel.X3,
+        ["PDF/X-3:2003"] = PdfXLevel.X3,
+        ["PDF/X-4"] = PdfXLevel.X4,
+        ["PDF/X-4p"] = PdfXLevel.X4p,
+        ["PDF/X-5g"] = PdfXLevel.X5,
+        ["PDF/X-5pg"] = PdfXLevel.X5,
+        ["PDF/X-5n"] = PdfXLevel.X5,
+        ["PDF/X-6"] = PdfXLevel.X6,
+        ["PDF/X-6n"] = PdfXLevel.X6,
+        ["PDF/X-6p"] = PdfXLevel.X6,
+    };
+
     /// <summary>The requirements the report leaves unchecked.</summary>
     private static readonly string[] NotCheckedRules =
     [
@@ -85,35 +104,14 @@ public static class PdfXReader
             return PdfXLevel.None;
         }
 
-        if (FromSpelling(claim) is { } exact)
-        {
-            return exact;
-        }
-
-        // A value that only differs from a known name by case or spaces is a misspelt claim, not a conforming one.
         var plain = claim.Replace(" ", string.Empty, StringComparison.Ordinal);
-        if (FromSpelling(plain.ToUpperInvariant()) is not null || FromSpelling(plain) is not null)
+        if (VersionNames.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(plain, out var spelling, out var level))
         {
-            return PdfXLevel.Malformed;
+            return claim == spelling ? level : PdfXLevel.Malformed;
         }
 
         return IsVersionShaped(claim) ? PdfXLevel.Unknown : PdfXLevel.Malformed;
     }
-
-    /// <summary>Maps the exact spelling of a version name to its level.</summary>
-    /// <param name="text">The text.</param>
-    /// <returns>The level, or <see langword="null"/> when the text is not an exact version name.</returns>
-    private static PdfXLevel? FromSpelling(string text) => text switch
-    {
-        "PDF/X-1:2001" or "PDF/X-1a:2001" or "PDF/X-1a:2003" => PdfXLevel.X1a,
-        "PDF/X-2:2003" => PdfXLevel.X2,
-        "PDF/X-3:2002" or "PDF/X-3:2003" => PdfXLevel.X3,
-        "PDF/X-4" => PdfXLevel.X4,
-        "PDF/X-4p" => PdfXLevel.X4p,
-        "PDF/X-5g" or "PDF/X-5pg" or "PDF/X-5n" => PdfXLevel.X5,
-        "PDF/X-6" or "PDF/X-6n" or "PDF/X-6p" => PdfXLevel.X6,
-        _ => null,
-    };
 
     /// <summary>Determines whether text has the shape of a PDF/X version name: the prefix and a part digit.</summary>
     /// <param name="text">The text.</param>

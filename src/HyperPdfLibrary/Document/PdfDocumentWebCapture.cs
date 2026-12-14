@@ -13,7 +13,7 @@ namespace HyperPdfLibrary.Document;
 public static class PdfDocumentWebCapture
 {
     /// <summary>The most content sets read.</summary>
-    private const int MaxContentSets = 10_000;
+    internal const int MaxContentSets = 10_000;
 
     /// <summary>Gets the web capture information (<c>/SpiderInfo</c> and the <c>/IDS</c> and <c>/URLS</c> name trees).</summary>
     /// <param name="document">The document.</param>
@@ -66,7 +66,7 @@ public static class PdfDocumentWebCapture
             return null;
         }
 
-        var named = PdfDocumentWebCapture.CountContentSets(ids) + PdfDocumentWebCapture.CountContentSets(urls);
+        var named = Math.Min(MaxContentSets, CountContentSets(ids) + CountContentSets(urls));
         var seen = new HashSet<PdfDictionary>(named, ReferenceEqualityComparer.Instance);
         var sets = new List<PdfWebCaptureContentSet>(named);
         PdfDocumentWebCapture.AddContentSets(document, sets, seen, ids);
@@ -97,10 +97,16 @@ public static class PdfDocumentWebCapture
         var count = 0;
         foreach (var entry in entries)
         {
-            count += entry.Value.AsArray()?.Count ?? 1;
+            var added = entry.Value.AsArray()?.Count ?? 1;
+            if (added >= MaxContentSets - count)
+            {
+                return MaxContentSets;
+            }
+
+            count += added;
         }
 
-        return Math.Min(count, PdfDocumentWebCapture.MaxContentSets);
+        return count;
     }
 
     /// <summary>Adds the content sets of a name tree.</summary>

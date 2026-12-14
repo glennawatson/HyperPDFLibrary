@@ -60,7 +60,7 @@ internal static class PdfAContentNested
     /// <param name="where">Where it is used.</param>
     internal static void UseForm(PdfAGraphicsWalk walk, PdfValue form, PdfAResourceScope scope, PdfAGraphicsSnapshot graphics, string where)
     {
-        var dictionary = form.AsDictionary()!;
+        var dictionary = form.RequireDictionary();
         PdfAGraphicsObjects.CheckForm(walk, dictionary, where);
         if (form.AsStream() is not { } stream)
         {
@@ -129,6 +129,12 @@ internal static class PdfAContentNested
         }
     }
 
+    /// <summary>Names a stream for the report: its object number when it has one.</summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="fallback">The name to use for a stream without an object number.</param>
+    /// <returns>The name.</returns>
+    internal static string NameOf(PdfStream stream, string fallback) => stream.Id.Number > 0 ? PdfAContexts.Object(stream.Id.Number) : fallback;
+
     /// <summary>Checks an image XObject and the images it carries: its soft mask, stencil mask and alternates.</summary>
     /// <param name="walk">The walk.</param>
     /// <param name="image">The image dictionary.</param>
@@ -160,10 +166,4 @@ internal static class PdfAContentNested
             }
         }
     }
-
-    /// <summary>Names a stream for the report: its object number when it has one.</summary>
-    /// <param name="stream">The stream.</param>
-    /// <param name="fallback">The name to use for a stream without an object number.</param>
-    /// <returns>The name.</returns>
-    private static string NameOf(PdfStream stream, string fallback) => stream.Id.Number > 0 ? PdfAContexts.Object(stream.Id.Number) : fallback;
 }

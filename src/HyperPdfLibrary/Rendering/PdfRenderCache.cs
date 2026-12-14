@@ -295,9 +295,14 @@ internal sealed class PdfRenderCache
     /// they are dropped when a newer version first appears instead of piling up with every layer switch.
     /// </summary>
     /// <param name="version">The layer version.</param>
-    internal void ObserveLayerVersion(int version)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void ObserveLayerVersion(int version) => AdvanceLayerVersion(version, Volatile.Read(ref _layerVersion));
+
+    /// <summary>Advances from the version a recording observed, retrying if another recording advanced first.</summary>
+    /// <param name="version">The recording's version.</param>
+    /// <param name="seen">The version observed before the advance.</param>
+    internal void AdvanceLayerVersion(int version, int seen)
     {
-        var seen = Volatile.Read(ref _layerVersion);
         while (version > seen)
         {
             var prior = Interlocked.CompareExchange(ref _layerVersion, version, seen);
@@ -359,9 +364,8 @@ internal sealed class PdfRenderCache
     internal PdfColorSpace GetColorSpace(PdfValue value, PdfDictionary? resources) =>
         value.AsArray() is not { } array
             ? PdfColorSpace.Parse(value, resources, DeviceColors)
-            : ColorSpaces.GetOrCreate(new(array, resources), new ColorSpaceRequest(resources, DeviceColors), static (key, state) =>
-                PdfColorSpace.Parse(PdfValue.FromArray(key.Source), state.Resources, state.Colors))
-                ?? PdfColorSpace.DeviceGray;
+            : Required.Value(ColorSpaces.GetOrCreate(new(array, resources), new ColorSpaceRequest(resources, DeviceColors), static (key, state) =>
+                PdfColorSpace.Parse(PdfValue.FromArray(key.Source), state.Resources, state.Colors)));
 
     /// <summary>Gets the colour space a /DefaultGray, /DefaultRGB or /DefaultCMYK entry names, which keeps device spaces inside it as they are.</summary>
     /// <param name="array">The colour space array, resolved.</param>

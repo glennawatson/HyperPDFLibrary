@@ -8,7 +8,7 @@
 
 // Downloads pinned Unicode Character Database files and writes the text extraction tables.
 // Usage: dotnet run --file src/tools/UnicodeTextTableGenerator.cs -- [repository root] [Unicode version]
-using HyperPdf.Scripts;
+using HyperPdfLibrary.Tools;
 
 const string DefaultVersion = "18.0.0";
 

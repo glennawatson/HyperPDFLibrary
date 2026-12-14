@@ -12,17 +12,17 @@ internal static class PdfACidCodeRanges
     /// <summary>The bits in a byte.</summary>
     private const int ByteBits = 8;
 
-    /// <summary>Finds a code's CID in ranges, the first holding range winning.</summary>
+    /// <summary>Finds the first declared mapping in lookup order that contains the code.</summary>
     /// <param name="ranges">The ranges.</param>
     /// <param name="code">The code.</param>
-    /// <returns>The CID, or null.</returns>
-    internal static int? Find(CodeRangeEntry[] ranges, int code)
+    /// <returns>The matching range, or null.</returns>
+    internal static CodeRangeEntry? Find(CodeRangeEntry[] ranges, int code)
     {
-        foreach (var (low, high, value, _) in ranges)
+        foreach (var range in ranges)
         {
-            if ((uint)code >= low && (uint)code <= high)
+            if ((uint)code >= range.Low && (uint)code <= range.High)
             {
-                return value + (int)((uint)code - low);
+                return range;
             }
         }
 

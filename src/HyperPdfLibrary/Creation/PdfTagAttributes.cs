@@ -64,6 +64,42 @@ internal static class PdfTagAttributes
         }
     }
 
+    /// <summary>Gets the effective attribute version, including a catalog upgrade on a new or edited document.</summary>
+    /// <param name="sink">The output document.</param>
+    /// <returns>The supported output version. An unknown sink cannot assert support for later attributes.</returns>
+    internal static PdfHeaderVersion OutputVersion(IPdfObjectSink sink)
+    {
+        PdfHeaderVersion header;
+        PdfDictionary catalog;
+        if (sink is PdfDocumentBuilder builder)
+        {
+            header = builder.Version;
+            catalog = builder.CatalogEntries;
+        }
+        else if (sink.Owner is { } store)
+        {
+            header = store.Version switch
+            {
+                "2.0" => PdfHeaderVersion.Pdf20,
+                "1.7" => PdfHeaderVersion.Pdf17,
+                _ => PdfHeaderVersion.Pdf14,
+            };
+            catalog = store.Catalog;
+        }
+        else
+        {
+            return PdfHeaderVersion.Pdf14;
+        }
+
+        var version = catalog.GetName(KnownName.Version);
+        if (header == PdfHeaderVersion.Pdf20 || sink.Names.NameEquals(version, "2.0"u8))
+        {
+            return PdfHeaderVersion.Pdf20;
+        }
+
+        return header == PdfHeaderVersion.Pdf17 || sink.Names.NameEquals(version, "1.7"u8) ? PdfHeaderVersion.Pdf17 : PdfHeaderVersion.Pdf14;
+    }
+
     /// <summary>Counts the separately requested attribute owners.</summary>
     /// <param name="table">The Table owner, or null.</param>
     /// <param name="note">The FENote owner, or null.</param>
@@ -101,12 +137,12 @@ internal static class PdfTagAttributes
         attributes.Set(KnownName.O, PdfValue.FromName(names.Intern("Table")));
         if (options.TableScope != PdfTableScope.None)
         {
+            // Validate has already refused values outside the list.
             var scope = options.TableScope switch
             {
                 PdfTableScope.Row => "Row",
                 PdfTableScope.Column => "Column",
-                PdfTableScope.Both => "Both",
-                _ => throw new ArgumentOutOfRangeException(nameof(options)),
+                _ => "Both",
             };
             attributes.Set(names.Intern("Scope"), PdfValue.FromName(names.Intern(scope)));
         }
@@ -135,8 +171,7 @@ internal static class PdfTagAttributes
         {
             PdfNoteType.None => "None",
             PdfNoteType.Footnote => "Footnote",
-            PdfNoteType.Endnote => "Endnote",
-            _ => throw new ArgumentOutOfRangeException(nameof(type)),
+            _ => "Endnote",
         };
         var names = sink.Names;
         var attributes = new PdfDictionary(sink.Owner, NoteEntries);

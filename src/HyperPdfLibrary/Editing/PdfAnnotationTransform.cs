@@ -36,10 +36,11 @@ internal static class PdfAnnotationTransform
     internal static PdfArray Transform(PdfEditTransaction transaction, PdfObjectStore store, PdfArray annotations, Matrix3x2 matrix)
     {
         var result = new PdfArray(store, annotations.Count);
+        var transformed = new HashSet<PdfObjectId>();
         for (var i = 0; i < annotations.Count; i++)
         {
             var raw = annotations.GetRaw(i);
-            if (annotations.GetDictionary(i) is not { } annotation)
+            if ((raw.IsReference && !transformed.Add(raw.AsReference())) || annotations.GetDictionary(i) is not { } annotation)
             {
                 result.Add(raw);
                 continue;

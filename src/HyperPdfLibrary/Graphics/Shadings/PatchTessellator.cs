@@ -120,10 +120,10 @@ internal static class PatchTessellator
     /// <param name="deviceLength">The longest control polygon along the direction, in device units.</param>
     /// <param name="colorCells">The cells the colour change asks for.</param>
     /// <returns>The cell count.</returns>
-    private static int CellCount(float deviceLength, float colorCells)
+    internal static int CellCount(float deviceLength, float colorCells)
     {
         var wanted = Math.Max(deviceLength / TargetCellSize, colorCells);
-        return float.IsFinite(wanted) ? Math.Clamp((int)MathF.Ceiling(wanted), MinCells, MaxCells) : MaxCells;
+        return float.IsFinite(wanted) ? (int)Math.Clamp(MathF.Ceiling(wanted), MinCells, MaxCells) : MaxCells;
     }
 
     /// <summary>Gets the longest of the four control polygons that run along one direction of a patch.</summary>

@@ -68,16 +68,11 @@ internal sealed class TaggedNodeBuilder
         }
     }
 
-    /// <summary>Determines whether an element is a table data or header cell.</summary>
-    /// <param name="element">The element.</param>
-    /// <returns><see langword="true"/> for a cell.</returns>
-    private static bool IsTableCell(PdfStructureElement element) => element.Type is PdfStructureType.TableDataCell or PdfStructureType.TableHeaderCell;
-
     /// <summary>Builds an element's node, or nothing when it has nothing on the page.</summary>
     /// <param name="element">The element.</param>
     /// <param name="cancellationToken">Cancels structure traversal.</param>
     /// <returns>The node, or <see langword="null"/>.</returns>
-    private PdfSemanticNode? BuildElement(PdfStructureElement element, CancellationToken cancellationToken)
+    internal PdfSemanticNode? BuildElement(PdfStructureElement element, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (element.Type == PdfStructureType.Artifact)
@@ -102,9 +97,14 @@ internal sealed class TaggedNodeBuilder
             return null;
         }
 
-        Finish(node);
+        Finish(node, element);
         return node;
     }
+
+    /// <summary>Determines whether an element is a table data or header cell.</summary>
+    /// <param name="element">The element.</param>
+    /// <returns><see langword="true"/> for a cell.</returns>
+    private static bool IsTableCell(PdfStructureElement element) => element.Type is PdfStructureType.TableDataCell or PdfStructureType.TableHeaderCell;
 
     /// <summary>
     /// Determines whether a node shows on the page: it holds content or an object there, describes something there, or is a
@@ -187,7 +187,8 @@ internal sealed class TaggedNodeBuilder
 
     /// <summary>Works out an element node's box from its children, sets its text to come from them, and links a table's cells to their headers.</summary>
     /// <param name="node">The node.</param>
-    private void Finish(PdfSemanticNode node)
+    /// <param name="element">The structure element that supplied the node.</param>
+    private void Finish(PdfSemanticNode node, PdfStructureElement element)
     {
         var bounds = node.Bounds;
         var children = node.Children;
@@ -197,7 +198,7 @@ internal sealed class TaggedNodeBuilder
         }
 
         node.JoinChildText();
-        node.Bounds = bounds.IsEmpty ? LayoutBounds(node.Element) : bounds;
+        node.Bounds = bounds.IsEmpty ? LayoutBounds(element) : bounds;
         if (node.Role == PdfSemanticRole.Table)
         {
             TableHeaderResolver.Resolve(node);
@@ -207,8 +208,8 @@ internal sealed class TaggedNodeBuilder
     /// <summary>Gets an element's Layout <c>/BBox</c> in viewer space, for an element that draws nothing else.</summary>
     /// <param name="element">The element.</param>
     /// <returns>The box, or empty.</returns>
-    private PdfViewerRect LayoutBounds(PdfStructureElement? element) =>
-        element?.Attributes.BoundingBox is { } box && element.PageIndex == _pageIndex
+    private PdfViewerRect LayoutBounds(PdfStructureElement element) =>
+        element.Attributes.BoundingBox is { } box && element.PageIndex == _pageIndex
             ? PdfViewerRect.FromViewerRectangle(_page.ToViewerRectangle(box))
             : default;
 }

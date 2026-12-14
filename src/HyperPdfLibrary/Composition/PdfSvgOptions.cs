@@ -29,10 +29,10 @@ public sealed record PdfSvgOptions
     /// <summary>Gets the options with the default limits.</summary>
     public static PdfSvgOptions Default { get; } = new();
 
-    /// <summary>Gets the most characters the SVG may have.</summary>
+    /// <summary>Gets the most characters the SVG may have. It also bounds what <c>use</c> elements and clip paths make it read again.</summary>
     public int MaximumLength { get; init; } = DefaultLength;
 
-    /// <summary>Gets the most elements the SVG may have.</summary>
+    /// <summary>Gets the most elements the SVG may have, and may draw counting each one a <c>use</c> draws again.</summary>
     public int MaximumElements { get; init; } = DefaultElements;
 
     /// <summary>Gets the deepest the SVG's elements may nest, counting each <c>use</c> it follows.</summary>

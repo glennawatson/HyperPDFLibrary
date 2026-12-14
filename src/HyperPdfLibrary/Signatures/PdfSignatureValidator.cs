@@ -44,7 +44,7 @@ internal static class PdfSignatureValidator
     /// <param name="document">The document.</param>
     /// <param name="signedEnd">The position after the signed bytes.</param>
     /// <returns>The changes; one unclassified change when the signed revision cannot be read.</returns>
-    private static PdfObjectChange[] Changes(PdfDocument document, long signedEnd)
+    internal static PdfObjectChange[] Changes(PdfDocument document, long signedEnd)
     {
         try
         {
@@ -57,6 +57,11 @@ internal static class PdfSignatureValidator
             return [new(0, PdfModificationKinds.Other, null, false)];
         }
     }
+
+    /// <summary>Gets a certification signature's permission; a certification without a DocMDP /P allows form filling and signing.</summary>
+    /// <param name="details">The certification signature.</param>
+    /// <returns>The permission.</returns>
+    internal static PdfMdpPermission CertificationPermission(PdfSignatureDetails details) => details.DocMdp == PdfMdpPermission.None ? PdfMdpPermission.FormFillAndSign : details.DocMdp;
 
     /// <summary>Marks each change as permitted or not, under the certification and locks signed at or before a signature.</summary>
     /// <param name="changes">The changes after the signature.</param>
@@ -93,11 +98,6 @@ internal static class PdfSignatureValidator
             };
         }
     }
-
-    /// <summary>Gets a certification signature's permission; a certification without a DocMDP /P allows form filling and signing.</summary>
-    /// <param name="details">The certification signature.</param>
-    /// <returns>The permission.</returns>
-    private static PdfMdpPermission CertificationPermission(PdfSignatureDetails details) => details.DocMdp == PdfMdpPermission.None ? PdfMdpPermission.FormFillAndSign : details.DocMdp;
 
     /// <summary>Adds a lock when there is one.</summary>
     /// <param name="locks">The locks.</param>

@@ -71,31 +71,12 @@ public static class PdfVtReader
         return claim.Equals("PDF/VT-2s", StringComparison.OrdinalIgnoreCase) ? PdfVtFlavor.Vt2s : PdfVtFlavor.Unknown;
     }
 
-    /// <summary>Adds the nodes found at the record level.</summary>
-    /// <param name="node">The node being visited.</param>
-    /// <param name="depth">The node's depth; the root node is depth zero.</param>
-    /// <param name="recordLevel">The depth that holds records.</param>
-    /// <param name="records">The result list.</param>
-    private static void Collect(PdfDocumentPartNode node, int depth, int recordLevel, List<PdfVtRecord> records)
-    {
-        if (depth == recordLevel)
-        {
-            records.Add(new(node.StartPage, node.EndPage, node.Metadata));
-            return;
-        }
-
-        foreach (var child in node.Children)
-        {
-            Collect(child, depth + 1, recordLevel, records);
-        }
-    }
-
     /// <summary>Checks that the records are present, hold ordered page ranges, and between them cover every page once.</summary>
     /// <param name="records">The records.</param>
     /// <param name="pageCount">The document's page count.</param>
     /// <param name="recordLevel">The record level.</param>
     /// <param name="findings">Receives the problems.</param>
-    private static void Check(List<PdfVtRecord> records, int pageCount, int recordLevel, List<string> findings)
+    internal static void Check(List<PdfVtRecord> records, int pageCount, int recordLevel, List<string> findings)
     {
         if (records.Count == 0)
         {
@@ -132,6 +113,25 @@ public static class PdfVtReader
         else if (next < pageCount)
         {
             findings.Add($"Pages {next + 1} to {pageCount} belong to no record.");
+        }
+    }
+
+    /// <summary>Adds the nodes found at the record level.</summary>
+    /// <param name="node">The node being visited.</param>
+    /// <param name="depth">The node's depth; the root node is depth zero.</param>
+    /// <param name="recordLevel">The depth that holds records.</param>
+    /// <param name="records">The result list.</param>
+    private static void Collect(PdfDocumentPartNode node, int depth, int recordLevel, List<PdfVtRecord> records)
+    {
+        if (depth == recordLevel)
+        {
+            records.Add(new(node.StartPage, node.EndPage, node.Metadata));
+            return;
+        }
+
+        foreach (var child in node.Children)
+        {
+            Collect(child, depth + 1, recordLevel, records);
         }
     }
 }

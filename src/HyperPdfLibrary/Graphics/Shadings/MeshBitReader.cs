@@ -39,8 +39,9 @@ internal ref struct MeshBitReader
         }
 
         // The field lies within the eight bytes that start at its first byte, because it begins at most seven bits in and is at most 32 bits long.
-        var index = (int)(_position >> 3);
-        var window = index + sizeof(ulong) <= _data.Length ? BinaryPrimitives.ReadUInt64BigEndian(_data[index..]) : Window(index);
+        var index = (int)Math.Min(_position >> 3, _data.Length);
+        var tail = _data[index..];
+        var window = tail.Length >= sizeof(ulong) ? BinaryPrimitives.ReadUInt64BigEndian(tail) : Window(tail);
         var shift = (sizeof(ulong) * ByteBits) - (int)(_position & (ByteBits - 1)) - bits;
         _position += bits;
         return (uint)((window >> shift) & ((1UL << bits) - 1));
@@ -54,14 +55,14 @@ internal ref struct MeshBitReader
     internal void Align() => _position = (_position + ByteBits - 1) / ByteBits * ByteBits;
 
     /// <summary>Gets eight bytes starting at an index near the end of the data, reading zeros past it.</summary>
-    /// <param name="index">The index of the first byte.</param>
+    /// <param name="tail">The available bytes from the first byte of the field.</param>
     /// <returns>The bytes, first byte most significant.</returns>
-    private readonly ulong Window(int index)
+    private static ulong Window(ReadOnlySpan<byte> tail)
     {
         ulong window = 0;
         for (var i = 0; i < sizeof(ulong); i++)
         {
-            window = (window << ByteBits) | (index + i < _data.Length ? _data[index + i] : 0UL);
+            window = (window << ByteBits) | (i < tail.Length ? tail[i] : 0UL);
         }
 
         return window;

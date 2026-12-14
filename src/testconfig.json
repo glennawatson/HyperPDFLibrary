@@ -11,7 +11,7 @@
                 "SkipAutoProperties": true,
                 "ModulePaths": {
                     "Include": [
-                        "HyperPdf.*"
+                        "HyperPdfLibrary.*"
                     ],
                     "Exclude": [
                         ".*Tests\\.dll$",

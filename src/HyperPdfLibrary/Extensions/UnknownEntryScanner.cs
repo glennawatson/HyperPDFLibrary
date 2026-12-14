@@ -149,7 +149,7 @@ internal sealed class UnknownEntryScanner
             return false;
         }
 
-        if (depth >= MaxCheckDepth || budget <= 0)
+        if (depth >= MaxCheckDepth)
         {
             return true;
         }
@@ -166,7 +166,7 @@ internal sealed class UnknownEntryScanner
     {
         if (value.AsArray() is { } array)
         {
-            for (var i = 0; i < array.Count; i++)
+            for (var i = 0; i < array.Count && budget > 0; i++)
             {
                 if (!Check(array.GetRaw(i), depth + 1, ref budget))
                 {
@@ -176,7 +176,7 @@ internal sealed class UnknownEntryScanner
         }
 
         var dictionary = value.AsDictionary();
-        for (var i = 0; dictionary is not null && i < dictionary.Count; i++)
+        for (var i = 0; dictionary is not null && i < dictionary.Count && budget > 0; i++)
         {
             if (!Check(dictionary.GetValueAt(i), depth + 1, ref budget))
             {

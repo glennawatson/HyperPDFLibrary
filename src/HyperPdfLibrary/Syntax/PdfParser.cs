@@ -261,7 +261,7 @@ internal ref struct PdfParser
     /// <returns>The string; empty when authenticated encryption rejects the bytes.</returns>
     private readonly PdfValue Decrypt(ReadOnlySpan<byte> encrypted)
     {
-        if (_security!.TryDecryptString(EncryptionId, encrypted, out var plain))
+        if (Required.Value(_security).TryDecryptString(EncryptionId, encrypted, out var plain))
         {
             return PdfValue.FromString(plain);
         }

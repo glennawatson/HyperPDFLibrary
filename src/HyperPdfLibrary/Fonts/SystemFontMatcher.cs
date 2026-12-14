@@ -89,7 +89,7 @@ internal sealed class SystemFontMatcher(IPdfFontProvider? provider, PdfFontResou
     internal SubstituteFace? MatchCharacter(int codePoint)
     {
         var font = provider?.MatchCharacter(codePoint);
-        if (font is null || string.IsNullOrEmpty(font.FamilyName))
+        if (!IsUsable(font))
         {
             font?.Dispose();
             return null;
@@ -106,6 +106,28 @@ internal sealed class SystemFontMatcher(IPdfFontProvider? provider, PdfFontResou
 
             var face = new SubstituteFace(font, false);
             _faces[key] = face;
+            return face;
+        }
+    }
+
+    /// <summary>Makes the face used when no family matches: the platform default.</summary>
+    /// <returns>The face.</returns>
+    /// <exception cref="InvalidOperationException">No bundled default face or selected font provider is available.</exception>
+    internal SubstituteFace CreateFallback()
+    {
+        lock (_gate)
+        {
+            if (_fallback is { } cached)
+            {
+                return cached;
+            }
+
+            var font = provider?.DefaultFace;
+            var face = font is null
+                ? BundledFaces.Get(resources, BundledFamily.Sans, false, false)
+                    ?? throw new InvalidOperationException("No bundled default font or selected font provider is available.")
+                : new SubstituteFace(font, false);
+            Volatile.Write(ref _fallback, face);
             return face;
         }
     }
@@ -151,6 +173,12 @@ internal sealed class SystemFontMatcher(IPdfFontProvider? provider, PdfFontResou
     /// <returns><see langword="true"/> for a serif request.</returns>
     private static bool IsSerif(in SubstituteRequest request) =>
         request.Standard is >= StandardFont.TimesRoman and <= StandardFont.TimesItalic || (request.Standard == StandardFont.None && (request.Flags & FontFlags.Serif) != 0);
+
+    /// <summary>Checks that a provider returned a named face with glyphs.</summary>
+    /// <param name="font">The provider's result.</param>
+    /// <returns>Whether the face can stand in for missing glyphs.</returns>
+    private static bool IsUsable([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] IPdfFontFace? font) =>
+        font is not null && !string.IsNullOrEmpty(font.FamilyName) && font.GlyphCount > 0;
 
     /// <summary>Chooses the weight: the name's style, then the descriptor's weight, then bold for ForceBold.</summary>
     /// <param name="request">The request.</param>
@@ -246,15 +274,12 @@ internal sealed class SystemFontMatcher(IPdfFontProvider? provider, PdfFontResou
     /// <returns>The families.</returns>
     private static string[] GenericFamilies(in SubstituteRequest request)
     {
-        var standard = request.Standard;
-        if (standard is >= StandardFont.Courier and <= StandardFont.CourierOblique || (standard == StandardFont.None && (request.Flags & FontFlags.FixedPitch) != 0))
+        if (IsFixed(request))
         {
             return MonoFamilies;
         }
 
-        return standard is >= StandardFont.TimesRoman and <= StandardFont.TimesItalic || (standard == StandardFont.None && (request.Flags & FontFlags.Serif) != 0)
-            ? SerifFamilies
-            : SansFamilies;
+        return IsSerif(request) ? SerifFamilies : SansFamilies;
     }
 
     /// <summary>Adds families that are not yet listed.</summary>
@@ -394,7 +419,7 @@ internal sealed class SystemFontMatcher(IPdfFontProvider? provider, PdfFontResou
     private SubstituteFace? Create(FaceKey key)
     {
         var font = provider?.Match(key.Family, key.Weight, key.Italic);
-        if (font is null || string.IsNullOrEmpty(font.FamilyName) || font.GlyphCount == 0)
+        if (!IsUsable(font))
         {
             font?.Dispose();
             return null;
@@ -402,27 +427,5 @@ internal sealed class SystemFontMatcher(IPdfFontProvider? provider, PdfFontResou
 
         var requested = key.Requested && NamesMatch(font.FamilyName, key.Family);
         return new(font, requested);
-    }
-
-    /// <summary>Makes the face used when no family matches: the platform default.</summary>
-    /// <returns>The face.</returns>
-    /// <exception cref="InvalidOperationException">No bundled default face or selected font provider is available.</exception>
-    private SubstituteFace CreateFallback()
-    {
-        lock (_gate)
-        {
-            if (_fallback is { } cached)
-            {
-                return cached;
-            }
-
-            var font = provider?.DefaultFace;
-            var face = font is null
-                ? BundledFaces.Get(resources, BundledFamily.Sans, false, false)
-                    ?? throw new InvalidOperationException("No bundled default font or selected font provider is available.")
-                : new SubstituteFace(font, false);
-            Volatile.Write(ref _fallback, face);
-            return face;
-        }
     }
 }

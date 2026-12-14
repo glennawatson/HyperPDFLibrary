@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for full license information.
 
 using HyperPdfLibrary.Document;
-using HyperPdfLibrary.Editing;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Requirements;
 
@@ -65,7 +64,8 @@ internal static class PdfRequirementsGuard
             return null;
         }
 
-        var title = PdfRequirementCapabilities.HyperPdf.Find(type)?.Title ?? type;
+        // Every feature that can be found absent has a capability entry.
+        var title = Required.Value(PdfRequirementCapabilities.Default.Find(type)).Title;
         return new(type, $"The file listed \"{title}\" as something it needs. The edits left nothing in the file that uses it, so the requirement was removed.");
     }
 
@@ -93,26 +93,7 @@ internal static class PdfRequirementsGuard
             catalog.Set(key, PdfValue.FromArray(array));
         }
 
-        var transaction = PdfGuardTransactions.JoinOrBegin(store, Label, out var owned);
-        try
-        {
-            transaction.Replace(root.AsReference(), PdfValue.FromDictionary(catalog));
-        }
-        catch
-        {
-            if (owned)
-            {
-                transaction.Rollback();
-            }
-
-            throw;
-        }
-
-        if (owned)
-        {
-            transaction.Commit();
-        }
-
+        PdfGuardTransactions.Replace(store, Label, root.AsReference(), PdfValue.FromDictionary(catalog));
         return true;
     }
 }

@@ -3,10 +3,10 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Buffers.Binary;
-using HyperPdf.TestAssets;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Redaction;
+using HyperPdfLibrary.TestAssets;
 using HyperPdfLibrary.Tests.Rendering;
 
 namespace HyperPdfLibrary.Tests.Redaction;
@@ -126,14 +126,10 @@ public sealed class RedactionFontTests
         }
     }
 
-    /// <summary>Builds a page that shows two lines in the embedded test TrueType font.</summary>
-    /// <returns>The PDF.</returns>
-    private static byte[] Build() => Build(Content);
-
     /// <summary>Builds a page that shows some content in the embedded test TrueType font.</summary>
     /// <param name="content">The page content.</param>
     /// <returns>The PDF.</returns>
-    private static byte[] Build(string content)
+    internal static byte[] Build(string content)
     {
         var program = TestFont.Create();
         var pdf = new RenderTestPdf(Size, Size) { Content = content };
@@ -146,6 +142,32 @@ public sealed class RedactionFontTests
         return pdf.ToBytes();
     }
 
+    /// <summary>Gets the decoded font program of the first page's font.</summary>
+    /// <param name="pdf">The document.</param>
+    /// <returns>The font file.</returns>
+    internal static byte[] Program(byte[] pdf)
+    {
+        using var document = PdfDocumentReader.Open(pdf, null);
+        return Font(document).GetDictionary(KnownName.FontDescriptor)!.GetStream(KnownName.FontFile2)!.DecodeToArray();
+    }
+
+    /// <summary>Determines whether a glyph has outline data, reading a long or short /loca.</summary>
+    /// <param name="font">The font.</param>
+    /// <param name="glyph">The glyph.</param>
+    /// <returns><see langword="true"/> when its data is not empty.</returns>
+    internal static bool HasOutline(byte[] font, int glyph)
+    {
+        var loca = Table(font, LocaTag, out var length);
+        var entry = length / (GlyphCount(font) + 1);
+        return entry == LongEntry
+            ? BinaryPrimitives.ReadUInt32BigEndian(font.AsSpan(loca + ((glyph + 1) * LongEntry))) > BinaryPrimitives.ReadUInt32BigEndian(font.AsSpan(loca + (glyph * LongEntry)))
+            : BinaryPrimitives.ReadUInt16BigEndian(font.AsSpan(loca + ((glyph + 1) * entry))) > BinaryPrimitives.ReadUInt16BigEndian(font.AsSpan(loca + (glyph * entry)));
+    }
+
+    /// <summary>Builds a page that shows two lines in the embedded test TrueType font.</summary>
+    /// <returns>The PDF.</returns>
+    private static byte[] Build() => Build(Content);
+
     /// <summary>Lists a width for every code from space to tilde.</summary>
     /// <returns>The widths as PDF text.</returns>
     private static string Widths() => string.Join(' ', Enumerable.Repeat("600", '~' - ' ' + 1));
@@ -155,15 +177,6 @@ public sealed class RedactionFontTests
     /// <returns>The font dictionary.</returns>
     private static PdfDictionary Font(PdfDocument document) =>
         PdfDocumentPages.GetPage(document, 0).Resources!.GetDictionary(KnownName.Font)!.GetDictionary(document.Objects.Names.Intern("F1"u8))!;
-
-    /// <summary>Gets the decoded font program of the first page's font.</summary>
-    /// <param name="pdf">The document.</param>
-    /// <returns>The font file.</returns>
-    private static byte[] Program(byte[] pdf)
-    {
-        using var document = PdfDocumentReader.Open(pdf, null);
-        return Font(document).GetDictionary(KnownName.FontDescriptor)!.GetStream(KnownName.FontFile2)!.DecodeToArray();
-    }
 
     /// <summary>Finds a table.</summary>
     /// <param name="font">The font.</param>
@@ -193,17 +206,4 @@ public sealed class RedactionFontTests
     /// <param name="font">The font.</param>
     /// <returns>The count.</returns>
     private static int GlyphCount(byte[] font) => BinaryPrimitives.ReadUInt16BigEndian(font.AsSpan(Table(font, MaxpTag, out _) + MaxpGlyphs));
-
-    /// <summary>Determines whether a glyph has outline data, reading a long or short /loca.</summary>
-    /// <param name="font">The font.</param>
-    /// <param name="glyph">The glyph.</param>
-    /// <returns><see langword="true"/> when its data is not empty.</returns>
-    private static bool HasOutline(byte[] font, int glyph)
-    {
-        var loca = Table(font, LocaTag, out var length);
-        var entry = length / (GlyphCount(font) + 1);
-        return entry == LongEntry
-            ? BinaryPrimitives.ReadUInt32BigEndian(font.AsSpan(loca + ((glyph + 1) * LongEntry))) > BinaryPrimitives.ReadUInt32BigEndian(font.AsSpan(loca + (glyph * LongEntry)))
-            : BinaryPrimitives.ReadUInt16BigEndian(font.AsSpan(loca + ((glyph + 1) * entry))) > BinaryPrimitives.ReadUInt16BigEndian(font.AsSpan(loca + (glyph * entry)));
-    }
 }

@@ -68,7 +68,7 @@ public sealed class Type1Program : FontProgram
     /// <returns><see langword="true"/> when the font has charstrings.</returns>
     public static bool TryParse(ReadOnlySpan<byte> data, int length1, [NotNullWhen(true)] out Type1Program? program)
     {
-        program = Type1Parser.TryParse(data, length1, out var parts) && parts is not null ? new Type1Program(parts) : null;
+        program = Type1Parser.TryParse(data, length1, out var parts) ? new Type1Program(parts) : null;
         return program is not null;
     }
 

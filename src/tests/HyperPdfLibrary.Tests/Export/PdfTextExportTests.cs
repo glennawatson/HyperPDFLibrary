@@ -32,6 +32,21 @@ public sealed class PdfTextExportTests
         await Assert.That(PdfTextExport.ToMarkdown(page)).IsEqualTo("a  \nb");
     }
 
+    /// <summary>Verifies that an italic run is marked, a space the text layer adds carries no emphasis, and two line breaks start a paragraph.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task ItalicRunsGeneratedSpacesAndParagraphs_AreMarked()
+    {
+        var pdf = TextTestDocument.Create("BT /F1 10 Tf 10 100 Td (a) Tj /F4 10 Tf (b) Tj /F1 10 Tf 40 0 Td (c\\n\\nd) Tj ET");
+        var italic = pdf.AddObject(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /FontDescriptor << /Type /FontDescriptor /FontName /Helvetica-Oblique /Flags 96 /ItalicAngle -12 >> >>");
+        pdf.Resources = pdf.Resources.Replace(">>", $"/F4 {italic} 0 R >>", StringComparison.Ordinal);
+        var page = TextTestDocument.Extract(pdf);
+
+        await Assert.That(PdfTextExport.ToHtml(page)).IsEqualTo("<p>a<em>b</em> c</p>\n<p>d</p>");
+        await Assert.That(PdfTextExport.ToMarkdown(page)).IsEqualTo("a*b* c\n\nd");
+    }
+
     /// <summary>Verifies that a page with no text gives no output.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]

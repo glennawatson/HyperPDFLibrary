@@ -21,19 +21,19 @@ internal static class FontDataPrefetcher
     {
         cancellationToken.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(document.IsDisposed, document);
-        var prepared = Volatile.Read(ref document.State.FontPreparations);
-        if (prepared is null)
-        {
-            var created = new ConditionalWeakTable<PdfPage, FontDataPreparation>();
-            prepared = Interlocked.CompareExchange(ref document.State.FontPreparations, created, null) ?? created;
-        }
-
+        var prepared = LazyInitializer.EnsureInitialized(ref document.State.FontPreparations);
         var state = prepared.GetValue(page, static _ => new());
-        if (state.Ready)
-        {
-            return ValueTask.CompletedTask;
-        }
+        return state.Ready ? ValueTask.CompletedTask : StartOrJoinAsync(document, page, state, cancellationToken);
+    }
 
+    /// <summary>Joins a pending page walk, or starts one if no other reader prepared the page first.</summary>
+    /// <param name="document">The owning document.</param>
+    /// <param name="page">The page being prepared.</param>
+    /// <param name="state">The preparation shared by readers of this page.</param>
+    /// <param name="cancellationToken">Cancels this caller's wait.</param>
+    /// <returns>A task that completes when the page is ready.</returns>
+    internal static ValueTask StartOrJoinAsync(PdfDocument document, PdfPage page, FontDataPreparation state, CancellationToken cancellationToken)
+    {
         Task pending;
         CancellationToken ownerToken;
         lock (state.Gate)
@@ -102,7 +102,7 @@ internal static class FontDataPrefetcher
 
         var collection = composite ? await PrepareEncodingAsync(resources, font, source, cancellationToken).ConfigureAwait(false) : CjkScript.None;
         var descriptor = FontDescriptor.Read(source.GetDictionary(KnownName.FontDescriptor));
-        if (NeedsUnicode(font, collection, descriptor))
+        if (NeedsUnicode(font, collection, descriptor, cancellationToken))
         {
             await CidToUnicodeTable.EnsureAsync(resources, collection, cancellationToken).ConfigureAwait(false);
         }
@@ -112,8 +112,9 @@ internal static class FontDataPrefetcher
     /// <param name="font">The font dictionary.</param>
     /// <param name="collection">The Adobe collection.</param>
     /// <param name="descriptor">The font descriptor.</param>
+    /// <param name="cancellationToken">Cancels reading the embedded Unicode map.</param>
     /// <returns>Whether the fallback is needed.</returns>
-    private static bool NeedsUnicode(PdfDictionary font, CjkScript collection, in FontDescriptor descriptor)
+    internal static bool NeedsUnicode(PdfDictionary font, CjkScript collection, in FontDescriptor descriptor, CancellationToken cancellationToken)
     {
         if (collection == CjkScript.None)
         {
@@ -125,7 +126,7 @@ internal static class FontDataPrefetcher
             return true;
         }
 
-        if (ToUnicodeLoader.Load(font) is not null || !font.Get(KnownName.Encoding).TryGetName(out var name))
+        if (ToUnicodeLoader.Load(font, cancellationToken) is not null || !font.Get(KnownName.Encoding).TryGetName(out var name))
         {
             return false;
         }
@@ -140,7 +141,7 @@ internal static class FontDataPrefetcher
     /// <param name="source">The descendant font.</param>
     /// <param name="cancellationToken">Cancels source I/O.</param>
     /// <returns>The character collection.</returns>
-    private static async ValueTask<CjkScript> PrepareEncodingAsync(PdfFontResources resources, PdfDictionary font, PdfDictionary source, CancellationToken cancellationToken)
+    internal static async ValueTask<CjkScript> PrepareEncodingAsync(PdfFontResources resources, PdfDictionary font, PdfDictionary source, CancellationToken cancellationToken)
     {
         var collection = CjkScript.None;
         if (font.Get(KnownName.Encoding).TryGetName(out var name))
@@ -158,7 +159,7 @@ internal static class FontDataPrefetcher
             }
         }
 
-        return collection == CjkScript.None ? CollectionOf(source) : collection;
+        return collection == CjkScript.None ? CompositeFontLoader.ReadScript(source) : collection;
     }
 
     /// <summary>Treats a damaged embedded encoding as missing, as the font loader does.</summary>
@@ -175,30 +176,6 @@ internal static class FontDataPrefetcher
         {
             return null;
         }
-    }
-
-    /// <summary>Reads a font's Adobe collection for Identity and embedded CMaps.</summary>
-    /// <param name="font">The descendant font.</param>
-    /// <returns>The script, or None.</returns>
-    private static CjkScript CollectionOf(PdfDictionary font)
-    {
-        var ordering = font.GetDictionary(KnownName.CIDSystemInfo) is { } info ? info.GetStringBytes(KnownName.Ordering) : ReadOnlySpan<byte>.Empty;
-        if (ordering.SequenceEqual("Japan1"u8))
-        {
-            return CjkScript.Japanese;
-        }
-
-        if (ordering.SequenceEqual("GB1"u8))
-        {
-            return CjkScript.SimplifiedChinese;
-        }
-
-        if (ordering.SequenceEqual("CNS1"u8))
-        {
-            return CjkScript.TraditionalChinese;
-        }
-
-        return ordering.SequenceEqual("Korea1"u8) ? CjkScript.Korean : CjkScript.None;
     }
 
     /// <summary>Prepares a page's selected fonts and publishes readiness only after success.</summary>

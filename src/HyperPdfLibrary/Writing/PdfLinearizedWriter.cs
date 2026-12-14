@@ -17,9 +17,6 @@ namespace HyperPdfLibrary.Writing;
 /// </summary>
 public static class PdfLinearizedWriter
 {
-    /// <summary>The maximum layout passes before refusing an unstable file.</summary>
-    private const int MaxPasses = 8;
-
     /// <summary>Writes the document into a new linearized file array.</summary>
     /// <param name="document">The document to save.</param>
     /// <returns>The file bytes.</returns>
@@ -55,26 +52,93 @@ public static class PdfLinearizedWriter
     /// <param name="report">Receives the check of the document's PDF/A claim, or <see langword="null"/>.</param>
     /// <param name="cancellationToken">Cancels the save and stream write.</param>
     /// <returns>A task that completes after the output is written.</returns>
-    /// <exception cref="PdfException">The document is signed, or cannot be written as a conforming linearized file.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="document"/> or <paramref name="destination"/> is <see langword="null"/>.</exception>
+    /// <exception cref="PdfException">
+    /// The document is signed, cannot be written as a conforming linearized file, or a security requirement stopped the
+    /// save, which <see cref="PdfSaveReport.Failure"/> then explains.
+    /// </exception>
     public static async Task SaveAsync(PdfDocument document, Stream destination, PdfSaveReport? report, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(destination);
         cancellationToken.ThrowIfCancellationRequested();
-        SignaturePresence.ThrowIfSigned(document.Objects);
-        PdfMacSeal.ThrowIfNeeded(document.Objects, "Linearizing");
-        PdfLinearizedWriter.CheckTrapNetworks(document, report, cancellationToken);
-        PdfRequirementsGuard.Apply(document.Objects, report, cancellationToken);
-        PdfUaClaimGuard.Apply(document.Objects, true, report, cancellationToken);
-        var claimed = PdfAClaimGuard.IsClaimed(document.Objects);
-        var bytes = Build(document, cancellationToken);
-        if (claimed)
+        try
         {
-            var outcome = await PdfAClaimGuard.CheckOutputAsync(document.Objects, bytes, cancellationToken).ConfigureAwait(false);
-            bytes = Settle(document, bytes, report, outcome, cancellationToken);
-        }
+            SignaturePresence.ThrowIfSigned(document.Objects);
+            PdfMacSeal.ThrowIfNeeded(document.Objects, "Linearizing");
+            PdfLinearizedWriter.CheckTrapNetworks(document, report, cancellationToken);
+            PdfRequirementsGuard.Apply(document.Objects, report, cancellationToken);
+            PdfUaClaimGuard.Apply(document.Objects, true, report, cancellationToken);
+            var claimed = PdfAClaimGuard.IsClaimed(document.Objects);
+            var bytes = Build(document, cancellationToken);
+            if (claimed)
+            {
+                var outcome = await PdfAClaimGuard.CheckOutputAsync(document.Objects, bytes, cancellationToken).ConfigureAwait(false);
+                bytes = Settle(document, bytes, report, outcome, cancellationToken);
+            }
 
-        await destination.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+            await destination.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+        }
+        catch (PdfException exception)
+        {
+            PdfSaveReport.NoteFailure(report, exception);
+            throw;
+        }
+    }
+
+    /// <summary>Repeats the write until all cross-reference and hint offsets are stable.</summary>
+    /// <param name="document">The document to save.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <returns>A complete linearized file.</returns>
+    private static byte[] Build(PdfDocument document, CancellationToken cancellationToken)
+    {
+        var store = document.Objects;
+        using var plan = PdfLinearizationPlan.Create(document, cancellationToken);
+        var first = new PdfLinearizationLayout(plan.HintNumber, plan.PageCount);
+        var second = new PdfLinearizationLayout(plan.HintNumber, plan.PageCount);
+        var fileId = default(PdfValue);
+        try
+        {
+            // Offsets start at zero and only grow, so the written numbers only widen and the layout settles within a few passes.
+            var pass = 0;
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                // Each pass measures from the pass before it, so the two layouts take turns: the one written last
+                // pass is read, and the one read last pass is written over.
+                ref var previous = ref ((pass & 1) == 0 ? ref first : ref second);
+                ref var current = ref ((pass & 1) == 0 ? ref second : ref first);
+                var writer = new PdfObjectWriter(store.Names, store.Security);
+                try
+                {
+                    current.Reset();
+                    PdfLinearizationOutput.Write(ref writer, store, plan, previous, fileId, ref current, cancellationToken);
+                    if (current.Matches(previous))
+                    {
+                        return writer.ToArray();
+                    }
+
+                    // The id is a hash written as a literal or hex string whose length follows its bytes, so a fresh id each
+                    // pass would move every later offset; the first pass's id is kept for the rest.
+                    if (pass == 0)
+                    {
+                        fileId = current.FileId;
+                    }
+                }
+                finally
+                {
+                    writer.Dispose();
+                }
+
+                pass++;
+            }
+        }
+        finally
+        {
+            first.Dispose();
+            second.Dispose();
+        }
     }
 
     /// <summary>
@@ -140,59 +204,5 @@ public static class PdfLinearizedWriter
         }
 
         return found.Check.Removed ? Build(document, cancellationToken) : bytes;
-    }
-
-    /// <summary>Repeats the write until all cross-reference and hint offsets are stable.</summary>
-    /// <param name="document">The document to save.</param>
-    /// <param name="cancellationToken">Cancels the write.</param>
-    /// <returns>A complete linearized file.</returns>
-    /// <exception cref="PdfException">The file layout does not stabilize.</exception>
-    private static byte[] Build(PdfDocument document, CancellationToken cancellationToken)
-    {
-        var store = document.Objects;
-        using var plan = PdfLinearizationPlan.Create(document, cancellationToken);
-        var first = new PdfLinearizationLayout(plan.HintNumber, plan.PageCount);
-        var second = new PdfLinearizationLayout(plan.HintNumber, plan.PageCount);
-        var fileId = default(PdfValue);
-        try
-        {
-            for (var pass = 0; pass < MaxPasses; pass++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                // Each pass measures from the pass before it, so the two layouts take turns: the one written last
-                // pass is read, and the one read last pass is written over.
-                ref var previous = ref ((pass & 1) == 0 ? ref first : ref second);
-                ref var current = ref ((pass & 1) == 0 ? ref second : ref first);
-                var writer = new PdfObjectWriter(store.Names, store.Security);
-                try
-                {
-                    current.Reset();
-                    PdfLinearizationOutput.Write(ref writer, store, plan, previous, fileId, ref current, cancellationToken);
-                    if (current.Matches(previous))
-                    {
-                        return writer.ToArray();
-                    }
-
-                    // The id is a hash written as a literal or hex string whose length follows its bytes, so a fresh id each
-                    // pass would move every later offset; the first pass's id is kept for the rest.
-                    if (pass == 0)
-                    {
-                        fileId = current.FileId;
-                    }
-                }
-                finally
-                {
-                    writer.Dispose();
-                }
-            }
-
-            throw new PdfException(PdfError.Format, "The linearized file positions did not settle before saving.");
-        }
-        finally
-        {
-            first.Dispose();
-            second.Dispose();
-        }
     }
 }

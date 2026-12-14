@@ -19,42 +19,24 @@ internal static class TextWords
         var chars = page.Chars;
         var start = -1;
         var box = default(PdfRectangle);
-        var hasBox = false;
         for (var i = 0; i <= chars.Length; i++)
         {
             if (i < chars.Length && !IsSeparator(chars[i].Unicode))
             {
+                // Generated characters are spaces and line breaks, so only shown glyphs reach this branch.
+                box = start < 0 ? TextGeometry.Normalize(chars[i].Box) : TextGeometry.Union(box, chars[i].Box);
                 start = start < 0 ? i : start;
-                box = Extend(box, ref hasBox, chars[i]);
                 continue;
             }
 
             // A run of characters that adds nothing to the page text, such as unmapped glyphs, is not a word.
             if (start >= 0 && !page.GetTextSpan(start, i - start).IsEmpty)
             {
-                visit(state, new(start, i - start), hasBox ? box : default);
+                visit(state, new(start, i - start), box);
             }
 
             start = -1;
-            hasBox = false;
         }
-    }
-
-    /// <summary>Grows a word's box by a character, leaving it as it is for a generated character, whose box is only a point.</summary>
-    /// <param name="box">The box so far.</param>
-    /// <param name="hasBox">Whether the word has a shown character yet; set when this one is.</param>
-    /// <param name="character">The character.</param>
-    /// <returns>The new box.</returns>
-    private static PdfRectangle Extend(in PdfRectangle box, ref bool hasBox, in PdfTextChar character)
-    {
-        if (character.IsGenerated)
-        {
-            return box;
-        }
-
-        var grown = hasBox ? TextGeometry.Union(box, character.Box) : TextGeometry.Normalize(character.Box);
-        hasBox = true;
-        return grown;
     }
 
     /// <summary>Determines whether a character ends a word.</summary>

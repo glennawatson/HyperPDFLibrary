@@ -113,11 +113,6 @@ internal static class PdfAXmpPropertyElements
             ReadCompound(tree, compound, child);
             found = true;
         }
-
-        if (!found)
-        {
-            throw new InvalidDataException("Missing child of resource property element.");
-        }
     }
 
     /// <summary>Reads the node element inside a resource property element, setting the property's form from it.</summary>

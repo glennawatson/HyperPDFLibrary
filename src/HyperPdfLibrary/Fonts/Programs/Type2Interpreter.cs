@@ -452,7 +452,7 @@ internal ref partial struct Type2Interpreter
             return;
         }
 
-        if (hasExtra && _count > 0)
+        if (hasExtra)
         {
             Outcome = Outcome with { Width = _nominalWidth + _stack[0] };
             _stack[1.._count].CopyTo(_stack);

@@ -11,6 +11,9 @@ namespace HyperPdfLibrary.Accessibility;
 /// <summary>Suggests improvements from the Tagged PDF Best Practice Guide: Syntax, version 1.0.1. Nothing here is a conformance rule.</summary>
 internal static class BestPracticeScan
 {
+    /// <summary>Tags the guide allows to stay empty to preserve logical structure.</summary>
+    private static readonly HashSet<string> EmptyAllowed = [with(StringComparer.Ordinal), "TD", "LI", "Span", "Div", "Document", "NonStruct", "Private"];
+
     /// <summary>Checks a document.</summary>
     /// <param name="document">The document.</param>
     /// <param name="cancellationToken">Cancels the walk.</param>
@@ -33,19 +36,10 @@ internal static class BestPracticeScan
         return [.. advice];
     }
 
-    /// <summary>Checks one tag during the walk.</summary>
-    /// <param name="element">The tag.</param>
-    /// <param name="scan">The walk's state.</param>
-    private static void Visit(PdfStructureElement element, AdviceScan scan)
-    {
-        scan.HasHeading |= element.HeadingLevel > 0;
-        CheckElement(element, scan.Advice);
-    }
-
     /// <summary>Checks one tag.</summary>
     /// <param name="element">The tag.</param>
     /// <param name="advice">Receives the advice.</param>
-    private static void CheckElement(PdfStructureElement element, List<PdfTagAdvice> advice)
+    internal static void CheckElement(PdfStructureElement element, List<PdfTagAdvice> advice)
     {
         CheckEmpty(element, advice);
         var parentType = element.Parent?.MappedType;
@@ -56,8 +50,17 @@ internal static class BestPracticeScan
 
         if (element.MappedType == "Caption" && parentType == "L")
         {
-            CheckListCaption(element, element.Parent!, advice);
+            CheckListCaption(element, Required.Value(element.Parent), advice);
         }
+    }
+
+    /// <summary>Checks one tag during the walk.</summary>
+    /// <param name="element">The tag.</param>
+    /// <param name="scan">The walk's state.</param>
+    private static void Visit(PdfStructureElement element, AdviceScan scan)
+    {
+        scan.HasHeading |= element.HeadingLevel > 0;
+        CheckElement(element, scan.Advice);
     }
 
     /// <summary>Suggests that a tag that is not meant to be empty holds something (guide clause 3.5).</summary>
@@ -65,7 +68,7 @@ internal static class BestPracticeScan
     /// <param name="advice">Receives the advice.</param>
     private static void CheckEmpty(PdfStructureElement element, List<PdfTagAdvice> advice)
     {
-        if (element.Kids.Count == 0 && element.MappedType is not ("TD" or "LI" or "Span" or "Div" or "Document" or "NonStruct" or "Private"))
+        if (element.Kids.Count == 0 && !EmptyAllowed.Contains(element.MappedType))
         {
             advice.Add(new("3.5", $"The {element.RawType} tag is empty. Only tags that keep a table, list or grouping in shape should be.", element.Id.Number));
         }

@@ -5,7 +5,7 @@
 Run from the repository root:
 
 ```sh
-dotnet run --project src/examples/HyperPdf.Examples.csproj -f net11.0 -- ./artifacts/example-output
+dotnet run --project src/examples/HyperPdfLibrary.Examples.csproj -f net11.0 -- ./artifacts/example-output
 ```
 
 The output directory contains `example.pdf` and `page-1.png`. Omit the directory to run the example without writing either file.

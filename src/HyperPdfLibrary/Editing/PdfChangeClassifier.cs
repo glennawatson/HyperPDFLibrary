@@ -142,6 +142,26 @@ internal sealed class PdfChangeClassifier
         return default;
     }
 
+    /// <summary>Classifies one edited object.</summary>
+    /// <param name="number">The object number.</param>
+    /// <param name="original">The value in the file; null for a new object.</param>
+    /// <param name="current">The value now; null for a deleted object.</param>
+    /// <returns>The kinds.</returns>
+    internal PdfChangeKinds ClassifyObject(int number, PdfValue original, PdfValue current)
+    {
+        if (TryClassifyKnown(number, original, current, out var kinds))
+        {
+            return kinds;
+        }
+
+        if (number == _fieldsArray || (current.IsNull ? original : current).AsDictionary() is not { } dictionary)
+        {
+            return original.IsNull || current.IsNull ? PdfChangeKinds.None : PdfChangeKinds.Other;
+        }
+
+        return ClassifyDictionary(dictionary, original.AsDictionary(), current.AsDictionary());
+    }
+
     /// <summary>Adds a value's object number to a set when it is a reference.</summary>
     /// <param name="set">The set.</param>
     /// <param name="value">The value.</param>
@@ -217,26 +237,6 @@ internal sealed class PdfChangeClassifier
         }
 
         return addedOrDeleted ? PdfChangeKinds.None : PdfChangeKinds.Other;
-    }
-
-    /// <summary>Classifies one edited object.</summary>
-    /// <param name="number">The object number.</param>
-    /// <param name="original">The value in the file; null for a new object.</param>
-    /// <param name="current">The value now; null for a deleted object.</param>
-    /// <returns>The kinds.</returns>
-    private PdfChangeKinds ClassifyObject(int number, PdfValue original, PdfValue current)
-    {
-        if (TryClassifyKnown(number, original, current, out var kinds))
-        {
-            return kinds;
-        }
-
-        if (number == _fieldsArray || (current.IsNull ? original : current).AsDictionary() is not { } dictionary)
-        {
-            return original.IsNull || current.IsNull ? PdfChangeKinds.None : PdfChangeKinds.Other;
-        }
-
-        return ClassifyDictionary(dictionary, original.AsDictionary(), current.AsDictionary());
     }
 
     /// <summary>Classifies an object known by its number: the information dictionary, XMP, catalog, form, annotation lists and content.</summary>

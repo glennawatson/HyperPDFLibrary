@@ -24,7 +24,7 @@ public sealed class PdfNewTextRun
     /// <summary>The prefix of the font resource name.</summary>
     private const string FontPrefix = "EdF";
 
-    /// <summary>The longest line, in bytes, written with a built-in font.</summary>
+    /// <summary>The most WinAnsi characters encoded into one PDF string. Longer lines use one text array.</summary>
     private const int LineBytes = 4096;
 
     /// <summary>The bit of a font's number that makes it bold.</summary>
@@ -100,7 +100,7 @@ public sealed class PdfNewTextRun
             return new(content, text, name, null);
         }
 
-        var embedded = PdfEmbeddedFont.Create(content.Document.Objects, SourceFor(content.Document.Objects, text, font, fallback)!, WholeLine);
+        var embedded = PdfEmbeddedFont.Create(content.Document.Objects, Required.Value(SourceFor(content.Document.Objects, text, font, fallback)), WholeLine);
         PdfPageContentEditing.AddResource(content, KnownName.Font, name, embedded.Resource);
         return new(content, text, name, embedded);
     }
@@ -165,8 +165,24 @@ public sealed class PdfNewTextRun
         var codes = ArrayPool<byte>.Shared.Rent(Math.Min(_text.Length, LineBytes));
         try
         {
-            var count = AppearanceFontMetrics.Encode(_text.AsSpan(0, Math.Min(_text.Length, LineBytes)), codes);
-            builder.ShowText(codes.AsSpan(0, count));
+            if (_text.Length <= LineBytes)
+            {
+                var count = AppearanceFontMetrics.Encode(_text, codes);
+                builder.ShowText(codes.AsSpan(0, count));
+                return;
+            }
+
+            builder.BeginTextArray();
+            var remaining = _text.AsSpan();
+            while (!remaining.IsEmpty)
+            {
+                var length = Math.Min(remaining.Length, LineBytes);
+                var count = AppearanceFontMetrics.Encode(remaining[..length], codes);
+                builder.AddTextArrayString(codes.AsSpan(0, count));
+                remaining = remaining[length..];
+            }
+
+            builder.EndTextArray();
         }
         finally
         {

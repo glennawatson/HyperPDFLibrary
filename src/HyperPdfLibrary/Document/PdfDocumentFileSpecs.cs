@@ -56,10 +56,9 @@ public static class PdfDocumentFileSpecs
             return converted;
         }
 
-        return path.Length > PdfDocumentFileSpecs.DriveSlot && path[PdfDocumentFileSpecs.DriveSlot] == '/' ? string.Concat(
-path.AsSpan(1, 1),
-":",
-converted.AsSpan(PdfDocumentFileSpecs.DriveSlot)) : converted;
+        return path.Length > DriveSlot && path[DriveSlot] == '/' && char.IsAsciiLetter(path[1])
+            ? string.Concat(path.AsSpan(1, 1), ":", converted.AsSpan(DriveSlot))
+            : converted;
     }
 
     /// <summary>Reads a script held as a string or a stream, keeping at most <see cref="MaxScriptLength"/> bytes of a stream.</summary>
@@ -117,10 +116,17 @@ converted.AsSpan(PdfDocumentFileSpecs.DriveSlot)) : converted;
     /// <returns>The action.</returns>
     internal static UriAction ReadUri(PdfDocument document, PdfDictionary action)
     {
-        var uri = action.GetStringBytes(KnownName.URI);
-        var text = Encoding.UTF8.GetString(uri);
-        var hasScheme = uri.IndexOf((byte)':') >= 1;
-        return hasScheme || document.Catalog.GetDictionary(KnownName.URI) is not { } settings ? new(text) : new(Encoding.UTF8.GetString(settings.GetStringBytes(KnownName.Base)) + text);
+        var text = Encoding.UTF8.GetString(action.GetStringBytes(KnownName.URI));
+        var separator = text.IndexOf(':', StringComparison.Ordinal);
+        if ((separator > 0 && Uri.CheckSchemeName(text[..separator])) || document.Catalog.GetDictionary(KnownName.URI) is not { } settings)
+        {
+            return new(text);
+        }
+
+        var baseText = Encoding.UTF8.GetString(settings.GetStringBytes(KnownName.Base));
+        return Uri.TryCreate(baseText, UriKind.Absolute, out var location) && Uri.TryCreate(location, text, out var resolved)
+            ? new(resolved.AbsoluteUri)
+            : new(baseText + text);
     }
 
     /// <summary>Reads a launch action, preferring /F and then the Windows /Win /F.</summary>

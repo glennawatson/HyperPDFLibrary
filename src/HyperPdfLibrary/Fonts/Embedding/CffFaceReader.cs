@@ -106,7 +106,7 @@ internal static class CffFaceReader
     /// <param name="top">The Top DICT's bytes.</param>
     /// <param name="entries">The entries.</param>
     /// <returns>The values.</returns>
-    private static CffTopValues ReadOffsets(ReadOnlySpan<byte> top, List<CffDictEntry> entries)
+    internal static CffTopValues ReadOffsets(ReadOnlySpan<byte> top, List<CffDictEntry> entries)
     {
         var offsets = new CffTopValues();
         foreach (var entry in entries)
@@ -179,7 +179,7 @@ internal static class CffFaceReader
     /// <param name="data">The CFF data.</param>
     /// <param name="arrayOffset">The offset of the FDArray INDEX.</param>
     /// <returns>The Font DICTs.</returns>
-    private static CffFontDict[] ReadFontDicts(ReadOnlySpan<byte> data, int arrayOffset)
+    internal static CffFontDict[] ReadFontDicts(ReadOnlySpan<byte> data, int arrayOffset)
     {
         var index = arrayOffset > 0 ? CffIndex.Read(data, arrayOffset, out _) : default;
         var count = Math.Clamp(index.Count, 1, MaxFontDicts);

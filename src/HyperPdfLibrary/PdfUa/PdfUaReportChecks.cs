@@ -159,8 +159,16 @@ internal static class PdfUaReportChecks
     internal static void Check(PdfDocument document, int part, List<PdfUaFinding> findings, CancellationToken cancellationToken)
     {
         var report = PdfDocumentAccessibility.GetAccessibilityReport(document, cancellationToken);
+        AddFindings(part, report.Findings, findings);
+    }
+
+    /// <summary>Maps only findings covered by the specified PDF/UA part, keeping their original page numbers.</summary>
+    /// <param name="part">The claimed PDF/UA part.</param>
+    /// <param name="reportFindings">The accessibility report's findings.</param>
+    /// <param name="findings">Receives the applicable PDF/UA findings.</param>
+    internal static void AddFindings(int part, IReadOnlyList<PdfAccessibilityFinding> reportFindings, List<PdfUaFinding> findings)
+    {
         var table = part == PdfUaClaim.Part2 ? ByCodePart2 : ByCode;
-        var reportFindings = report.Findings;
         for (var index = 0; index < reportFindings.Count; index++)
         {
             var finding = reportFindings[index];

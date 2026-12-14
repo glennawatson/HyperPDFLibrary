@@ -103,7 +103,7 @@ internal static class PageLabelText
     /// <summary>Determines whether a positive number is written as a run of letters rather than digits.</summary>
     /// <param name="number">The number.</param>
     /// <returns><see langword="true"/> when the run is no longer than the cap.</returns>
-    private static bool FitsLetters(int number) => ((number - 1) / PageLabelText.LetterCount) + 1 <= PageLabelText.MaxLetters;
+    private static bool FitsLetters(int number) => GetLetterLength(number) <= MaxLetters;
 
     /// <summary>Writes a number in a style into a span sized by <see cref="GetNumberLength"/>.</summary>
     /// <param name="destination">The characters to fill.</param>
@@ -204,10 +204,10 @@ internal static class PageLabelText
         PageLabelText.RomanSymbols[(index * PageLabelText.SymbolWidth) + 1] == PageLabelText.NoLetter ? 1 : PageLabelText.SymbolWidth;
 
     /// <summary>Counts the letters of a number in the alphabet styles: a..z, then aa..zz, and so on.</summary>
-    /// <param name="number">The number; zero and negative numbers write nothing.</param>
+    /// <param name="number">The positive page number.</param>
     /// <returns>The letter count.</returns>
     private static int GetLetterLength(int number) =>
-        number <= 0 ? 0 : ((number - 1) / PageLabelText.LetterCount) + 1;
+        ((number - 1) / LetterCount) + 1;
 
     /// <summary>Writes a number in the alphabet styles.</summary>
     /// <param name="destination">The characters to fill, sized by <see cref="GetLetterLength"/>.</param>

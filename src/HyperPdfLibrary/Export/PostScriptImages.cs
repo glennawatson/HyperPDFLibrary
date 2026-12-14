@@ -50,7 +50,7 @@ internal static class PostScriptImages
     /// <returns><see langword="false"/> when the pixels could not be read and nothing was written.</returns>
     internal static bool TryWrite(PostScriptWriter writer, IPdfRenderImage image, bool isMask, bool smooth, ref GraphicsState state)
     {
-        if (image.Width <= 0 || image.Height <= 0)
+        if (image.Width <= 0 || image.Height <= 0 || (long)image.Width * image.Height > Array.MaxLength / (isMask ? 1 : BgraBytes))
         {
             return false;
         }
@@ -73,7 +73,7 @@ internal static class PostScriptImages
             return false;
         }
 
-        var rowBytes = (width + ByteBits - 1) / ByteBits;
+        var rowBytes = ((width - 1) / ByteBits) + 1;
         var bits = new byte[rowBytes * height];
         for (var y = 0; y < height; y++)
         {

@@ -90,10 +90,10 @@ internal static class Code128Encoder
             var check = values.Span[0];
             for (var i = 1; i < values.Count; i++)
             {
-                check += i * values.Span[i];
+                check = (check + ((i % Modulus) * values.Span[i])) % Modulus;
             }
 
-            values.Add(check % Modulus);
+            values.Add(check);
             values.Add(Stop);
             LinearModules modules = default;
             foreach (var value in values.Span)
@@ -119,7 +119,7 @@ internal static class Code128Encoder
         while (position < text.Length)
         {
             var digits = CountDigits(text, position);
-            if (digits >= ShortestDigitRun || (set == 'C' && digits >= DigitPair))
+            if (digits >= ShortestDigitRun)
             {
                 position = AddDigitPairs(ref values, text, position, digits, ref set);
                 continue;
@@ -170,7 +170,7 @@ internal static class Code128Encoder
     /// <returns>The position after the digits that were added.</returns>
     private static int AddDigitPairs(ref Code128Values values, string text, int position, int digits, ref char set)
     {
-        if (set != 'C' && (digits & 1) == 1)
+        if ((digits & 1) == 1)
         {
             // An odd run puts its first digit in the set already in use, or in set B at the start, so the rest pair up.
             if (set == ' ')
@@ -183,12 +183,9 @@ internal static class Code128Encoder
             digits--;
         }
 
-        if (set != 'C')
-        {
-            Switch(ref values, ref set, 'C');
-        }
-
-        var end = position + (digits & ~1);
+        // Each call consumes the entire digit run. A subsequent run starts only after a character in A or B.
+        Switch(ref values, ref set, 'C');
+        var end = position + digits;
         while (position < end)
         {
             values.Add(((text[position] - '0') * Ten) + (text[position + 1] - '0'));

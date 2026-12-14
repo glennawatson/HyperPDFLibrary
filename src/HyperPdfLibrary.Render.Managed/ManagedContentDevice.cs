@@ -97,7 +97,7 @@ internal sealed class ManagedContentDevice : IPictureDevice, IType3GlyphScope
         var shape = new PictureOp(PictureOpKind.Fill, state.Ctm) { Path = path, Flag = evenOdd, Blend = state.BlendMode };
         if (state.Fill.Pattern is { } pattern)
         {
-            AddPatterned(shape, pattern, state.FillAlpha);
+            AddPatterned(shape, path, pattern, state.FillAlpha);
             return;
         }
 
@@ -116,7 +116,7 @@ internal sealed class ManagedContentDevice : IPictureDevice, IType3GlyphScope
         var shape = new PictureOp(PictureOpKind.Stroke, state.Ctm) { Path = path, Stroke = StyleOf(ref state), Blend = state.BlendMode, Flag = state.StrokeAdjustment };
         if (state.Stroke.Pattern is { } pattern)
         {
-            AddPatterned(shape, pattern, state.StrokeAlpha);
+            AddPatterned(shape, path, pattern, state.StrokeAlpha);
             return;
         }
 
@@ -294,9 +294,10 @@ internal sealed class ManagedContentDevice : IPictureDevice, IType3GlyphScope
 
     /// <summary>Records a shape painted with a pattern: the shading's background first, then the shading inside its box.</summary>
     /// <param name="shape">The fill or stroke step, without its paint.</param>
+    /// <param name="path">The outline to clip a mesh to.</param>
     /// <param name="pattern">The pattern.</param>
     /// <param name="alpha">How opaque the paint is.</param>
-    private void AddPatterned(in PictureOp shape, PdfPatternPaint pattern, float alpha)
+    private void AddPatterned(in PictureOp shape, PdfPath path, PdfPatternPaint pattern, float alpha)
     {
         if (pattern.Tile is { Picture: ManagedPicture period } tile)
         {
@@ -317,7 +318,7 @@ internal sealed class ManagedContentDevice : IPictureDevice, IType3GlyphScope
 
         if (shading.IsMesh)
         {
-            AddMeshShape(shape, shading, pattern.Matrix, alpha);
+            AddMeshShape(shape, path, shading, pattern.Matrix, alpha);
             return;
         }
 
@@ -334,16 +335,12 @@ internal sealed class ManagedContentDevice : IPictureDevice, IType3GlyphScope
 
     /// <summary>Records a mesh clipped to both the painted shape and the shading box.</summary>
     /// <param name="shape">The fill or stroke step.</param>
+    /// <param name="path">The filled or stroked outline.</param>
     /// <param name="shading">The mesh shading.</param>
     /// <param name="matrix">The matrix from the shading's space to the picture's space.</param>
     /// <param name="alpha">How opaque the paint is.</param>
-    private void AddMeshShape(in PictureOp shape, PdfShading shading, Matrix3x2 matrix, float alpha)
+    private void AddMeshShape(in PictureOp shape, PdfPath path, PdfShading shading, Matrix3x2 matrix, float alpha)
     {
-        if (shape.Path is not { } path)
-        {
-            return;
-        }
-
         Save();
         if (shape.Kind == PictureOpKind.Stroke)
         {

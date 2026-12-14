@@ -42,6 +42,7 @@ internal static class BrotliRewriter
     /// <param name="plain">The stream's encoded, unencrypted data.</param>
     /// <param name="output">Receives the data to write.</param>
     /// <returns>The dictionary to write.</returns>
+    /// <exception cref="PdfException">An image codec precedes a Brotli filter, so its input cannot be copied without also copying that filter.</exception>
     internal static PdfDictionary Rewrite(PdfDictionary dictionary, ReadOnlySpan<byte> plain, ref PooledBuffer output)
     {
         var filters = dictionary.Get(KnownName.Filter);
@@ -49,7 +50,7 @@ internal static class BrotliRewriter
         var decoded = default(PooledBuffer);
         try
         {
-            var codec = PdfStreamDecoder.Apply(plain, filters, parameters, ref decoded, CancellationToken.None);
+            var codec = PdfStreamDecoder.Apply(plain, filters, parameters, new(null, 0, CancellationToken.None), 0, ref decoded, out var imageIndex);
             var copy = dictionary.Clone();
             _ = copy.Remove(KnownName.Length);
             if (codec == PdfImageCodec.None)
@@ -60,8 +61,8 @@ internal static class BrotliRewriter
                 return copy;
             }
 
+            KeepFrom(copy, filters, parameters, imageIndex);
             output.Write(decoded.WrittenSpan);
-            KeepFrom(copy, filters, parameters, FirstImageCodec(filters));
             return copy;
         }
         finally
@@ -70,32 +71,12 @@ internal static class BrotliRewriter
         }
     }
 
-    /// <summary>Finds the first image codec in a filter chain.</summary>
-    /// <param name="filters">The /Filter value.</param>
-    /// <returns>Its index.</returns>
-    private static int FirstImageCodec(PdfValue filters)
-    {
-        if (filters.AsArray() is not { } array)
-        {
-            return 0;
-        }
-
-        for (var i = 0; i < array.Count; i++)
-        {
-            if (PdfStreamDecoder.ImageCodec(array.GetName(i)) != PdfImageCodec.None)
-            {
-                return i;
-            }
-        }
-
-        return 0;
-    }
-
     /// <summary>Keeps the filters and parameters from an index onwards.</summary>
     /// <param name="copy">The dictionary to update.</param>
     /// <param name="filters">The original /Filter value.</param>
     /// <param name="parameters">The original /DecodeParms value.</param>
     /// <param name="start">The first filter to keep.</param>
+    /// <exception cref="PdfException">The filters to keep include Brotli.</exception>
     private static void KeepFrom(PdfDictionary copy, PdfValue filters, PdfValue parameters, int start)
     {
         if (filters.AsArray() is not { } names)
@@ -106,7 +87,13 @@ internal static class BrotliRewriter
         var keptNames = new PdfArray(copy.Owner, names.Count - start);
         for (var i = start; i < names.Count; i++)
         {
-            keptNames.Add(PdfValue.FromName(names.GetName(i)));
+            var name = names.GetName(i);
+            if (name.Is(KnownName.BrotliDecode))
+            {
+                throw new PdfException(PdfError.Format, "A Brotli filter after an image codec cannot be rewritten without decoding the image.");
+            }
+
+            keptNames.Add(PdfValue.FromName(name));
         }
 
         copy.Set(KnownName.Filter, keptNames.Count == 1 ? keptNames.Get(0) : PdfValue.FromArray(keptNames));
@@ -119,7 +106,7 @@ internal static class BrotliRewriter
         var keptParms = new PdfArray(copy.Owner, names.Count - start);
         for (var i = start; i < names.Count; i++)
         {
-            keptParms.Add(i < parms.Count ? parms.Get(i) : PdfValue.Null);
+            keptParms.Add(parms.Get(i));
         }
 
         copy.Set(KnownName.DecodeParms, keptParms.Count == 1 ? keptParms.Get(0) : PdfValue.FromArray(keptParms));

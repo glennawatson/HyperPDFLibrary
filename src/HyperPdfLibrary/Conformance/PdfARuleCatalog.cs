@@ -25,7 +25,7 @@ internal static class PdfARuleCatalog
     private static readonly string[] LevelCodes = ["1B", "1A", "2B", "2U", "2A", "3B", "3U", "3A", "4", "4E", "4F"];
 
     /// <summary>The parsed table.</summary>
-    private static readonly PdfARuleTable Table = Load();
+    private static readonly PdfARuleTable Table = Load(typeof(PdfARuleCatalog).Assembly.GetManifestResourceStream(ResourceName));
 
     /// <summary>Gets the rules a level applies, in table order.</summary>
     /// <param name="level">The level.</param>
@@ -39,14 +39,30 @@ internal static class PdfARuleCatalog
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static string Describe(PdfARule rule) => Table.Descriptions[(int)rule];
 
-    /// <summary>Reads the embedded table.</summary>
+    /// <summary>Gets the prohibition on encryption, which applies to every PDF/A level.</summary>
+    /// <param name="rules">The rule references for one level.</param>
+    /// <returns>The reference used to report encrypted output.</returns>
+    /// <exception cref="InvalidDataException">The rule table omits the encryption rule.</exception>
+    internal static PdfARuleReference EncryptionReference(ReadOnlySpan<PdfARuleReference> rules)
+    {
+        foreach (var rule in rules)
+        {
+            if (rule.Rule == PdfARule.Encryption)
+            {
+                return rule;
+            }
+        }
+
+        throw new InvalidDataException("The PDF/A rule table has no encryption rule for this level.");
+    }
+
+    /// <summary>Reads and closes a PDF/A rule table stream.</summary>
+    /// <param name="resource">The table, or null when the embedded resource is missing.</param>
     /// <returns>The table.</returns>
     /// <exception cref="InvalidDataException">The table is missing or malformed.</exception>
-    private static PdfARuleTable Load()
+    internal static PdfARuleTable Load(Stream? resource)
     {
-        using var stream = typeof(PdfARuleCatalog).Assembly.GetManifestResourceStream(ResourceName)
-            ?? throw new InvalidDataException("The PDF/A rule table is missing from the library.");
-        using var reader = new StreamReader(stream);
+        using var reader = new StreamReader(resource ?? throw new InvalidDataException("The PDF/A rule table is missing from the library."));
         var descriptions = new List<string>();
         var byLevel = new List<PdfARuleReference>[LevelCodes.Length];
         for (var i = 0; i < byLevel.Length; i++)

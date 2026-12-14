@@ -8,11 +8,11 @@
 using System.Diagnostics;
 using System.Text.Json;
 
-namespace HyperPdf.Scripts;
+namespace HyperPdfLibrary.Tools;
 
 /// <summary>
 /// Checks out the PDF/A folders of veraPDF's PDF/A test files (CC BY 4.0) at the commit <c>src/verapdf.json</c> pins, for the
-/// test that compares HyperPdf's PDF/A validator with veraPDF's recorded results. It uses a sparse, blob-less git clone,
+/// test that compares HyperPdfLibrary's PDF/A validator with veraPDF's recorded results. It uses a sparse, blob-less git clone,
 /// so only the PDF/A files are downloaded, and reuses a checkout already at the pinned commit.
 /// </summary>
 internal static class FetchVeraPdfTestFiles

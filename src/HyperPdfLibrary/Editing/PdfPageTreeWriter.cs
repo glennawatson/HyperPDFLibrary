@@ -50,7 +50,7 @@ internal static class PdfPageTreeWriter
             ReplaceCatalog(transaction, store, catalog);
         }
 
-        var root = oldRoot?.Clone() ?? new PdfDictionary(store);
+        var root = oldRoot is null ? new PdfDictionary(store) : oldRoot.Clone();
         var pushFromRoot = HasInheritable(root);
 
         // Old nodes that pass nothing down can be taken by new nodes, so the pages under them keep their /Parent.
@@ -69,7 +69,7 @@ internal static class PdfPageTreeWriter
 
         transaction.Replace(rootId, PdfValue.FromDictionary(root));
         DeleteUntaken(transaction, walk);
-        return AllPages(entries) ? entries : null;
+        return Array.TrueForAll(entries, static entry => entry.Id.IsValid) ? entries : null;
     }
 
     /// <summary>
@@ -171,7 +171,7 @@ internal static class PdfPageTreeWriter
         }
 
         var parent = page.GetRaw(KnownName.Parent).AsReference();
-        if (parent.IsValid && parent.Number == rootId.Number && !pushFromRoot)
+        if (kid.IsReference && parent == rootId && !pushFromRoot)
         {
             return kid;
         }
@@ -189,7 +189,8 @@ internal static class PdfPageTreeWriter
         var id = kid.AsReference();
         if (!id.IsValid)
         {
-            return PdfValue.FromDictionary(copy);
+            // A page read from a direct dictionary still needs an indirect reference in the written Kids array.
+            return PdfValue.FromReference(transaction.Add(PdfValue.FromDictionary(copy)));
         }
 
         transaction.Replace(id, PdfValue.FromDictionary(copy));
@@ -296,7 +297,7 @@ internal static class PdfPageTreeWriter
             if (isPage)
             {
                 // Every attribute the page inherited is now on the page, and the new nodes carry none.
-                entries[i] = kid.IsReference ? new(kid.AsReference(), null, 0) : new(default, kid.AsDictionary(), 0);
+                entries[i] = new(kid.AsReference(), null, 0);
             }
         }
     }
@@ -334,22 +335,6 @@ internal static class PdfPageTreeWriter
                 transaction.Delete(node);
             }
         }
-    }
-
-    /// <summary>Tells whether every kid written was a page dictionary.</summary>
-    /// <param name="entries">The entries.</param>
-    /// <returns><see langword="true"/> when each entry names a page.</returns>
-    private static bool AllPages(ReadOnlySpan<PdfPageEntry> entries)
-    {
-        foreach (var entry in entries)
-        {
-            if (!entry.Id.IsValid && entry.Direct is null)
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     /// <summary>Takes the old node that is the /Parent of most of a run of pages, when no new node has taken it yet.</summary>

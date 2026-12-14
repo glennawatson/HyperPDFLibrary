@@ -93,6 +93,11 @@ public sealed class PdfDrawingServicesTests
         }
     }
 
+    /// <summary>Creates a face that returns the supplied glyph and inherits the default table lookup.</summary>
+    /// <param name="glyph">The glyph identifier.</param>
+    /// <returns>The owned test face.</returns>
+    internal static IPdfFontFace CreateFace(int glyph) => new DistinctFontFace(glyph);
+
     /// <summary>Gets the test image stream.</summary>
     /// <param name="document">The document.</param>
     /// <returns>The stream.</returns>

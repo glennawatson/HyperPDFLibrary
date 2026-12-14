@@ -56,6 +56,21 @@ internal static class PdfSignatureHistory
         }
     }
 
+    /// <summary>Adds current fields without replacing the permissions or locks of an already retained signed snapshot.</summary>
+    /// <param name="result">Historical signed fields.</param>
+    /// <param name="details">The current fields.</param>
+    internal static void AddCurrent(List<PdfSignatureDetails> result, ReadOnlySpan<PdfSignatureDetails> details)
+    {
+        foreach (var detail in details)
+        {
+            var retained = detail.IsSigned ? Contains(result, detail.Field) : HasSignedField(result, detail.FieldName);
+            if (!retained)
+            {
+                Append(result, detail);
+            }
+        }
+    }
+
     /// <summary>Clears signature references before returning bounded scratch to the document.</summary>
     /// <param name="store">The document's objects.</param>
     /// <param name="details">The reusable list.</param>
@@ -95,22 +110,6 @@ internal static class PdfSignatureHistory
             {
                 Append(result, detail);
             }
-        }
-    }
-
-    /// <summary>Adds current fields without replacing the permissions or locks of an already retained signed snapshot.</summary>
-    /// <param name="result">Historical signed fields.</param>
-    /// <param name="details">The current fields.</param>
-    private static void AddCurrent(List<PdfSignatureDetails> result, ReadOnlySpan<PdfSignatureDetails> details)
-    {
-        foreach (var detail in details)
-        {
-            if ((detail.IsSigned && Contains(result, detail.Field)) || (!detail.IsSigned && HasSignedField(result, detail.FieldName)))
-            {
-                continue;
-            }
-
-            Append(result, detail);
         }
     }
 

@@ -160,7 +160,7 @@ internal static class FontFactsReader
         var head = font.Table(SfntTags.Head);
         var maxp = font.Table(SfntTags.Maxp);
         var units = FontBytes.U16(head, HeadUnitsPerEm);
-        if (head.Length < HeadSize || maxp.Length <= MaxpGlyphs || units is < MinUnitsPerEm or > MaxUnitsPerEm)
+        if (head.Length < HeadSize || maxp.Length < MaxpGlyphs + FontBytes.U16Size || units is < MinUnitsPerEm or > MaxUnitsPerEm)
         {
             refusal = "The font has no valid 'head' and 'maxp' tables.";
             return false;
@@ -184,7 +184,7 @@ internal static class FontFactsReader
             CapHeight(hhea, os2),
             ReadItalicAngle(font.Table(SfntTags.Post)),
             Weight(os2, style),
-            os2.Length > Os2EmbeddingFlags + 1 ? FontBytes.U16(os2, Os2EmbeddingFlags) : 0,
+            FontBytes.U16(os2, Os2EmbeddingFlags),
             style,
             SfntNames.ToPostScriptName(SfntNames.Find(name, SfntNames.PostScriptId), family),
             family);
@@ -215,7 +215,7 @@ internal static class FontFactsReader
         var style = ReadSlant(head, os2);
         var post = font.Table(SfntTags.Post);
         style |= post.Length >= PostSize && FontBytes.U32(post, PostFixedPitch) != 0 ? FaceStyleFlags.FixedPitch : FaceStyleFlags.None;
-        var familyClass = os2.Length > Os2FamilyClass + 1 ? FontBytes.U16(os2, Os2FamilyClass) >> FamilyClassShift : 0;
+        var familyClass = FontBytes.U16(os2, Os2FamilyClass) >> FamilyClassShift;
         style |= familyClass is >= FirstSerifClass and <= LastSerifClass ? FaceStyleFlags.Serif : FaceStyleFlags.None;
         style |= HasUnicodeCmap(font.Table(SfntTags.Cmap)) ? FaceStyleFlags.UnicodeCmap : FaceStyleFlags.None;
         return style;
@@ -228,7 +228,7 @@ internal static class FontFactsReader
     private static FaceStyleFlags ReadSlant(ReadOnlySpan<byte> head, ReadOnlySpan<byte> os2)
     {
         var mac = FontBytes.U16(head, HeadMacStyle);
-        var selection = os2.Length > Os2Selection + 1 ? FontBytes.U16(os2, Os2Selection) : 0;
+        var selection = FontBytes.U16(os2, Os2Selection);
         var style = (mac & MacBold) != 0 || (selection & SelectionBold) != 0 ? FaceStyleFlags.Bold : FaceStyleFlags.None;
         return style | ((mac & MacItalic) != 0 || (selection & SelectionItalic) != 0 ? FaceStyleFlags.Italic : FaceStyleFlags.None);
     }
@@ -238,7 +238,7 @@ internal static class FontFactsReader
     /// <returns><see langword="true"/> when one is listed.</returns>
     private static bool HasUnicodeCmap(ReadOnlySpan<byte> cmap)
     {
-        var count = FontBytes.U16(cmap, CmapCount);
+        var count = Math.Min(FontBytes.U16(cmap, CmapCount), Math.Max(0, cmap.Length - CmapHeader) / CmapRecord);
         for (var i = 0; i < count; i++)
         {
             var record = CmapHeader + (i * CmapRecord);
@@ -259,7 +259,7 @@ internal static class FontFactsReader
     /// <returns>The ascent.</returns>
     private static int Ascent(ReadOnlySpan<byte> hhea, ReadOnlySpan<byte> os2)
     {
-        var typo = os2.Length > Os2TypoAscender + 1 ? FontBytes.S16(os2, Os2TypoAscender) : 0;
+        var typo = FontBytes.S16(os2, Os2TypoAscender);
         var win = os2.Length >= Os2WinSize ? FontBytes.U16(os2, Os2WinAscent) : 0;
         var header = FontBytes.S16(hhea, HheaAscender);
         return UsesTypoMetrics(os2) && typo != 0 ? typo : FirstNonZero(header, typo, win);
@@ -271,7 +271,7 @@ internal static class FontFactsReader
     /// <returns>The descent.</returns>
     private static int Descent(ReadOnlySpan<byte> hhea, ReadOnlySpan<byte> os2)
     {
-        var typo = os2.Length > Os2TypoDescender + 1 ? FontBytes.S16(os2, Os2TypoDescender) : 0;
+        var typo = FontBytes.S16(os2, Os2TypoDescender);
         var win = os2.Length >= Os2WinSize ? -FontBytes.U16(os2, Os2WinDescent) : 0;
         var header = FontBytes.S16(hhea, HheaDescender);
         return UsesTypoMetrics(os2) && typo != 0 ? typo : FirstNonZero(header, typo, win);
@@ -291,7 +291,7 @@ internal static class FontFactsReader
     /// <param name="os2">The /OS/2 table.</param>
     /// <returns><see langword="true"/> when the selection bit is set.</returns>
     private static bool UsesTypoMetrics(ReadOnlySpan<byte> os2) =>
-        os2.Length > Os2Selection + 1 && (FontBytes.U16(os2, Os2Selection) & SelectionTypoMetrics) != 0;
+        (FontBytes.U16(os2, Os2Selection) & SelectionTypoMetrics) != 0;
 
     /// <summary>Gets the first of three values that is not zero.</summary>
     /// <param name="first">The first value.</param>

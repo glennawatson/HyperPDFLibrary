@@ -84,16 +84,6 @@ internal sealed class PdfCarryContext
         holder.Set(key, PdfValue.FromDictionary(value));
     }
 
-    /// <summary>Adds a new indirect object.</summary>
-    /// <param name="value">The value.</param>
-    /// <returns>A reference to it.</returns>
-    internal PdfValue AddObject(PdfValue value)
-    {
-        var id = Sink.Reserve();
-        Sink.Set(id, value);
-        return PdfValue.FromReference(id);
-    }
-
     /// <summary>Writes the working copies back to the target.</summary>
     internal void Flush()
     {

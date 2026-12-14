@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using HyperPdfLibrary.IO;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Forms;
 
@@ -30,8 +31,8 @@ internal ref struct IntSet
 
         var insert = ~at;
         _ = PooledArrays.EnsureRoom(ref _items, Count, clear: false);
-        Array.Copy(_items!, insert, _items!, insert + 1, Count - insert);
-        _items![insert] = value;
+        Array.Copy(Required.Value(_items), insert, Required.Value(_items), insert + 1, Count - insert);
+        Required.Value(_items)[insert] = value;
         Count++;
         return true;
     }

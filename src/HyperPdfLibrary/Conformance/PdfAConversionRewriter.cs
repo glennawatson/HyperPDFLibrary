@@ -80,6 +80,22 @@ internal static class PdfAConversionRewriter
         store.Catalog = catalog;
     }
 
+    /// <summary>Rewrites a value and the dictionaries and arrays directly inside it.</summary>
+    /// <typeparam name="TState">The fix's state.</typeparam>
+    /// <param name="rewrite">The fix and its state.</param>
+    /// <param name="value">The value.</param>
+    /// <param name="depth">The nesting depth.</param>
+    /// <returns>The value, or a changed copy.</returns>
+    internal static PdfValue RewriteValue<TState>(PdfAConversionRewrite<TState> rewrite, PdfValue value, int depth) => depth > PdfLimits.MaxNesting
+        ? value
+        : value.Kind switch
+        {
+            PdfKind.Dictionary => PdfValue.FromDictionary(RewriteDictionary(rewrite, value.RequireDictionary(), depth)),
+            PdfKind.Stream => RewriteStream(rewrite, value.RequireStream(), depth),
+            PdfKind.Array => PdfValue.FromArray(RewriteArray(rewrite, value.RequireArray(), depth)),
+            _ => value,
+        };
+
     /// <summary>Points the store's catalog at the edited catalog object.</summary>
     /// <param name="store">The working copy's objects.</param>
     private static void RefreshCatalog(PdfObjectStore store)
@@ -96,22 +112,6 @@ internal static class PdfAConversionRewriter
     /// <returns><see langword="true"/> when nothing changed.</returns>
     private static bool IsSame(PdfValue rewritten, PdfValue value) =>
         ReferenceEquals(rewritten.AsDictionary(), value.AsDictionary()) && ReferenceEquals(rewritten.AsArray(), value.AsArray());
-
-    /// <summary>Rewrites a value and the dictionaries and arrays directly inside it.</summary>
-    /// <typeparam name="TState">The fix's state.</typeparam>
-    /// <param name="rewrite">The fix and its state.</param>
-    /// <param name="value">The value.</param>
-    /// <param name="depth">The nesting depth.</param>
-    /// <returns>The value, or a changed copy.</returns>
-    private static PdfValue RewriteValue<TState>(PdfAConversionRewrite<TState> rewrite, PdfValue value, int depth) => depth > PdfLimits.MaxNesting
-        ? value
-        : value.Kind switch
-        {
-            PdfKind.Dictionary => PdfValue.FromDictionary(RewriteDictionary(rewrite, value.AsDictionary()!, depth)),
-            PdfKind.Stream => RewriteStream(rewrite, value.AsStream()!, depth),
-            PdfKind.Array => PdfValue.FromArray(RewriteArray(rewrite, value.AsArray()!, depth)),
-            _ => value,
-        };
 
     /// <summary>Rewrites a stream's dictionary, keeping its data.</summary>
     /// <typeparam name="TState">The fix's state.</typeparam>

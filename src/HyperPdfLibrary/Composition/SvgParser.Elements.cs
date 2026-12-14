@@ -5,6 +5,7 @@
 using System.Numerics;
 using System.Text;
 using System.Xml.Linq;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Composition;
 
@@ -113,6 +114,8 @@ internal sealed partial class SvgParser
             return;
         }
 
+        _drawBudget--;
+        SpendOn(element);
         var style = ApplyStyle(parentStyle, element);
         if (!style.Visible)
         {
@@ -191,6 +194,7 @@ internal sealed partial class SvgParser
         var moved = Matrix3x2.CreateTranslation(Length(element, "x", _viewWidth), Length(element, "y", _viewHeight)) * transform;
         if (target.Name.LocalName == "symbol")
         {
+            SpendOn(target);
             VisitChildren(target, ApplyStyle(style, target), moved, clips, depth + 1);
             return;
         }
@@ -212,6 +216,8 @@ internal sealed partial class SvgParser
             return;
         }
 
+        Spend(segments.Count);
+
         var fill = ResolvePaint(style.Fill, style);
         var stroke = ResolvePaint(style.Stroke, style);
         if (segments.Count == 0 || (fill.Kind == SvgPaintKind.None && stroke.Kind == SvgPaintKind.None))
@@ -219,6 +225,7 @@ internal sealed partial class SvgParser
             return;
         }
 
+        SpendOnDrawing(clips, fill, style.Dashes);
         var outline = new SvgStroke(style.StrokeWidth, style.Cap, style.Join, style.MiterLimit, style.Dashes, style.DashOffset);
         var opacity = style.GroupOpacity;
         _items.Add(new SvgShape(transform, clips, style.FillOpacity * opacity, style.StrokeOpacity * opacity, segments, fill, style.EvenOdd, stroke, outline));
@@ -334,6 +341,7 @@ internal sealed partial class SvgParser
             }
         }
 
+        Spend(text.Length);
         var content = string.Join(' ', text.ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         var fill = ResolvePaint(style.Fill, style);
         if (content.Length == 0 || fill.Kind == SvgPaintKind.None)
@@ -341,9 +349,10 @@ internal sealed partial class SvgParser
             return;
         }
 
-        var color = fill.Kind == SvgPaintKind.Color ? fill.Color : fill.Gradient!.Stops[0].Color;
+        var color = fill.Kind == SvgPaintKind.Color ? fill.Color : Required.Value(fill.Gradient).Stops[0].Color;
         var position = new Vector2(FirstNumber(element, "x"), FirstNumber(element, "y"));
         var opacity = style.FillOpacity * style.GroupOpacity;
+        SpendOnDrawing(clips, fill, []);
         _items.Add(new SvgText(transform, clips, opacity, opacity, content, position, style.FontSize, style.Family, style.Bold, style.Italic, style.Anchor, color));
     }
 

@@ -4,6 +4,7 @@
 
 using HyperPdfLibrary.Annotations;
 using HyperPdfLibrary.Document;
+using HyperPdfLibrary.Editing;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.PageObjects;
 
@@ -12,19 +13,17 @@ namespace HyperPdfLibrary.Redaction;
 /// <summary>Removes the redact annotations of a page, and the annotations, links and form fields that lie under the redacted areas.</summary>
 internal static class AnnotationRedactor
 {
-    /// <summary>The most levels of parent fields followed.</summary>
-    private const int MaxFieldDepth = 32;
-
     /// <summary>The slack, in points, given to flat annotation rectangles.</summary>
     private const float Slack = 0.25F;
 
     /// <summary>Applies the annotation mode to a page and removes its redact annotations.</summary>
+    /// <param name="transaction">The edit that owns the form and page changes.</param>
     /// <param name="document">The document.</param>
     /// <param name="pageIndex">The zero based page index.</param>
     /// <param name="regions">The areas in user space.</param>
     /// <param name="mode">What to do with annotations the areas touch.</param>
     /// <param name="tally">Receives the counts.</param>
-    internal static void Run(PdfDocument document, int pageIndex, PdfRectangle[] regions, PdfRedactionAnnotationMode mode, RedactionTally tally)
+    internal static void Run(PdfEditTransaction transaction, PdfDocument document, int pageIndex, PdfRectangle[] regions, PdfRedactionAnnotationMode mode, RedactionTally tally)
     {
         var store = document.Objects;
         var page = PdfDocumentPages.GetPage(document, pageIndex);
@@ -52,7 +51,7 @@ internal static class AnnotationRedactor
                 continue;
             }
 
-            DetachField(store, annotations.GetDictionary(i), annotations.GetRaw(i).AsReference());
+            DetachField(transaction, store, annotations.RequireDictionary(i), annotations.GetRaw(i).AsReference());
         }
 
         if (kept.Count != annotations.Count)
@@ -167,43 +166,47 @@ internal static class AnnotationRedactor
         || removedIds.Contains(annotation.GetRaw(KnownName.IRT).AsReference().Number);
 
     /// <summary>Takes a removed widget's form field out of the form, so the field's value does not stay behind.</summary>
+    /// <param name="transaction">The form edit.</param>
     /// <param name="store">The document's objects.</param>
     /// <param name="annotation">The removed annotation.</param>
     /// <param name="id">Its object id, or an invalid id for an inline annotation.</param>
-    private static void DetachField(PdfObjectStore store, PdfDictionary? annotation, PdfObjectId id)
+    private static void DetachField(PdfEditTransaction transaction, PdfObjectStore store, PdfDictionary annotation, PdfObjectId id)
     {
-        if (annotation is null || !id.IsValid || !annotation.IsName(KnownName.Subtype, KnownName.Widget))
+        if (!id.IsValid || !annotation.IsName(KnownName.Subtype, KnownName.Widget))
         {
             return;
         }
 
-        var current = id;
-        for (var depth = 0; depth < MaxFieldDepth; depth++)
+        var visited = new HashSet<PdfObjectId>();
+        while (visited.Add(id))
         {
-            var parentId = StoreReading.GetDictionary(store, current)?.GetRaw(KnownName.Parent).AsReference() ?? default;
+            var parentId = annotation.GetRaw(KnownName.Parent).AsReference();
             if (!parentId.IsValid)
             {
-                RemoveFromFields(store, current);
-                return;
+                break;
             }
 
-            if (!RemoveFromKids(store, parentId, current))
+            if (StoreReading.GetDictionary(store, parentId) is not { } parent || !RemoveFromKids(store, parentId, parent, id))
             {
-                return;
+                break;
             }
 
-            current = parentId;
+            id = parentId;
+            annotation = parent;
         }
+
+        RemoveFromFields(transaction, store, visited);
     }
 
     /// <summary>Removes a child from a field's /Kids.</summary>
     /// <param name="store">The document's objects.</param>
     /// <param name="parentId">The parent field.</param>
+    /// <param name="parent">Its dictionary.</param>
     /// <param name="childId">The child.</param>
     /// <returns><see langword="true"/> when the parent has no children left, so it goes too.</returns>
-    private static bool RemoveFromKids(PdfObjectStore store, PdfObjectId parentId, PdfObjectId childId)
+    private static bool RemoveFromKids(PdfObjectStore store, PdfObjectId parentId, PdfDictionary parent, PdfObjectId childId)
     {
-        if (StoreReading.GetDictionary(store, parentId) is not { } parent || parent.GetArray(KnownName.Kids) is not { } kids)
+        if (parent.GetArray(KnownName.Kids) is not { } kids)
         {
             return false;
         }
@@ -223,10 +226,11 @@ internal static class AnnotationRedactor
         return remaining.Count == 0;
     }
 
-    /// <summary>Removes a top-level field from the AcroForm's /Fields.</summary>
+    /// <summary>Removes detached fields listed as roots, including any members of an empty parent cycle.</summary>
+    /// <param name="transaction">The form edit.</param>
     /// <param name="store">The document's objects.</param>
-    /// <param name="fieldId">The field.</param>
-    private static void RemoveFromFields(PdfObjectStore store, PdfObjectId fieldId)
+    /// <param name="detached">The detached widget and its empty ancestors.</param>
+    private static void RemoveFromFields(PdfEditTransaction transaction, PdfObjectStore store, HashSet<PdfObjectId> detached)
     {
         if (store.Catalog.GetDictionary(KnownName.AcroForm) is not { } form || form.GetArray(KnownName.Fields) is not { } fields)
         {
@@ -236,10 +240,15 @@ internal static class AnnotationRedactor
         var remaining = new PdfArray(store, fields.Count);
         foreach (var item in fields.Items)
         {
-            if (item.AsReference() != fieldId)
+            if (!detached.Contains(item.AsReference()))
             {
                 remaining.Add(item);
             }
+        }
+
+        if (remaining.Count == fields.Count)
+        {
+            return;
         }
 
         var copy = form.Clone();
@@ -253,6 +262,6 @@ internal static class AnnotationRedactor
 
         var catalog = store.Catalog.Clone();
         catalog.Set(KnownName.AcroForm, PdfValue.FromDictionary(copy));
-        StoreEditing.Replace(store, store.Trailer.GetRaw(KnownName.Root).AsReference(), PdfValue.FromDictionary(catalog));
+        PdfPageTreeWriter.ReplaceCatalog(transaction, store, catalog);
     }
 }
