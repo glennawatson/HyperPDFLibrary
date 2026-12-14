@@ -127,8 +127,14 @@ internal static class PdfAConversionAppearances
     private static PdfValue FixSingle(PdfObjectStore store, PdfValue normal, PdfDictionary annotation, PdfAConversionAnnotationTally tally)
     {
         var resolved = StoreReading.Resolve(store, normal);
-        if (resolved.AsStream() is not null || resolved.AsDictionary() is not { } states)
+        if (resolved.AsStream() is not null)
         {
+            return normal;
+        }
+
+        if (resolved.AsDictionary() is not { } states)
+        {
+            tally.MissingAppearances++;
             return normal;
         }
 

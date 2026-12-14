@@ -20,4 +20,7 @@ internal sealed class PdfPageDescription
 
     /// <summary>Gets the numbers of the indirect <c>/Contents</c> arrays and resource dictionaries that hold them.</summary>
     internal HashSet<int> Containers { get; } = [];
+
+    /// <summary>Gets the indirect objects already visited as XObjects, rather than only as content or other resources.</summary>
+    internal HashSet<int> VisitedXObjects { get; } = [];
 }

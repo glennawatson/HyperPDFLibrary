@@ -39,7 +39,7 @@ internal static class DocumentPartWriter
                 leaf.Metadata = part.Metadata;
             }
 
-            leaf!.Pages.Add(offset + page.Number - 1);
+            Required.Value(leaf).Pages.Add(offset + page.Number - 1);
         }
 
         if (root.Children.Count == 0)

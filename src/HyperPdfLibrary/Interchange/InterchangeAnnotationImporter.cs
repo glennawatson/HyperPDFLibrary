@@ -82,7 +82,7 @@ internal static class InterchangeAnnotationImporter
     /// <returns>The object id of the annotation.</returns>
     private static PdfObjectId Place(PdfInterchangeAnnotation source, PdfPage page, PdfDictionary dictionary, Dictionary<NameKey, int> existing, Dictionary<int, PageBatch> batches, out bool replaced)
     {
-        var store = dictionary.Owner!;
+        var store = dictionary.RequireOwner();
         replaced = false;
         if (source.Name is { } name && existing.TryGetValue(new(source.Page, name), out var index))
         {
@@ -123,7 +123,7 @@ internal static class InterchangeAnnotationImporter
                 continue;
             }
 
-            var dictionary = StoreReading.GetDictionary(store, item.Id)!.Clone();
+            var dictionary = StoreReading.RequireDictionary(store, item.Id).Clone();
             if (parent.IsValid)
             {
                 InterchangeAnnotationBuilder.LinkReply(dictionary, parent, item.Source.ReplyType, store.Names);

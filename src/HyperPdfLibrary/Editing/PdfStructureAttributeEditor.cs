@@ -184,7 +184,7 @@ internal static class PdfStructureAttributeEditor
         var index = IndexOfOwner(copy, target.Owner);
         if (index >= 0)
         {
-            copy.Insert(index, PdfValue.FromDictionary(WithValue(copy.GetDictionary(index)!, target.Key, value)));
+            copy.Insert(index, PdfValue.FromDictionary(WithValue(copy.RequireDictionary(index), target.Key, value)));
             copy.RemoveAt(index + 1);
         }
         else if (value is { } added)

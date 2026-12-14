@@ -62,14 +62,11 @@ internal ref struct CffDictReader(ReadOnlySpan<byte> dict, Span<double> operands
     /// <summary>The nibble for a decimal point.</summary>
     private const int NibblePoint = 0xA;
 
-    /// <summary>The nibble for a positive exponent.</summary>
-    private const int NibbleExponent = 0xB;
-
     /// <summary>The nibble for a negative exponent.</summary>
     private const int NibbleNegativeExponent = 0xC;
 
-    /// <summary>The nibble for a minus sign.</summary>
-    private const int NibbleMinus = 0xE;
+    /// <summary>The nibble with no defined meaning, skipped in a real number.</summary>
+    private const int NibbleReserved = 0xD;
 
     /// <summary>The nibble that ends the number.</summary>
     private const int NibbleEnd = 0xF;
@@ -107,7 +104,12 @@ internal ref struct CffDictReader(ReadOnlySpan<byte> dict, Span<double> operands
                 op = b;
                 if (b == Escape)
                 {
-                    op = (Escape << EscapeShift) | FontBytes.U8(_dict, _position);
+                    if (_position == _dict.Length)
+                    {
+                        break;
+                    }
+
+                    op = (Escape << EscapeShift) | _dict[_position];
                     _position++;
                 }
 
@@ -138,9 +140,16 @@ internal ref struct CffDictReader(ReadOnlySpan<byte> dict, Span<double> operands
     /// <returns><see langword="true"/> when the nibble ends the number.</returns>
     private static bool AppendNibble(int nibble, Span<byte> text, ref int length)
     {
-        if (nibble == NibbleEnd || length + MaxNibbleText > text.Length)
+        if (nibble == NibbleEnd)
         {
             return true;
+        }
+
+        if (length + MaxNibbleText > text.Length)
+        {
+            // The number no longer fits, but its remaining digits still belong to this operand.
+            length = text.Length + 1;
+            return false;
         }
 
         if (nibble < NibblePoint)
@@ -150,17 +159,18 @@ internal ref struct CffDictReader(ReadOnlySpan<byte> dict, Span<double> operands
             return false;
         }
 
-        var piece = nibble switch
+        if (nibble != NibbleReserved)
         {
-            NibblePoint => "."u8,
-            NibbleExponent => "E"u8,
-            NibbleNegativeExponent => "E-"u8,
-            NibbleMinus => "-"u8,
-            _ => [],
-        };
+            // Nibbles A through E denote a point, E, E-, a reserved nibble and a minus sign.
+            text[length] = ".EE -"u8[nibble - NibblePoint];
+            length++;
+            if (nibble == NibbleNegativeExponent)
+            {
+                text[length] = (byte)'-';
+                length++;
+            }
+        }
 
-        piece.CopyTo(text[length..]);
-        length += piece.Length;
         return false;
     }
 
@@ -245,6 +255,6 @@ internal ref struct CffDictReader(ReadOnlySpan<byte> dict, Span<double> operands
             ended = AppendNibble(b >> NibbleBits, text, ref length) || AppendNibble(b & NibbleMask, text, ref length);
         }
 
-        return double.TryParse(text[..length], NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : 0;
+        return length <= text.Length && double.TryParse(text[..length], NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : 0;
     }
 }

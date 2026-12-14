@@ -13,7 +13,7 @@ namespace HyperPdfLibrary.Tests.Conformance.VeraPdf;
 internal static class PdfAOutputs
 {
     /// <summary>The title every edited output gets.</summary>
-    internal const string EditedTitle = "Edited by HyperPdf: PDF/A output";
+    internal const string EditedTitle = "Edited by HyperPdfLibrary: PDF/A output";
 
     /// <summary>The name of the output saved without edits.</summary>
     internal const string Unedited = "unedited";

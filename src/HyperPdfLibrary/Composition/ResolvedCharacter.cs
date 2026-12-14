@@ -3,7 +3,9 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Creation;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Composition;
 
@@ -47,8 +49,9 @@ internal sealed record ResolvedCharacter(
 
     /// <summary>Gets the typeface, which drawing text needs.</summary>
     /// <returns>The typeface.</returns>
-    /// <exception cref="InvalidOperationException">The formatting has no typeface.</exception>
-    internal PdfFontFamily GetFamily() => Family ?? throw new InvalidOperationException("Text has no typeface.");
+    /// <exception cref="PdfException">The formatting has no typeface; a resolved style always has one.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal PdfFontFamily GetFamily() => Required.Value(Family);
 
     /// <summary>Lays the typeface, size and weight of a format over this one.</summary>
     /// <param name="over">The format.</param>

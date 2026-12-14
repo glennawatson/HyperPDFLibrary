@@ -4,6 +4,7 @@
 
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using HyperPdfLibrary.Objects;
@@ -191,7 +192,18 @@ internal static class PdfPasswordAlgorithms
     /// <param name="userData">The first 48 bytes of /U for owner checks, or empty.</param>
     /// <param name="revision">The revision.</param>
     /// <param name="destination">The 32-byte hash.</param>
-    internal static void Hash256(ReadOnlySpan<byte> password, ReadOnlySpan<byte> salt, ReadOnlySpan<byte> userData, int revision, Span<byte> destination)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void Hash256(ReadOnlySpan<byte> password, ReadOnlySpan<byte> salt, ReadOnlySpan<byte> userData, int revision, Span<byte> destination) =>
+        Hash256(password, salt, userData, revision, destination, AesCbcNoPadding.IsAccelerated);
+
+    /// <summary>The password hash of revisions 5 and 6, choosing which AES the iterated rounds of revision 6 use.</summary>
+    /// <param name="password">The password bytes, at most 127.</param>
+    /// <param name="salt">The salt.</param>
+    /// <param name="userData">The first 48 bytes of /U for owner checks, or empty.</param>
+    /// <param name="revision">The revision.</param>
+    /// <param name="destination">The 32-byte hash.</param>
+    /// <param name="useCpu">Whether the rounds use the CPU's AES instructions; the .NET cipher otherwise. The hash is the same.</param>
+    internal static void Hash256(ReadOnlySpan<byte> password, ReadOnlySpan<byte> salt, ReadOnlySpan<byte> userData, int revision, Span<byte> destination, bool useCpu)
     {
         Span<byte> input = stackalloc byte[MaxHashInput];
         password.CopyTo(input);
@@ -203,7 +215,7 @@ internal static class PdfPasswordAlgorithms
         CryptographicOperations.ZeroMemory(input);
         if (revision >= Revision6)
         {
-            HardenedHash(password, userData, destination);
+            HardenedHash(password, userData, destination, useCpu);
         }
     }
 
@@ -227,7 +239,8 @@ internal static class PdfPasswordAlgorithms
     /// <param name="password">The password bytes.</param>
     /// <param name="userData">The first 48 bytes of /U for owner checks, or empty.</param>
     /// <param name="digest">The hash so far, replaced by the result.</param>
-    private static void HardenedHash(ReadOnlySpan<byte> password, ReadOnlySpan<byte> userData, Span<byte> digest)
+    /// <param name="useCpu">Whether the rounds use the CPU's AES instructions.</param>
+    private static void HardenedHash(ReadOnlySpan<byte> password, ReadOnlySpan<byte> userData, Span<byte> digest, bool useCpu)
     {
         Span<byte> key = stackalloc byte[MaxHashLength];
         digest.CopyTo(key);
@@ -236,7 +249,7 @@ internal static class PdfPasswordAlgorithms
         var encrypted = ArrayPool<byte>.Shared.Rent(block.Length);
 
         // The CPU's AES instructions need no cipher object per round; the .NET cipher is made once and rekeyed where they are missing.
-        var fallback = AesCbcNoPadding.IsAccelerated ? null : Aes.Create();
+        var fallback = useCpu ? null : Aes.Create();
         try
         {
             for (var round = 0;; round++)

@@ -69,7 +69,7 @@ internal static class NameTree
     internal static PdfValue FindNumber(PdfDictionary? root, long key)
     {
         var raw = FindNumberRaw(root, key);
-        return raw.IsReference && root?.Owner is { } owner ? StoreReading.Resolve(owner, raw) : raw;
+        return raw.IsReference && Required.Value(root).Owner is { } owner ? StoreReading.Resolve(owner, raw) : raw;
     }
 
     /// <summary>Finds a value by integer key in a number tree without following a reference.</summary>
@@ -83,10 +83,32 @@ internal static class NameTree
         {
             if (node.GetArray(KnownName.Nums) is { } numbers)
             {
-                return FindNumberInLeaf(numbers, key);
+                var value = FindNumberInLeaf(numbers, key);
+                if (!value.IsNull)
+                {
+                    return value;
+                }
+
+                break;
             }
 
             node = FindNumberKid(node.GetArray(KnownName.Kids), key);
+        }
+
+        // A leaf with no siblings needs no fallback. Broken limits in an internal node can hide a valid key in a later leaf.
+        if (root?.GetArray(KnownName.Kids) is not { Count: > 0 })
+        {
+            return default;
+        }
+
+        var entries = new List<NameTreeEntry>();
+        EnumerateNumbersRaw(root, entries);
+        foreach (var entry in entries)
+        {
+            if (MatchesNumber(entry.Key, key))
+            {
+                return entry.Value;
+            }
         }
 
         return default;
@@ -147,7 +169,7 @@ internal static class NameTree
             var kids = node.GetArray(KnownName.Kids);
             for (var i = (kids?.Count ?? 0) - 1; i >= 0 && depth < PdfLimits.MaxPageTreeDepth; i--)
             {
-                if (kids!.GetDictionary(i) is { } kid)
+                if (Required.Value(kids).GetDictionary(i) is { } kid)
                 {
                     pending.Push(new(kid, depth + 1));
                 }
@@ -184,8 +206,14 @@ internal static class NameTree
                 return names.Get((middle * PairLength) + 1);
             }
 
-            low = order < 0 ? middle + 1 : low;
-            high = order < 0 ? high : middle - 1;
+            if (order < 0)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle - 1;
+            }
         }
 
         for (var i = 0; i + 1 < names.Count; i += PairLength)
@@ -365,13 +393,28 @@ internal static class NameTree
     {
         for (var i = 0; i + 1 < numbers.Count; i += PairLength)
         {
-            if (numbers.Get(i).AsInteger(long.MinValue) == key)
+            if (MatchesNumber(numbers.Get(i), key))
             {
                 return numbers.GetRaw(i + 1);
             }
         }
 
         return default;
+    }
+
+    /// <summary>Matches an integer key exactly, also accepting a real that encodes that same whole number.</summary>
+    /// <param name="value">The leaf key.</param>
+    /// <param name="key">The integer sought.</param>
+    /// <returns>Whether both denote the same integer.</returns>
+    private static bool MatchesNumber(PdfValue value, long key)
+    {
+        if (value.Kind == PdfKind.Integer)
+        {
+            return value.AsInteger() == key;
+        }
+
+        var number = value.AsNumber(double.NaN);
+        return number >= long.MinValue && number < -(double)long.MinValue && double.IsInteger(number) && (long)number == key;
     }
 
     /// <summary>Picks the kid whose /Limits cover a number.</summary>
@@ -383,7 +426,12 @@ internal static class NameTree
         for (var i = 0; kids is not null && i < kids.Count; i++)
         {
             var kid = kids.GetDictionary(i);
-            var limits = kid?.GetArray(KnownName.Limits);
+            if (kid is null)
+            {
+                continue;
+            }
+
+            var limits = kid.GetArray(KnownName.Limits);
             if (limits is null || (limits.Get(0).AsInteger() <= key && limits.Get(1).AsInteger() >= key))
             {
                 return kid;

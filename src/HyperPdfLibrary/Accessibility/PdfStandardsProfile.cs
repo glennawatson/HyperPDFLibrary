@@ -4,7 +4,7 @@
 
 namespace HyperPdfLibrary.Accessibility;
 
-/// <summary>A veraPDF validation profile whose rules HyperPdf maps to its own checks.</summary>
+/// <summary>A veraPDF validation profile whose rules HyperPdfLibrary maps to its own checks.</summary>
 public enum PdfStandardsProfile
 {
     /// <summary>The universal accessibility profile of ISO 14289 part 1, edition 2014.</summary>

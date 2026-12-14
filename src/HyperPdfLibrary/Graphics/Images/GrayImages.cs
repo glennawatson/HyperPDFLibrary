@@ -23,17 +23,11 @@ internal static class GrayImages
     /// <summary>The offset of the red byte in a BGRA pixel.</summary>
     private const int Red = 2;
 
-    /// <summary>The offset of the alpha byte in a BGRA pixel.</summary>
-    private const int Alpha = 3;
-
     /// <summary>The bits in a byte.</summary>
     private const int ByteBits = 8;
 
     /// <summary>The number of one-bit patterns in a byte, and of 8-bit sample values.</summary>
     private const int Patterns = 256;
-
-    /// <summary>The opaque alpha value.</summary>
-    private const byte Opaque = 255;
 
     /// <summary>The gray table of a space whose samples are their own gray: the bytes 0 to 255.</summary>
     private static readonly byte[] IdentityTable = CreateIdentityTable();
@@ -59,7 +53,7 @@ internal static class GrayImages
         }
         else
         {
-            DecodeSamples(header, unpacker, table, identity, data, pixels, scratchPools);
+            DecodeRowSamples(header, unpacker, table, identity, new SpanImageRows(data, header.RowBytes), pixels, scratchPools);
         }
 
         return new(header.Width, header.Height, pixels, false, header.Interpolate, PdfImageCodec.None) { IsGray = true, IsPinned = pinned };
@@ -118,7 +112,9 @@ internal static class GrayImages
         for (var i = 0; i < Patterns; i++)
         {
             var pixel = bgra.Slice(i * BgraBytes, BgraBytes);
-            if (pixel[Alpha] != Opaque || pixel[0] != pixel[Green] || pixel[0] != pixel[Red])
+
+            // ConvertRow returns opaque BGRA, so only the three colour channels can differ.
+            if (pixel[0] != pixel[Green] || pixel[0] != pixel[Red])
             {
                 return null;
             }
@@ -230,49 +226,6 @@ internal static class GrayImages
             {
                 pool.Return(rowBuffer);
             }
-        }
-    }
-
-    /// <summary>Decodes rows of any depth through the unpacker and the gray table.</summary>
-    /// <param name="header">The image header.</param>
-    /// <param name="unpacker">Unpacks the samples.</param>
-    /// <param name="table">The gray of each unpacked sample.</param>
-    /// <param name="identity">Whether the table maps every sample to itself.</param>
-    /// <param name="data">The packed rows.</param>
-    /// <param name="pixels">Receives the gray pixels.</param>
-    /// <param name="scratchPools">The bounded cache.</param>
-    private static void DecodeSamples(in ImageHeader header, in SampleUnpacker unpacker, byte[] table, bool identity, ReadOnlySpan<byte> data, byte[] pixels, ScratchPools scratchPools)
-    {
-        var width = header.Width;
-        var pool = scratchPools.Get<byte>();
-        var samples = pool.Rent(width);
-        try
-        {
-            for (var y = 0; y < header.Height; y++)
-            {
-                var row = data.Slice(y * header.RowBytes, header.RowBytes);
-                if (!unpacker.IsDirect)
-                {
-                    unpacker.Unpack(row, samples, [], width);
-                    row = samples;
-                }
-
-                var target = pixels.AsSpan(y * width, width);
-                if (identity)
-                {
-                    row[..width].CopyTo(target);
-                    continue;
-                }
-
-                for (var x = 0; x < width; x++)
-                {
-                    target[x] = table[row[x]];
-                }
-            }
-        }
-        finally
-        {
-            pool.Return(samples);
         }
     }
 }

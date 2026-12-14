@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text;
 using HyperPdfLibrary.Creation;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Composition;
 
@@ -519,7 +520,7 @@ internal sealed class AtomBuilder
         FlushWord(format);
         var atom = new Atom(AtomKind.Object, string.Empty, format) { JoinsPrevious = _lastWasWord };
         AtomMetrics.Measure(atom);
-        var font = atom.Font!;
+        var font = Required.Value(atom.Font);
         var ascent = font.GetAscent(atom.Size);
         var descent = MathF.Abs(font.GetDescent(atom.Size));
         var bottom = alignment switch

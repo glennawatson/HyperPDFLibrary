@@ -157,7 +157,8 @@ public sealed class PdfPageImporter
     /// <exception cref="InvalidOperationException">The importer was not created to keep structures.</exception>
     internal void ImportPages(ReadOnlySpan<PdfPage> pages, PdfPageEditReport? report)
     {
-        var carrier = _carrier ?? throw new InvalidOperationException("The importer does not keep document structures.");
+        // Only importers made to carry structures import a page set.
+        var carrier = Required.Value(_carrier);
         var separations = PdfCarrySeparations.Plan(_source, pages, report);
         var ids = new PdfObjectId[pages.Length];
         var prepared = new PdfArray?[pages.Length];
@@ -171,7 +172,7 @@ public sealed class PdfPageImporter
         for (var i = 0; i < ids.Length; i++)
         {
             _cancellationToken.ThrowIfCancellationRequested();
-            prepared[i] = carrier.PrepareAnnotations(pages[i], PdfAnnotationFilter.All, report);
+            prepared[i] = carrier.PrepareAnnotations(pages[i], report);
         }
 
         for (var i = 0; i < ids.Length; i++)

@@ -5,7 +5,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
-using HyperPdf.TestAssets;
+using HyperPdfLibrary.TestAssets;
 
 namespace HyperPdfLibrary.Tests.Optimizing;
 

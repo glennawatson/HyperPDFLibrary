@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using HyperPdfLibrary.Creation;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Composition;
 
@@ -175,7 +176,7 @@ internal sealed class FrameFlow : Flowable
         }
 
         var insets = GetInsets();
-        sink.AddRange(_content!.PlaceAt(box.X + insets.Left, box.Top - insets.Top));
+        sink.AddRange(Required.Value(_content).PlaceAt(box.X + insets.Left, box.Top - insets.Top));
         BorderDrawer.Draw(sink, _frame.Borders, box, cursor.Artifact);
     }
 

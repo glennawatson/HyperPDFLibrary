@@ -97,6 +97,39 @@ internal static class TextNormalization
         return TextUnicodeData.CombiningClasses[index];
     }
 
+    /// <summary>Orders marks and returns their original positions only when the order changes.</summary>
+    /// <param name="chars">The decomposed characters.</param>
+    /// <returns>The position before reordering for each position after it, or null when none moved.</returns>
+    internal static int[]? ReorderWithPositions(Span<char> chars)
+    {
+        var start = IndexOfAtOrAbove(chars, FirstCombining);
+        if (start < 0)
+        {
+            return null;
+        }
+
+        byte previous = 0;
+        foreach (var character in chars[start..])
+        {
+            var rank = CombiningClass(character);
+            if (rank != 0 && rank < previous)
+            {
+                var positions = new int[chars.Length];
+                for (var i = 0; i < positions.Length; i++)
+                {
+                    positions[i] = i;
+                }
+
+                Reorder(chars[start..], positions.AsSpan(start));
+                return positions;
+            }
+
+            previous = rank;
+        }
+
+        return null;
+    }
+
     /// <summary>Puts each run of combining marks in canonical order: ascending combining class, keeping the order of equal classes.</summary>
     /// <param name="chars">The decomposed characters, changed in place.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

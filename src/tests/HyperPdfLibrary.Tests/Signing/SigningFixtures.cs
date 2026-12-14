@@ -6,10 +6,10 @@ using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using HyperPdf.TestAssets;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Signatures;
 using HyperPdfLibrary.Signing;
+using HyperPdfLibrary.TestAssets;
 
 namespace HyperPdfLibrary.Tests.Signing;
 
@@ -62,8 +62,8 @@ internal static class SigningFixtures
     /// <param name="certificate">The signer.</param>
     /// <param name="digest">The digest.</param>
     /// <returns>The signed file.</returns>
-    internal static byte[] SignWithDigest(byte[] file, X509Certificate2 certificate, HyperPdf.Core.Signatures.Signing.SigningDigest digest) =>
-        Sign(file, certificate, new() { Reason = "Approved", Digest = TimestamperClient.ToDigest(digest) });
+    internal static byte[] SignWithDigest(byte[] file, X509Certificate2 certificate, PdfDigestMethod digest) =>
+        Sign(file, certificate, new() { Reason = "Approved", Digest = digest });
 
     /// <summary>Validates every signature of a file, trusting some certificates.</summary>
     /// <param name="file">The file.</param>

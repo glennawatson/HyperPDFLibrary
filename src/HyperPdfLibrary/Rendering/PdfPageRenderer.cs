@@ -506,6 +506,52 @@ public sealed partial class PdfPageRenderer : IDisposable
             * Matrix3x2.CreateTranslation(-request.OffsetX, -request.OffsetY);
     }
 
+    /// <summary>Publishes the document intent cache unless another render already published one.</summary>
+    /// <param name="documentIntent">The document's decoded output intent.</param>
+    /// <returns>The cache selected by this renderer.</returns>
+    internal PdfRenderCache GetOrCreateIntent(PdfRenderCache documentIntent)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed || _document.IsDisposed, this);
+            if (_intentEntry is not { } entry)
+            {
+                entry = PdfDocumentRendering.GetOutputIntentRendererCache(_document, _options, documentIntent);
+                Volatile.Write(ref _intentEntry, entry);
+            }
+
+            return entry.Cache;
+        }
+    }
+
+    /// <summary>Finishes preparing an acquired page for the requested flags. Its caller holds the entry until this returns.</summary>
+    /// <param name="entry">The acquired page pictures.</param>
+    /// <param name="cache">The renderer's caches.</param>
+    /// <param name="page">The page being prepared.</param>
+    /// <param name="flags">Whether to record print content or annotations.</param>
+    /// <param name="cancellationToken">Stops recording.</param>
+    /// <returns>Whether recording finished.</returns>
+    internal bool PrepareEntry(PagePictures entry, PdfRenderCache cache, PdfPage page, PdfRenderFlags flags, CancellationToken cancellationToken)
+    {
+        var recorded = entry.Recordings;
+        var printing = (flags & PdfRenderFlags.Printing) != 0;
+        var status = entry.ContinueContent(cache, page, printing, null, cancellationToken);
+        if (status != PdfRenderStatus.Done)
+        {
+            TrimIfRecorded(entry, recorded);
+            return false;
+        }
+
+        if ((flags & PdfRenderFlags.Annotations) != 0)
+        {
+            _ = entry.GetAnnotations(cache, page, printing, cancellationToken);
+        }
+
+        TrimIfRecorded(entry, recorded);
+        cancellationToken.ThrowIfCancellationRequested();
+        return true;
+    }
+
     /// <summary>Clears the canvas and replays the page onto it.</summary>
     /// <param name="session">The drawing session.</param>
     /// <param name="entry">The page's pictures.</param>
@@ -599,22 +645,7 @@ public sealed partial class PdfPageRenderer : IDisposable
         }
 
         var documentIntent = PdfDocumentOutputIntentRendering.GetOutputIntentRenderCache(_document);
-        if (documentIntent is null)
-        {
-            return Cache;
-        }
-
-        lock (_gate)
-        {
-            ObjectDisposedException.ThrowIf(_disposed || _document.IsDisposed, this);
-            if (_intentEntry is not { } entry)
-            {
-                entry = PdfDocumentRendering.GetOutputIntentRendererCache(_document, _options, documentIntent);
-                Volatile.Write(ref _intentEntry, entry);
-            }
-
-            return entry.Cache;
-        }
+        return documentIntent is null ? Cache : GetOrCreateIntent(documentIntent);
     }
 
     /// <summary>Finds or creates the entry for a tile's page, recorded for the exact page matrix when the quality settings need it.</summary>
@@ -784,23 +815,7 @@ public sealed partial class PdfPageRenderer : IDisposable
         var entry = Acquire(page, request, cache, promote);
         try
         {
-            var recorded = entry.Recordings;
-            var printing = (request.Flags & PdfRenderFlags.Printing) != 0;
-            var status = entry.ContinueContent(cache, page, printing, null, cancellationToken);
-            if (status != PdfRenderStatus.Done)
-            {
-                TrimIfRecorded(entry, recorded);
-                return false;
-            }
-
-            if ((request.Flags & PdfRenderFlags.Annotations) != 0)
-            {
-                _ = entry.GetAnnotations(cache, page, printing, cancellationToken);
-            }
-
-            TrimIfRecorded(entry, recorded);
-            cancellationToken.ThrowIfCancellationRequested();
-            return true;
+            return PrepareEntry(entry, cache, page, request.Flags, cancellationToken);
         }
         finally
         {
@@ -883,7 +898,7 @@ public sealed partial class PdfPageRenderer : IDisposable
         var newest = _entries[last];
         for (var i = last - 1; i >= 0; i--)
         {
-            if (_entries[i].PageIndex != newest.PageIndex || _entries[i].ScaleBand != newest.ScaleBand || _entries[i].Device != newest.Device)
+            if (_entries[i].PageIndex != newest.PageIndex || _entries[i].ScaleBand != newest.ScaleBand || !Nullable.Equals(_entries[i].Device, newest.Device))
             {
                 continue;
             }

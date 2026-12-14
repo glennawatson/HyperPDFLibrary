@@ -37,6 +37,24 @@ public sealed record PdfFlowTable(IReadOnlyList<PdfTableRow> Rows) : PdfFlowBloc
     /// <summary>The default border width in points.</summary>
     private const float DefaultBorderWidth = 0.5F;
 
+    /// <summary>The default last column a spanning cell may reach.</summary>
+    private const int DefaultMaximumSpannedColumns = 1000;
+
+    /// <summary>The default most pages one row is split over.</summary>
+    private const int DefaultMaximumPagesPerRow = 10_000;
+
+    /// <summary>
+    /// Gets the last column a spanning cell may reach; the default is 1000. The table's layout is sized by its rows times its
+    /// columns, so raise it only for tables whose size is known.
+    /// </summary>
+    public int MaximumSpannedColumns { get; init; } = DefaultMaximumSpannedColumns;
+
+    /// <summary>
+    /// Gets the most pages one row may be split over; the default is 10,000. A row taller than that is refused rather than
+    /// adding pages until memory runs out.
+    /// </summary>
+    public int MaximumPagesPerRow { get; init; } = DefaultMaximumPagesPerRow;
+
     /// <summary>Gets the number of leading rows that are header rows: they are tagged <c>TH</c> and repeat on every page. The default is one.</summary>
     public int HeaderRows { get; init; } = 1;
 

@@ -33,17 +33,11 @@ internal static class PdfATrueTypeGlyphs
     internal static PdfAGlyphFacts Facts(PdfAGlyphFont font, int code)
     {
         var tables = font.Program.IsEmbedded ? font.Program.TrueType : null;
-        var name = Name(font, tables, code);
-        if (tables is null)
-        {
-            return new(name, null, null, null);
-        }
-
-        var programWidth = Width(font, tables, code);
-        return new(
+        var name = Name(font, code);
+        return tables is null ? new(name, null, null, null) : new(
             name,
             code == 0 || ContainsCode(font, tables, code),
-            programWidth < 0 ? font.MissingWidth : programWidth,
+            Width(font, tables, code),
             PdfASimpleWidths.Width(font, code, false) ?? 0);
     }
 
@@ -51,25 +45,17 @@ internal static class PdfATrueTypeGlyphs
     /// <param name="font">The font.</param>
     /// <param name="code">The code.</param>
     /// <returns>A name, a space for symbolic fonts and fonts without /Encoding, or null.</returns>
-    internal static string? ProgramName(PdfAGlyphFont font, int code)
-    {
-        if (!font.Symbolic && HasEncoding(font) && font.TrueTypeNames is { } names && code < names.Length)
-        {
-            return names[code];
-        }
-
-        return font.Symbolic || !HasEncoding(font) ? " " : null;
-    }
+    internal static string? ProgramName(PdfAGlyphFont font, int code) =>
+        font.Symbolic || !HasEncoding(font) ? " " : NameOf(font, code);
 
     /// <summary>
     /// Gets a code's glyph name: the encoding's, ignored for symbolic fonts; else the program's, or .notdef when the program
     /// lacks the glyph; without a program, .notdef for code 0.
     /// </summary>
     /// <param name="font">The font.</param>
-    /// <param name="tables">The parsed tables, or null.</param>
     /// <param name="code">The code.</param>
     /// <returns>The name, or null.</returns>
-    private static string? Name(PdfAGlyphFont font, PdfATrueTypeTables? tables, int code)
+    private static string? Name(PdfAGlyphFont font, int code)
     {
         if ((font.Symbolic ? null : font.Encoding.Name(code)) is { } name)
         {
@@ -81,7 +67,8 @@ internal static class PdfATrueTypeGlyphs
             return code == 0 ? PdfAEncodingTables.Notdef : null;
         }
 
-        return ProgramName(font, code) ?? (tables is not null && ContainsCode(font, tables, code) ? null : PdfAEncodingTables.Notdef);
+        // A named mapping without a program name cannot identify a glyph in any of the tables.
+        return ProgramName(font, code) ?? PdfAEncodingTables.Notdef;
     }
 
     /// <summary>Determines whether the program has a glyph for a code.</summary>
@@ -93,8 +80,7 @@ internal static class PdfATrueTypeGlyphs
     {
         if (!font.Symbolic && HasEncoding(font))
         {
-            var name = NameOf(font, code);
-            if (name == PdfAEncodingTables.Notdef)
+            if (NameOf(font, code) is not { } name || name == PdfAEncodingTables.Notdef)
             {
                 return false;
             }
@@ -103,12 +89,19 @@ internal static class PdfATrueTypeGlyphs
             return glyph > 0 && glyph < tables.GlyphCount;
         }
 
-        return tables.Cmap(Microsoft, 0) is { } symbol
-            ? SymbolCode(symbol, code) is { } symbolCode && symbol.Map.ContainsKey(symbolCode) && symbol.Glyph(symbolCode) != 0
-            : tables.Cmap(Macintosh, 0) is { } roman && roman.Map.ContainsKey(code) && roman.Glyph(code) != 0;
+        return ContainsSymbol(tables, code);
     }
 
-    /// <summary>Gets the program's width for a code, or -1 when it has none.</summary>
+    /// <summary>Checks the symbol map, falling back to Macintosh Roman when the symbol map is absent.</summary>
+    /// <param name="tables">The program's tables.</param>
+    /// <param name="code">The character code.</param>
+    /// <returns>Whether the selected subtable maps the code to a glyph.</returns>
+    private static bool ContainsSymbol(PdfATrueTypeTables tables, int code) =>
+        tables.Cmap(Microsoft, 0) is { } symbol
+            ? SymbolCode(symbol, code) is { } symbolCode && symbol.Map.ContainsKey(symbolCode) && symbol.Glyph(symbolCode) != 0
+            : tables.Cmap(Macintosh, 0) is { } roman && roman.Map.ContainsKey(code) && roman.Glyph(code) != 0;
+
+    /// <summary>Gets the program's width for a code from the unsigned advance widths.</summary>
     /// <param name="font">The font.</param>
     /// <param name="tables">The program's tables.</param>
     /// <param name="code">The code.</param>
@@ -120,7 +113,7 @@ internal static class PdfATrueTypeGlyphs
             return SymbolicWidth(tables, code);
         }
 
-        var name = NameOf(font, code);
+        var name = NameOf(font, code) ?? PdfAEncodingTables.Notdef;
         var glyph = GlyphByName(tables, name);
         if (tables.Cmaps.Length != 0 || tables.PostGlyphs.ContainsKey(name))
         {
@@ -202,8 +195,8 @@ internal static class PdfATrueTypeGlyphs
     /// <param name="font">The font.</param>
     /// <param name="code">The code.</param>
     /// <returns>The name.</returns>
-    private static string NameOf(PdfAGlyphFont font, int code) =>
-        font.TrueTypeNames is { } names && code < names.Length ? names[code] : PdfAEncodingTables.Notdef;
+    private static string? NameOf(PdfAGlyphFont font, int code) =>
+        font.TrueTypeNames is { } names && (uint)code < (uint)names.Length ? names[code] : null;
 
     /// <summary>Determines whether the font dictionary has an /Encoding entry.</summary>
     /// <param name="font">The font.</param>

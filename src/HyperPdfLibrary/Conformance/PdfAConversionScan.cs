@@ -120,7 +120,12 @@ internal static class PdfAConversionScan
         var buffer = default(PooledBuffer);
         try
         {
-            _ = stream.Decode(ref buffer, session.CancellationToken);
+            if (PdfAConversionStreams.Decode(session, stream, ref buffer) != PdfImageCodec.None)
+            {
+                facts.UnreadableStreams++;
+                return;
+            }
+
             var defaults = new PdfAConversionDefaultSpaces(resources);
             ScanOperators(session, buffer.WrittenSpan, defaults, facts);
         }
@@ -198,11 +203,8 @@ internal static class PdfAConversionScan
         content.Slice(offset, length).CopyTo(text.AsSpan(BracketWidth));
         ">>"u8.CopyTo(text.AsSpan(length + BracketWidth));
         var parser = new PdfParser(text, 0, session.Store, session.Store.Names);
-        if (parser.ParseValue().AsDictionary() is not { } image)
-        {
-            return;
-        }
 
-        PdfAConversionInlineImages.Mark(session.Store, image, defaults, facts);
+        // The outer brackets above always produce a dictionary, even when its entries are damaged.
+        PdfAConversionInlineImages.Mark(session.Store, parser.ParseValue().RequireDictionary(), defaults, facts);
     }
 }

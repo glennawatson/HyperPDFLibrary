@@ -122,6 +122,27 @@ public static class PdfPageContentWriter
             builder.SaveState();
         }
 
+        WriteOriginalObjects(state, ref builder, mode);
+        if (!wrapped)
+        {
+            return;
+        }
+
+        builder.WriteRaw(PdfPageContentWriter.NewLine);
+        for (var i = 0; i <= state.Unclosed; i++)
+        {
+            builder.RestoreState();
+        }
+
+        builder.WriteRaw(CollectionsMarshal.AsSpan(state.Appended));
+    }
+
+    /// <summary>Writes the objects parsed from the original stream without later additions to either end of the page.</summary>
+    /// <param name="state">The page or form content.</param>
+    /// <param name="builder">The output.</param>
+    /// <param name="mode">How untouched objects are written.</param>
+    internal static void WriteOriginalObjects(PdfPageContent state, ref PdfContentBuilder builder, PdfRegenerateMode mode)
+    {
         var position = 0;
         var nextMark = 0;
         for (var index = 0; index < state.ObjectItems.Count; index++)
@@ -140,18 +161,6 @@ public static class PdfPageContentWriter
 
         position = PdfPageContentWriter.WriteScrubbedBegins(state, ref builder, state.SourceBytes.Length, position, ref nextMark);
         builder.WriteRaw(state.SourceBytes.AsSpan(position));
-        if (!wrapped)
-        {
-            return;
-        }
-
-        builder.WriteRaw(PdfPageContentWriter.NewLine);
-        for (var i = 0; i <= state.Unclosed; i++)
-        {
-            builder.RestoreState();
-        }
-
-        builder.WriteRaw(CollectionsMarshal.AsSpan(state.Appended));
     }
 
     /// <summary>Writes the opening operators of marked-content sequences whose text was scrubbed, for those that start before a limit.</summary>

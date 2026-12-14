@@ -30,24 +30,6 @@ internal static class JpegMarkers
     /// <summary>The sequential baseline frame marker, SOF0.</summary>
     internal const byte BaselineFrame = 0xC0;
 
-    /// <summary>The extended sequential frame marker, SOF1.</summary>
-    internal const byte ExtendedFrame = 0xC1;
-
-    /// <summary>The progressive frame marker, SOF2.</summary>
-    internal const byte ProgressiveFrame = 0xC2;
-
-    /// <summary>The lossless Huffman frame marker, SOF3.</summary>
-    internal const byte LosslessFrame = 0xC3;
-
-    /// <summary>The first differential frame marker of the hierarchical mode, SOF5.</summary>
-    internal const byte DifferentialSequentialFrame = 0xC5;
-
-    /// <summary>The last differential Huffman frame marker of the hierarchical mode, SOF7.</summary>
-    internal const byte DifferentialLosslessFrame = 0xC7;
-
-    /// <summary>The lossless arithmetic frame marker, SOF11.</summary>
-    internal const byte LosslessArithmeticFrame = 0xCB;
-
     /// <summary>The define-number-of-lines marker, DNL.</summary>
     internal const byte NumberOfLines = 0xDC;
 
@@ -62,9 +44,6 @@ internal static class JpegMarkers
 
     /// <summary>The last restart marker, RST7.</summary>
     internal const byte LastRestart = 0xD7;
-
-    /// <summary>The first start-of-frame marker, SOF0.</summary>
-    private const byte FirstFrame = 0xC0;
 
     /// <summary>The last start-of-frame marker, SOF15.</summary>
     private const byte LastFrame = 0xCF;
@@ -273,13 +252,13 @@ internal static class JpegMarkers
     internal static bool TryReadSegment(ReadOnlySpan<byte> data, ref int position, out ReadOnlySpan<byte> segment)
     {
         segment = default;
-        if (position + LengthBytes > data.Length)
+        if (position < 0 || position > data.Length - LengthBytes)
         {
             return false;
         }
 
         var length = BinaryPrimitives.ReadUInt16BigEndian(data[position..]);
-        if (length < LengthBytes || position + length > data.Length)
+        if (length < LengthBytes || length > data.Length - position)
         {
             return false;
         }
@@ -298,7 +277,7 @@ internal static class JpegMarkers
     /// <param name="marker">The marker byte.</param>
     /// <returns><see langword="true"/> for a start-of-frame marker.</returns>
     internal static bool IsFrame(byte marker) =>
-        marker is >= FirstFrame and <= LastFrame and not HuffmanTables and not Extension and not ArithmeticConditioning;
+        marker is >= BaselineFrame and <= LastFrame and not HuffmanTables and not Extension and not ArithmeticConditioning;
 
     /// <summary>Reads a frame header segment.</summary>
     /// <param name="marker">The frame marker.</param>
@@ -333,14 +312,17 @@ internal static class JpegMarkers
     /// <summary>Names the coding process of a start-of-frame marker (ISO/IEC 10918-1, Table B.1).</summary>
     /// <param name="marker">The frame marker, SOF0 to SOF15.</param>
     /// <returns>The process.</returns>
-    private static JpegProcess ProcessOf(byte marker) => marker switch
+    private static JpegProcess ProcessOf(byte marker)
     {
-        BaselineFrame or ExtendedFrame => JpegProcess.Sequential,
-        ProgressiveFrame => JpegProcess.Progressive,
-        LosslessFrame or LosslessArithmeticFrame => JpegProcess.Lossless,
-        >= DifferentialSequentialFrame and <= DifferentialLosslessFrame => JpegProcess.Hierarchical,
-        _ => JpegProcess.Arithmetic,
-    };
+        ReadOnlySpan<JpegProcess> processes =
+        [
+            JpegProcess.Sequential, JpegProcess.Sequential, JpegProcess.Progressive, JpegProcess.Lossless,
+            JpegProcess.Unsupported, JpegProcess.Hierarchical, JpegProcess.Hierarchical, JpegProcess.Hierarchical,
+            JpegProcess.Unsupported, JpegProcess.Arithmetic, JpegProcess.Arithmetic, JpegProcess.Lossless,
+            JpegProcess.Unsupported, JpegProcess.Arithmetic, JpegProcess.Arithmetic, JpegProcess.Arithmetic,
+        ];
+        return processes[marker - BaselineFrame];
+    }
 
     /// <summary>Takes the line count from the DNL marker when the frame header left it at zero.</summary>
     /// <param name="data">The JPEG data.</param>

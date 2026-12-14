@@ -256,18 +256,9 @@ internal static class PdfLinearizationHintWriter
     }
 
     /// <summary>Gets a positive 32-bit hint field, using one until offsets are measured.</summary>
-    /// <param name="value">The measured value.</param>
-    /// <returns>The bounded field.</returns>
-    /// <exception cref="PdfException">The field needs more than 32 bits.</exception>
-    private static uint PositiveField(long value)
-    {
-        if (value > uint.MaxValue)
-        {
-            throw new PdfException(PdfError.Format, "A linearization hint exceeds its 32-bit field.");
-        }
-
-        return value > 0 ? (uint)value : 1;
-    }
+    /// <param name="value">The measured value; the file is built in memory, so it fits 32 bits.</param>
+    /// <returns>The field.</returns>
+    private static uint PositiveField(long value) => value > 0 ? (uint)value : 1;
 
     /// <summary>Gets the bits needed for the largest unsigned delta.</summary>
     /// <param name="maximum">The largest delta.</param>

@@ -52,24 +52,41 @@ internal sealed partial class MarkdownParser
     private readonly Dictionary<string, List<MarkdownLine>> _footnotes = [with(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>The footnote definitions already converted, by label.</summary>
-    private readonly Dictionary<string, List<PdfBlock>> _footnoteBlocks = [with(StringComparer.OrdinalIgnoreCase)];
+    private readonly Dictionary<string, ParsedNote> _footnoteBlocks = [with(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>The link reference definitions, by label.</summary>
     private readonly Dictionary<string, (string Url, string? Title)> _references = [with(StringComparer.OrdinalIgnoreCase)];
 
+    /// <summary>The link references used so far; a second use of one copies its address again.</summary>
+    private readonly HashSet<string> _usedReferences = [with(StringComparer.OrdinalIgnoreCase)];
+
     /// <summary>How many headings have each bookmark name, for making names unique.</summary>
     private readonly Dictionary<string, int> _slugs = [with(StringComparer.Ordinal)];
 
+    /// <summary>The footnotes being parsed, so that none is parsed inside itself.</summary>
+    private readonly HashSet<string> _openFootnotes = [with(StringComparer.OrdinalIgnoreCase)];
+
     /// <summary>Whether a note about nesting was given.</summary>
     private bool _nestingReported;
+
+    /// <summary>The empty cells short table rows may still be filled with.</summary>
+    private int _emptyCellsLeft;
+
+    /// <summary>The characters that repeated link references and footnotes may still copy.</summary>
+    private int _copyBudget;
 
     /// <summary>Initializes a new instance of the <see cref="MarkdownParser"/> class.</summary>
     /// <param name="options">The options.</param>
     /// <param name="cancellationToken">Cancels the conversion.</param>
     internal MarkdownParser(PdfMarkdownOptions options, CancellationToken cancellationToken)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(options.MaximumTableColumns, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfNegative(options.MaximumEmptyTableCells, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfNegative(options.MaximumRepeatedCharacters, nameof(options));
         _options = options;
         _cancellationToken = cancellationToken;
+        _emptyCellsLeft = options.MaximumEmptyTableCells;
+        _copyBudget = options.MaximumRepeatedCharacters;
     }
 
     /// <summary>Gets the notes.</summary>
@@ -430,4 +447,9 @@ internal sealed partial class MarkdownParser
     /// <param name="Start">The number.</param>
     /// <param name="ContentIndent">Where the item's content starts.</param>
     private readonly record struct ListMarker(bool Ordered, char Delimiter, int Start, int ContentIndent);
+
+    /// <summary>A footnote definition that has been converted.</summary>
+    /// <param name="Blocks">Its blocks.</param>
+    /// <param name="Length">The characters of its lines.</param>
+    private sealed record ParsedNote(List<PdfBlock> Blocks, int Length);
 }

@@ -39,8 +39,10 @@ public static class PdfToUnicodeMaps
     /// <summary>Writes a map from two-byte codes to the text each shows.</summary>
     /// <param name="texts">The text of each code, by code; codes with no text are left out.</param>
     /// <returns>The CMap program.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The codes do not fit the two-byte code space.</exception>
     public static byte[] Write(ReadOnlySpan<string?> texts)
     {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(texts.Length, ushort.MaxValue + 1, nameof(texts));
         var output = default(PooledBuffer);
         try
         {

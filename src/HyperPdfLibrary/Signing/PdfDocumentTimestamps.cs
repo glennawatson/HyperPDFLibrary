@@ -2,7 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using HyperPdf.Cms;
+using HyperPdfLibrary.Cms;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Signatures;
 
@@ -33,28 +33,27 @@ internal static class PdfDocumentTimestamps
         var plan = PlanFor(document, options);
         var withMac = PdfSigningMac.IsNeeded(document.Objects);
         var macAllowance = withMac ? PdfSigningMac.AttachedSize() + ContainerOverhead : 0;
-        var capacity = PdfContentsSizing.RoundUp((long)PdfContentsSizing.TimestampSize(client) + ContainerOverhead + options.Headroom + macAllowance);
-        var needed = 0;
+        var capacity = PdfContentsSizing.RoundUp((long)PdfContentsSizing.TimestampSize(client) + ContainerOverhead + Math.Max(options.Headroom, 0) + macAllowance);
         using var workspace = PdfSigningWorkspace.Open(document);
-        for (var attempt = 1; attempt <= PdfSigningEngine.MaxAttempts; attempt++)
+        var attempt = 0;
+        while (true)
         {
+            attempt++;
             var prepared = PdfSigningEngine.Build(workspace, plan, false, options, [], capacity, cancellationToken);
+            using var keys = prepared.Mac;
             var token = await client.TimestampAsync(Hash(prepared, options.TimestampDigest), options.TimestampDigest, cancellationToken).ConfigureAwait(false);
-            if (prepared.Mac is { } mac)
+            if (keys is not null)
             {
-                token = PdfSigningMac.Attach(mac, prepared.File, token, prepared.ScratchPools, cancellationToken);
+                token = PdfSigningMac.Attach(keys, prepared.File, token, prepared.ScratchPools, cancellationToken);
             }
 
-            if (PdfSigningEngine.TryFinish(prepared, token, attempt, out needed, cancellationToken) is { } result)
+            if (PdfSigningEngine.TryFinish(prepared, token, attempt, out var needed, cancellationToken) is { } result)
             {
                 return result;
             }
 
-            prepared.Mac?.Wipe();
-            capacity = PdfSigningEngine.Grow(needed, options.Headroom);
+            capacity = PdfSigningEngine.RetryCapacity(needed, capacity, options.Headroom, attempt);
         }
-
-        throw PdfSigningEngine.NoRoom(needed, capacity);
     }
 
     /// <summary>Hashes the signed bytes of the prepared file.</summary>
@@ -66,7 +65,7 @@ internal static class PdfDocumentTimestamps
     {
         Span<byte> hash = stackalloc byte[CmsDigests.MaxLength];
         var length = PdfSigningFileWriter.HashSigned(prepared.File, PdfSigningDigests.ToCms(digest), hash, prepared.ScratchPools, prepared.CancellationToken);
-        return length == 0 ? throw new NotSupportedException($"This computer cannot compute the {PdfSigningDigests.DisplayName(digest)} digest.") : hash[..length].ToArray();
+        return PdfSigningEngine.Taken(hash, length, digest);
     }
 
     /// <summary>Plans a document timestamp: an invisible signature field on the first page.</summary>

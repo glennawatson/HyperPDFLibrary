@@ -2,7 +2,8 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using System.Runtime.CompilerServices;
+using System.Globalization;
+using System.Text;
 
 namespace HyperPdfLibrary.Rendering;
 
@@ -10,7 +11,7 @@ namespace HyperPdfLibrary.Rendering;
 /// <param name="ImageCacheBytes">The decoded image cache limit.</param>
 /// <param name="SimulateOverprint">Whether overprint is previewed.</param>
 /// <param name="FormHighlight">The tint drawn over fillable form fields.</param>
-/// <param name="HiddenColorants">The hidden colorant names, sorted and joined by a line feed; empty for none.</param>
+/// <param name="HiddenColorants">The sorted, length-prefixed hidden colorant names; empty for none.</param>
 /// <param name="Quality">How edges, thin lines and scaled images are drawn.</param>
 /// <param name="ProofColorant">The ink to preview, when showing a solid-paint proof.</param>
 internal readonly record struct PdfRenderCacheKey(
@@ -21,9 +22,6 @@ internal readonly record struct PdfRenderCacheKey(
     PdfRenderQuality Quality,
     string? ProofColorant)
 {
-    /// <summary>The character that separates the hidden colorant names in the key.</summary>
-    private const char Separator = '\n';
-
     /// <summary>Sorts the hidden colorants and drops repeats, so equal sets give equal keys.</summary>
     /// <param name="hidden">The names, or a default array for none.</param>
     /// <returns>The distinct names in ordinal order.</returns>
@@ -58,6 +56,19 @@ internal readonly record struct PdfRenderCacheKey(
     /// <summary>Joins normalized names into the key's text.</summary>
     /// <param name="hidden">The normalized names.</param>
     /// <returns>The text; empty for none.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static string Join(string[] hidden) => hidden.Length == 0 ? string.Empty : string.Join(Separator, hidden.AsSpan());
+    internal static string Join(string[] hidden)
+    {
+        if (hidden.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        var key = new StringBuilder();
+        foreach (var name in hidden)
+        {
+            _ = key.Append(CultureInfo.InvariantCulture, $"{name.Length}:{name}");
+        }
+
+        return key.ToString();
+    }
 }

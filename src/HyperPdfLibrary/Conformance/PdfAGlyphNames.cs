@@ -52,7 +52,7 @@ internal static class PdfAGlyphNames
     internal static int FirstCodePoint(string name)
     {
         Span<byte> bytes = name.Length <= StackLimit ? stackalloc byte[StackLimit] : new byte[name.Length];
-        var span =bytes[..Encoding.Latin1.GetBytes(name, bytes)];
+        var span = bytes[..Encoding.Latin1.GetBytes(name, bytes)];
         if (Notdef.SequenceEqual(span))
         {
             return 0;

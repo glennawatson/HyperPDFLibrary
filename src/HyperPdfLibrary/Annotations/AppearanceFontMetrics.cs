@@ -207,13 +207,13 @@ public static class AppearanceFontMetrics
     /// <returns>The width in points.</returns>
     public static float MeasureAdvance(AppearanceFont font, ReadOnlySpan<byte> codes, float size)
     {
-        var width = 0F;
+        var width = 0D;
         foreach (var code in codes)
         {
             width += GetAdvance(font, code);
         }
 
-        return width * size;
+        return (float)(width * size);
     }
 
     /// <summary>Creates a font dictionary for a built in font with WinAnsi encoding.</summary>

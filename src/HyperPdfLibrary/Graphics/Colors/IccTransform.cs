@@ -182,25 +182,61 @@ internal sealed class IccTransform
             root.ConvertRow(samples, pixel, 1);
             return root;
         }
-        catch (Exception e) when (e is InvalidDataException or NotSupportedException or ArgumentException)
+        catch (Exception e) when (IsProfileError(e))
         {
             return null;
         }
     }
 
+    /// <summary>Works out the black point mapping onto sRGB, whose black is XYZ zero.</summary>
+    /// <param name="profile">The profile.</param>
+    /// <param name="lookup">Whether the profile converts through a lookup table.</param>
+    /// <param name="intent">The intent.</param>
+    /// <returns>The mapping, or <see langword="null"/> when it changes nothing or the source black cannot be found.</returns>
+    internal static IccProfileConnectionSpaceAdjustment? Compensation(IccProfile profile, bool lookup, IccLookupIntent intent)
+    {
+        try
+        {
+            // ISO 18619 fixes the perceptual and saturation black of a version 4 lookup profile at the perceptual reference
+            // medium black, as Little CMS does. HyperCodecs 3.2.0 estimates it from the table instead.
+            var fixedBlack = lookup && profile.Header.MajorVersion >= FirstVersion4 && intent is IccLookupIntent.Perceptual or IccLookupIntent.Saturation;
+            var adjustment = fixedBlack
+                ? IccProfileConnectionSpaceAdjustment.BlackPointCompensation(PerceptualBlackLuminance, 0)
+                : IccProfileConnectionSpaceAdjustment.BlackPointCompensation(profile, intent, 0, CancellationToken.None);
+            var black = adjustment.Apply(default);
+
+            // The mapping always keeps white, so one that leaves black at zero changes nothing.
+            return Math.Abs(black.X) + Math.Abs(black.Y) + Math.Abs(black.Z) < IdentityTolerance ? null : adjustment;
+        }
+        catch (Exception e) when (IsProfileError(e))
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Identifies failures that mean the input profile cannot supply a conversion.</summary>
+    /// <param name="error">The error reported by the colour converter.</param>
+    /// <returns>Whether to fall back rather than propagate the error.</returns>
+    internal static bool IsProfileError(Exception error) => IsTableError(error) || error is ArgumentException;
+
+    /// <summary>Identifies unreadable or unsupported transform tables.</summary>
+    /// <param name="error">The error reported when reading the table.</param>
+    /// <returns>Whether another transform may be tried.</returns>
+    internal static bool IsTableError(Exception error) => error is InvalidDataException or NotSupportedException;
+
     /// <summary>Gets the transform for a rendering intent and black point choice.</summary>
     /// <param name="rendering">The rendering.</param>
     /// <returns>The transform; one shared with other renderings that convert the same way.</returns>
-    internal IccTransform ForRendering(IccRendering rendering)
+    internal IccTransform ForRendering(IccRendering rendering) =>
+        Volatile.Read(ref _root._renderings[rendering.Slot]) ?? GetOrCreateRendering(rendering);
+
+    /// <summary>Publishes the chosen rendering unless another reader already made it.</summary>
+    /// <param name="rendering">The requested intent and compensation.</param>
+    /// <returns>The transform shared by readers of this profile.</returns>
+    internal IccTransform GetOrCreateRendering(IccRendering rendering)
     {
         var root = _root;
         var slot = rendering.Slot;
-        var existing = Volatile.Read(ref root._renderings[slot]);
-        if (existing is not null)
-        {
-            return existing;
-        }
-
         lock (root._gate)
         {
             if (root._renderings[slot] is { } made)
@@ -211,6 +247,24 @@ internal sealed class IccTransform
             var created = root.CreateVariant(rendering);
             Volatile.Write(ref root._renderings[slot], created);
             return created;
+        }
+    }
+
+    /// <summary>Publishes the row lookup unless another reader has already prepared it.</summary>
+    /// <returns>The shared lookup, or null when byte rows use the packed transform.</returns>
+    internal IccPreparedLookup? GetOrPrepareLookup()
+    {
+        lock (_gate)
+        {
+            if (_prepared is { } made)
+            {
+                return made.Lookup;
+            }
+
+            // Documents share this grid for the lifetime of the transform.
+            var created = new PreparedRows(_lookup ? Prepare() : null);
+            Volatile.Write(ref _prepared, created);
+            return created.Lookup;
         }
     }
 
@@ -297,7 +351,7 @@ internal sealed class IccTransform
             components = IccLookupTransform.Read(profile, IccLookupIntent.Perceptual, CancellationToken.None).ChannelCount;
             return true;
         }
-        catch (Exception e) when (e is InvalidDataException or NotSupportedException)
+        catch (Exception e) when (IsTableError(e))
         {
             // A damaged table falls back to the matrix or grey curve when the profile also has one.
             components = 0;
@@ -332,32 +386,6 @@ internal sealed class IccTransform
             _ => PerceptualTable,
         };
         return profile.GetTag(table, CancellationToken.None).IsEmpty ? PerceptualTable : table;
-    }
-
-    /// <summary>Works out the black point mapping onto sRGB, whose black is XYZ zero.</summary>
-    /// <param name="profile">The profile.</param>
-    /// <param name="lookup">Whether the profile converts through a lookup table.</param>
-    /// <param name="intent">The intent.</param>
-    /// <returns>The mapping, or <see langword="null"/> when it changes nothing or the source black cannot be found.</returns>
-    private static IccProfileConnectionSpaceAdjustment? Compensation(IccProfile profile, bool lookup, IccLookupIntent intent)
-    {
-        try
-        {
-            // ISO 18619 fixes the perceptual and saturation black of a version 4 lookup profile at the perceptual reference
-            // medium black, as Little CMS does. HyperCodecs 3.2.0 estimates it from the table instead.
-            var fixedBlack = lookup && profile.Header.MajorVersion >= FirstVersion4 && intent is IccLookupIntent.Perceptual or IccLookupIntent.Saturation;
-            var adjustment = fixedBlack
-                ? IccProfileConnectionSpaceAdjustment.BlackPointCompensation(PerceptualBlackLuminance, 0)
-                : IccProfileConnectionSpaceAdjustment.BlackPointCompensation(profile, intent, 0, CancellationToken.None);
-            var black = adjustment.Apply(default);
-
-            // The mapping always keeps white, so one that leaves black at zero changes nothing.
-            return Math.Abs(black.X) + Math.Abs(black.Y) + Math.Abs(black.Z) < IdentityTolerance ? null : adjustment;
-        }
-        catch (Exception e) when (e is InvalidDataException or NotSupportedException or ArgumentException)
-        {
-            return null;
-        }
     }
 
     /// <summary>Gets the 8-bit level of a test colour step.</summary>
@@ -428,27 +456,7 @@ internal sealed class IccTransform
 
     /// <summary>Gets the lookup HyperCodecs prepared once for 8-bit rows, preparing it on first use.</summary>
     /// <returns>The prepared lookup, or <see langword="null"/> for a matrix or grey profile or a table HyperCodecs does not prepare.</returns>
-    private IccPreparedLookup? PreparedLookup()
-    {
-        if (Volatile.Read(ref _prepared) is { } ready)
-        {
-            return ready.Lookup;
-        }
-
-        lock (_gate)
-        {
-            if (_prepared is { } made)
-            {
-                return made.Lookup;
-            }
-
-            // The prepared grid lives as long as this transform, which documents and the profile cache keep for their
-            // lifetime, so it is never disposed and its pooled tables go to the collector with it.
-            var created = new PreparedRows(_lookup ? Prepare() : null);
-            Volatile.Write(ref _prepared, created);
-            return created.Lookup;
-        }
-    }
+    private IccPreparedLookup? PreparedLookup() => Volatile.Read(ref _prepared) is { } ready ? ready.Lookup : GetOrPrepareLookup();
 
     /// <summary>Evaluates the lookup once into the sRGB grid HyperCodecs interpolates for 8-bit rows.</summary>
     /// <returns>The prepared lookup, or <see langword="null"/> when HyperCodecs does not prepare this table.</returns>

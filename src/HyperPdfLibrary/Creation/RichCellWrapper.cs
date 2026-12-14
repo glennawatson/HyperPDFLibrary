@@ -218,7 +218,7 @@ internal static class RichCellWrapper
     /// <summary>Adds a scaled or clipped image item to a cell's item list according to <see cref="PdfFlowImage.Fit"/>.</summary>
     /// <param name="block">The image block.</param>
     /// <param name="innerWidth">The cell's available inner width.</param>
-    /// <param name="maxImageHeight">The tallest an image may be on a single page.</param>
+    /// <param name="maxImageHeight">The tallest an image may be on a single page; always above zero.</param>
     /// <param name="items">Receives the image item.</param>
     private static void AddImageItem(PdfFlowImage block, float innerWidth, float maxImageHeight, List<CellVisualItem> items)
     {
@@ -227,7 +227,7 @@ internal static class RichCellWrapper
         {
             var rawHeight = desired * block.Image.AspectRatio;
             var boxWidth = Math.Min(desired, innerWidth);
-            var boxHeight = maxImageHeight > 0F ? Math.Min(rawHeight, maxImageHeight) : rawHeight;
+            var boxHeight = Math.Min(rawHeight, maxImageHeight);
             items.Add(CellVisualItem.CreateImage(block, boxWidth, boxHeight, desired, rawHeight));
             return;
         }
@@ -236,12 +236,12 @@ internal static class RichCellWrapper
         var height = width * block.Image.AspectRatio;
         if (block.Fit == PdfFlowImageFit.ScaleToWidth)
         {
-            var boxHeight = maxImageHeight > 0F ? Math.Min(height, maxImageHeight) : height;
+            var boxHeight = Math.Min(height, maxImageHeight);
             items.Add(CellVisualItem.CreateImage(block, width, boxHeight, width, height));
             return;
         }
 
-        if (height > maxImageHeight && maxImageHeight > 0F)
+        if (height > maxImageHeight)
         {
             height = maxImageHeight;
             width = height / block.Image.AspectRatio;
@@ -298,10 +298,12 @@ internal static class RichCellWrapper
         lines.Clear();
         PdfCodeFlow.WrapCode(font, block.FontSize, expanded, codeInnerWidth, block.Overflow, ref lines);
         var leading = block.FontSize * block.LineSpacing;
-        var total = Math.Max(lines.Count, 1);
+
+        // Every source line gives at least one line, even an empty one.
+        var total = lines.Count;
         for (var i = 0; i < total; i++)
         {
-            var line = i < lines.Count ? lines[i] : new PdfTextLine(0, 0, 0F);
+            var line = lines[i];
             var extraPadding = (i == 0 ? block.Padding : 0F) + (i == total - 1 ? block.Padding : 0F);
             items.Add(CellVisualItem.CreateCode(block, font, expanded, line, boxWidth, leading, leading + extraPadding));
         }

@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Globalization;
+using System.Text;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Objects;
 
@@ -43,8 +44,8 @@ internal static class FormFieldFonts
     /// <returns>The font dictionary; <see langword="null"/> when the string names no font or the resources lack it.</returns>
     internal static PdfDictionary? FindInForm(PdfDocument document, string? appearance)
     {
-        var name = appearance is null ? FormFont.FallbackName : DefaultAppearance.ReadFontName(appearance);
-        if (name.Length == 0)
+        var name = appearance is null ? "Helv"u8 : DefaultAppearance.Parse(Encoding.Latin1.GetBytes(appearance)).FontName;
+        if (name.IsEmpty)
         {
             return null;
         }
@@ -68,7 +69,7 @@ internal static class FormFieldFonts
         var target = font.IsName(KnownName.Subtype, KnownName.Type0) ? font.GetArray(KnownName.DescendantFonts)?.GetDictionary(0) : font;
         var descriptor = target?.GetDictionary(KnownName.FontDescriptor);
         return descriptor is not null
-            && (descriptor.ContainsKey(KnownName.FontFile) || descriptor.ContainsKey(KnownName.FontFile2) || descriptor.ContainsKey(KnownName.FontFile3));
+            && (HasProgram(descriptor, KnownName.FontFile) || HasProgram(descriptor, KnownName.FontFile2) || HasProgram(descriptor, KnownName.FontFile3));
     }
 
     /// <summary>Checks that a default appearance given by the caller names a font the form has.</summary>
@@ -83,4 +84,10 @@ internal static class FormFieldFonts
             throw new ArgumentException($"The default appearance names the font '{name}', which is not in the form's default resources (/DR).", nameof(appearance));
         }
     }
+
+    /// <summary>Checks that the descriptor entry resolves to a nonempty stream rather than a missing or dangling object.</summary>
+    /// <param name="descriptor">The font descriptor.</param>
+    /// <param name="key">The font program entry.</param>
+    /// <returns>Whether the descriptor carries font data under that key.</returns>
+    private static bool HasProgram(PdfDictionary descriptor, KnownName key) => descriptor.GetStream(key) is { RawLength: > 0 };
 }

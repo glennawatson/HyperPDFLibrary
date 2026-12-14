@@ -101,12 +101,20 @@ internal static class GlyfOutline
     /// <returns><see langword="false"/> when the record is truncated.</returns>
     private static bool ReadFlags(ReadOnlySpan<byte> record, ref int offset, Span<byte> flags)
     {
-        for (var index = 0; index < flags.Length; index += FillFlag(record, ref offset, flags[index..]))
+        for (var index = 0; index < flags.Length;)
         {
             if (offset >= record.Length)
             {
                 return false;
             }
+
+            var count = FillFlag(record, ref offset, flags[index..]);
+            if (count == 0)
+            {
+                return false;
+            }
+
+            index += count;
         }
 
         return true;
@@ -122,8 +130,13 @@ internal static class GlyfOutline
         var flag = record[offset];
         offset++;
         var count = 1;
-        if ((flag & Repeat) != 0 && offset < record.Length)
+        if ((flag & Repeat) != 0)
         {
+            if (offset >= record.Length)
+            {
+                return 0;
+            }
+
             count += record[offset];
             offset++;
         }

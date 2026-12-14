@@ -62,8 +62,8 @@ internal sealed class PdfFlattenSession
     /// <summary>Gets the annotations that were not drawn.</summary>
     internal List<PdfFlattenSkip> Skipped { get; } = [];
 
-    /// <summary>Gets the appearance streams that were copied to repair them, by the object number of the original.</summary>
-    internal Dictionary<int, PdfValue> Repaired { get; } = [];
+    /// <summary>Gets repaired appearances, distinguishing copies that inherit the form's default resources.</summary>
+    internal Dictionary<AppearanceRepairKey, PdfValue> Repaired { get; } = [];
 
     /// <summary>Gets or sets the number of pages whose content or annotations changed.</summary>
     internal int PagesChanged { get; set; }
@@ -88,4 +88,9 @@ internal sealed class PdfFlattenSession
 
     /// <summary>Gets the caches that draw appearances for annotations that have none.</summary>
     internal PdfRenderCache RenderCache => _renderCache ??= PdfDocumentRendering.GetRenderCache(Document);
+
+    /// <summary>Identifies repairs that can share a stream without changing resource lookup.</summary>
+    /// <param name="Original">The original appearance.</param>
+    /// <param name="UsesFormDefaults">Whether to install the form's default resources on the copy.</param>
+    internal readonly record struct AppearanceRepairKey(PdfObjectId Original, bool UsesFormDefaults);
 }

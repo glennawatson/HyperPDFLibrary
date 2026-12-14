@@ -2,11 +2,11 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using HyperPdf.TestAssets;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Fonts.Embedding;
 using HyperPdfLibrary.Fonts.Programs;
 using HyperPdfLibrary.Objects;
+using HyperPdfLibrary.TestAssets;
 using HyperPdfLibrary.Tests.Optimizing;
 using HyperPdfLibrary.Text;
 
@@ -253,7 +253,7 @@ public sealed class EmbeddedCffFontTests
     /// <summary>Reads the CFF table of a font file.</summary>
     /// <param name="font">The font file.</param>
     /// <returns>The table.</returns>
-    private static byte[] CffOf(byte[] font)
+    internal static byte[] CffOf(byte[] font)
     {
         _ = SfntFont.TryRead(font, 0, out var face, out _);
         return face!.Table(SfntTags.Cff).ToArray();

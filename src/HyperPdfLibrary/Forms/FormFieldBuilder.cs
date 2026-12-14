@@ -38,7 +38,7 @@ internal static class FormFieldBuilder
         }
 
         target.Set(KnownName.TU, Text(store, definition.Tooltip ?? definition.Name));
-        target.Set(KnownName.DA, PdfValue.FromString(Encoding.ASCII.GetBytes(spec.DefaultAppearance)));
+        target.Set(KnownName.DA, PdfValue.FromString(Encoding.Latin1.GetBytes(spec.DefaultAppearance)));
         if (definition.Quadding != 0)
         {
             target.Set(KnownName.Q, PdfValue.FromInteger(definition.Quadding));

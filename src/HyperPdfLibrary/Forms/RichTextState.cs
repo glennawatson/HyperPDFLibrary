@@ -5,6 +5,7 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using HyperPdfLibrary.IO;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Forms;
 
@@ -40,7 +41,7 @@ internal ref struct RichTextState
     }
 
     /// <summary>Gets the style of the innermost open element.</summary>
-    internal readonly RichStyle Style => _styles![_depth - 1];
+    internal readonly RichStyle Style => Required.Value(_styles)[_depth - 1];
 
     /// <summary>Opens an element's style.</summary>
     /// <param name="style">The style.</param>

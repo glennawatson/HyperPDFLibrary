@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Buffers;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Metadata;
 
@@ -31,7 +32,7 @@ internal static class XmpTextValues
             return;
         }
 
-        var length = value.Buffer is null ? value.Single!.Length : value.Length;
+        var length = value.Buffer is null ? Required.Value(value.Single).Length : value.Length;
         if (text.Length > PdfLimits.MaxDecodedLength - length)
         {
             throw new PdfException(PdfError.Format, "The XMP text exceeds the supported length.");

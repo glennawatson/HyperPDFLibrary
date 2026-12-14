@@ -13,7 +13,7 @@ namespace HyperPdfLibrary.Tests.Conformance.VeraPdf;
 
 /// <summary>
 /// Creates PDF/A files with the library, saves them through every writer after a metadata edit, and checks each file with
-/// veraPDF: it must keep its claim, pass the claimed profile, and read in HyperPdf as veraPDF reads it.
+/// veraPDF: it must keep its claim, pass the claimed profile, and read in HyperPdfLibrary as veraPDF reads it.
 /// </summary>
 [NotInParallel(nameof(VeraPdfValidator))]
 public sealed class PdfAOutputValidationTests

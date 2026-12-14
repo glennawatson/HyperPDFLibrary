@@ -50,7 +50,7 @@ internal static class DefaultAppearance
         var tokens = text.Split(Separators, StringSplitOptions.RemoveEmptyEntries);
         for (var i = 0; i < tokens.Length; i++)
         {
-            if (tokens[i] == "Tf" && i >= SecondComponent && float.TryParse(tokens[i - 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
+            if (tokens[i] == "Tf" && i >= SecondComponent && TryReadNumber(tokens[i - 1], out var parsed))
             {
                 size = Math.Max(0, parsed);
             }
@@ -98,7 +98,7 @@ internal static class DefaultAppearance
         var values = new float[count];
         for (var i = 0; i < count; i++)
         {
-            if (!float.TryParse(tokens[at - count + i], NumberStyles.Float, CultureInfo.InvariantCulture, out values[i]))
+            if (!TryReadNumber(tokens[at - count + i], out values[i]))
             {
                 return null;
             }
@@ -111,6 +111,13 @@ internal static class DefaultAppearance
             _ => Pack((1 - values[0]) * (1 - values[ThirdComponent]), (1 - values[1]) * (1 - values[ThirdComponent]), (1 - values[SecondComponent]) * (1 - values[ThirdComponent])),
         };
     }
+
+    /// <summary>Reads a finite PDF number without accepting non-finite floating-point spellings.</summary>
+    /// <param name="token">The operand.</param>
+    /// <param name="value">The parsed number.</param>
+    /// <returns>Whether the operand is a finite number.</returns>
+    private static bool TryReadNumber(string token, out float value) =>
+        float.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && float.IsFinite(value);
 
     /// <summary>Packs three levels into 0xRRGGBB.</summary>
     /// <param name="red">The red level from 0 to 1.</param>

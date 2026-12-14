@@ -24,7 +24,7 @@ internal ref struct FormControls
     internal readonly FormControl this[int index]
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => _items![index];
+        get => Required.Value(_items)[index];
     }
 
     /// <summary>Lists the widgets that belong to a field: its widget kids, or the field itself when it is a widget.</summary>

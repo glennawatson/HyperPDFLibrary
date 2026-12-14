@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Formats.Asn1;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography.X509Certificates;
 
 namespace HyperPdfLibrary.Security;
@@ -38,25 +39,27 @@ internal static class CmsRecipientMatching
     /// <param name="identifier">The identifier's bytes.</param>
     /// <param name="identity">The certificate.</param>
     /// <returns><see langword="true"/> on a match.</returns>
-    internal static bool SubjectKeyMatches(ReadOnlySpan<byte> identifier, CmsRecipientIdentity identity) =>
-        !identifier.IsEmpty && identifier.SequenceEqual(SubjectKeyIdentifier(identity.Certificate).Span);
-
-    /// <summary>
-    /// Gets the certificate's subject key identifier: its extension's value, or the SHA-1 of the public key bits that
-    /// RFC 5280 4.2.1.2 describes when there is no extension.
-    /// </summary>
-    /// <param name="certificate">The certificate.</param>
-    /// <returns>The identifier.</returns>
-    private static ReadOnlyMemory<byte> SubjectKeyIdentifier(X509Certificate2 certificate)
+    internal static bool SubjectKeyMatches(ReadOnlySpan<byte> identifier, CmsRecipientIdentity identity)
     {
-        foreach (var extension in certificate.Extensions)
+        foreach (var extension in identity.Certificate.Extensions)
         {
             if (extension is X509SubjectKeyIdentifierExtension subjectKey)
             {
-                return subjectKey.SubjectKeyIdentifierBytes;
+                return identifier.SequenceEqual(subjectKey.SubjectKeyIdentifierBytes.Span);
             }
         }
 
-        return new X509SubjectKeyIdentifierExtension(certificate.PublicKey, X509SubjectKeyIdentifierHashAlgorithm.Sha1, false).SubjectKeyIdentifierBytes;
+        // Without the extension, writers hash either the public key bits (RFC 5280 4.2.1.2) or, as Windows and .NET do, the
+        // whole SubjectPublicKeyInfo.
+        return identifier.SequenceEqual(HashedKey(identity.Certificate, X509SubjectKeyIdentifierHashAlgorithm.Sha1).Span)
+            || identifier.SequenceEqual(HashedKey(identity.Certificate, X509SubjectKeyIdentifierHashAlgorithm.CapiSha1).Span);
     }
+
+    /// <summary>Gets an identifier hashed from a certificate's public key.</summary>
+    /// <param name="certificate">The certificate.</param>
+    /// <param name="algorithm">What to hash.</param>
+    /// <returns>The identifier.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ReadOnlyMemory<byte> HashedKey(X509Certificate2 certificate, X509SubjectKeyIdentifierHashAlgorithm algorithm) =>
+        new X509SubjectKeyIdentifierExtension(certificate.PublicKey, algorithm, false).SubjectKeyIdentifierBytes;
 }

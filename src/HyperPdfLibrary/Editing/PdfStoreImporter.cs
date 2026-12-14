@@ -115,10 +115,7 @@ internal sealed class PdfStoreImporter : IPdfCarrySink
     /// <param name="value">The value.</param>
     /// <returns><see langword="true"/> for a dictionary typed /Page or /Pages.</returns>
     private static bool IsPageTreeNode(PdfValue value) =>
-        value.Kind == PdfKind.Dictionary
-        && value.AsDictionary()!.GetName(KnownName.Type) is var type
-        && (type.Is(KnownName.Page)
-        || type.Is(KnownName.Pages));
+        value.Kind == PdfKind.Dictionary && value.RequireDictionary().GetName(KnownName.Type).ToKnownName() is KnownName.Page or KnownName.Pages;
 
     /// <summary>Determines whether a key is left out of every copied dictionary.</summary>
     /// <param name="key">The key.</param>
@@ -136,9 +133,9 @@ internal sealed class PdfStoreImporter : IPdfCarrySink
     private PdfValue Copy(PdfValue value, int depth) => depth > PdfLimits.MaxNesting ? default : value.Kind switch
     {
         PdfKind.Reference => CopyReference(value.AsReference().Number),
-        PdfKind.Array => CopyArray(value.AsArray()!, depth),
-        PdfKind.Dictionary => PdfValue.FromDictionary(CopyDictionary(value.AsDictionary()!, false, depth)),
-        PdfKind.Stream => PdfValue.FromStream(CopyStream(value.AsStream()!, depth)),
+        PdfKind.Array => CopyArray(value.RequireArray(), depth),
+        PdfKind.Dictionary => PdfValue.FromDictionary(CopyDictionary(value.RequireDictionary(), false, depth)),
+        PdfKind.Stream => PdfValue.FromStream(CopyStream(value.RequireStream(), depth)),
         PdfKind.Name => PdfValue.FromName(ImportName(value.AsName())),
         _ => value,
     };
@@ -225,10 +222,10 @@ internal sealed class PdfStoreImporter : IPdfCarrySink
     private PdfStream CopyStream(PdfStream stream, int depth)
     {
         var dictionary = CopyDictionary(stream.Dictionary, true, depth);
-        if (!stream.IsEncrypted && stream.TryGetArray(out var segment) && segment.Array is not null)
+        if (!stream.IsEncrypted && stream.TryGetArray(out var segment))
         {
             dictionary.Set(KnownName.Length, PdfValue.FromInteger(stream.RawLength));
-            return new(dictionary, segment.Array, segment.Offset, segment.Count, default, false);
+            return new(dictionary, Required.Value(segment.Array), segment.Offset, segment.Count, default, false);
         }
 
         using var raw = stream.LeaseRawData();

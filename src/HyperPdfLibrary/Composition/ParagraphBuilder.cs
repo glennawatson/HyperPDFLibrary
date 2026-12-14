@@ -32,7 +32,7 @@ internal static class ParagraphBuilder
         }
 
         var lines = new LineBreaker(atoms, format, textWidth, character).Break(top, bounds);
-        return new(format, character, atoms, lines, builder.Notes);
+        return new(format, character, atoms, lines, builder.Notes) { MaximumLeaderMarks = env.Document.MaximumLeaderMarks };
     }
 
     /// <summary>Applies a container's changes to a paragraph's formatting.</summary>

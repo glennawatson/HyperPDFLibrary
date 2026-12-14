@@ -15,8 +15,8 @@ namespace HyperPdfLibrary.Interchange;
 /// <summary>Converts the values XFDF carries as attribute text: numbers, lists, colours, flags and dates.</summary>
 internal static class InterchangeValues
 {
-    /// <summary>The characters one formatted number takes, with its separator.</summary>
-    private const int NumberChars = 24;
+    /// <summary>Room for the sign, all 39 integral digits of a finite float, and the separator.</summary>
+    private const int NumberChars = 41;
 
     /// <summary>The bytes a formatted date can take; at least <see cref="PdfDate.MaxFormattedLength"/>.</summary>
     private const int DateBytes = 32;
@@ -89,7 +89,7 @@ internal static class InterchangeValues
             return string.Empty;
         }
 
-        var rented = ArrayPool<char>.Shared.Rent(values.Length * NumberChars);
+        var rented = ArrayPool<char>.Shared.Rent(checked(values.Length * NumberChars));
         try
         {
             var length = 0;
@@ -116,8 +116,16 @@ internal static class InterchangeValues
     /// <summary>Reads numbers separated by commas, semicolons or spaces.</summary>
     /// <param name="text">The text; <see langword="null"/> gives no numbers.</param>
     /// <returns>The numbers; unreadable parts are dropped.</returns>
-    internal static float[] ParseList(string? text)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static float[] ParseList(string? text) => ParseList(text, MaxListNumbers);
+
+    /// <summary>Reads at most the given number of valid list entries, skipping unreadable tokens.</summary>
+    /// <param name="text">The list of coordinates.</param>
+    /// <param name="maximum">The allowed number of coordinates.</param>
+    /// <returns>The valid numbers, in order.</returns>
+    internal static float[] ParseList(string? text, int maximum)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximum);
         if (string.IsNullOrWhiteSpace(text))
         {
             return [];
@@ -127,9 +135,15 @@ internal static class InterchangeValues
         var count = 0;
         foreach (var range in span.SplitAny(",; \t\r\n"))
         {
-            if (!span[range].IsEmpty && count < MaxListNumbers)
+            if (span[range].IsEmpty)
             {
-                count++;
+                continue;
+            }
+
+            count++;
+            if (count >= maximum)
+            {
+                break;
             }
         }
 
@@ -137,15 +151,18 @@ internal static class InterchangeValues
         var at = 0;
         foreach (var range in span.SplitAny(",; \t\r\n"))
         {
-            if (at >= count || span[range].IsEmpty)
+            if (at == count)
             {
-                continue;
+                break;
             }
 
-            _ = float.TryParse(span[range], NumberStyles.Float, CultureInfo.InvariantCulture, out values[at]);
-            at++;
+            if (float.TryParse(span[range], NumberStyles.Float, CultureInfo.InvariantCulture, out values[at]))
+            {
+                at++;
+            }
         }
 
+        Array.Resize(ref values, at);
         return values;
     }
 
@@ -276,8 +293,7 @@ internal static class InterchangeValues
         }
 
         Span<byte> bytes = stackalloc byte[DateBytes];
-        var length = Encoding.UTF8.GetBytes(text, bytes);
-        return PdfDate.Parse(bytes[..length]);
+        return Encoding.UTF8.TryGetBytes(text, bytes, out var length) ? PdfDate.Parse(bytes[..length]) : null;
     }
 
     /// <summary>Formats a date as a PDF date.</summary>

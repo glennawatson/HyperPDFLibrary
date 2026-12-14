@@ -37,14 +37,14 @@ public static class PdfDocumentRequirements
         return ValueTask.FromResult(PdfDocumentRequirements.GetRequirements(document));
     }
 
-    /// <summary>Checks a document's requirements against what HyperPDF provides.</summary>
+    /// <summary>Checks a document's requirements against what a viewer built on HyperPdfLibrary provides.</summary>
     /// <param name="document">The document.</param>
     /// <returns>A result for each requirement, the total penalty and what it allows.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="document"/> is <see langword="null"/>.</exception>
     public static PdfRequirementAssessment Evaluate(PdfDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
-        return PdfReadSnapshots.Read(document, PdfReadKind.RequirementAssessment, static document => PdfDocumentRequirements.Evaluate(document, PdfRequirementCapabilities.HyperPdf));
+        return PdfReadSnapshots.Read(document, PdfReadKind.RequirementAssessment, static document => PdfDocumentRequirements.Evaluate(document, PdfRequirementCapabilities.Default));
     }
 
     /// <summary>Checks a document's requirements against a table of capabilities.</summary>

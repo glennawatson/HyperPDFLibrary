@@ -5,8 +5,10 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using HyperPdfLibrary.Conformance;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Objects;
+using HyperPdfLibrary.Security;
 using HyperPdfLibrary.Signatures;
 using HyperPdfLibrary.Writing;
 
@@ -51,7 +53,7 @@ internal sealed partial class OptimizeSession : IObjectTransformer
     private FontPlanState? _fonts;
 
     /// <summary>The source document, never changed.</summary>
-    private PdfDocument _source = null!;
+    private PdfDocument? _source;
 
     /// <summary>Whether the source is a private copy the session changes in place.</summary>
     private bool _ownsSource;
@@ -91,7 +93,10 @@ internal sealed partial class OptimizeSession : IObjectTransformer
     private OptimizeSession(OptimizerResources resources) => _resources = resources;
 
     /// <summary>Gets the working copy.</summary>
-    private PdfDocument Working => _working!;
+    private PdfDocument Working => Required.Value(_working);
+
+    /// <summary>Gets the source document.</summary>
+    private PdfDocument Source => Required.Value(_source);
 
     /// <summary>Takes an idle session, or makes one, and points it at a document.</summary>
     /// <param name="source">The document.</param>
@@ -158,12 +163,12 @@ internal sealed partial class OptimizeSession : IObjectTransformer
     internal WritePlan Prepare()
     {
         Report(PdfOptimizePhase.Checking, 0, 0);
-        _working = _ownsSource ? _source : PdfDocumentOptimizing.OpenWorkingCopy(_source);
+        _working = _ownsSource ? Source : PdfDocumentOptimizing.OpenWorkingCopy(Source);
         _report.PdfAPart = PdfDocumentMetadata.GetXmp(Working)?.PdfAPart ?? 0;
         _jbig2 = Jbig2Mode();
 
         // PDF/A-1 forbids JPEG 2000 images (ISO 19005-1 6.1.10).
-        _recoder.Configure(_options, Working.DrawingServices, _source.Objects, _report.PdfAPart != PdfA1, _jbig2, _cancellationToken);
+        _recoder.Configure(_options, Working.DrawingServices, Source.Objects, _report.PdfAPart != PdfA1, _jbig2, _cancellationToken);
         _report.WasSigned = IsSigned(Working);
         if (_report.WasSigned)
         {
@@ -186,7 +191,7 @@ internal sealed partial class OptimizeSession : IObjectTransformer
         Report(PdfOptimizePhase.Done, 1, 1);
         _report.PdfAClaim = plan.Claim;
         _report.PdfUaClaim = plan.UaClaim;
-        return _report.Build(_source.Objects.Source.Length, written, plan.Mode);
+        return _report.Build(Source.Objects.Source.Length, written, plan.Mode);
     }
 
     /// <summary>Determines whether a document has a signature: a filled signature field, or usage rights or modification detection permissions.</summary>
@@ -211,6 +216,31 @@ internal sealed partial class OptimizeSession : IObjectTransformer
         KnownName.Type,
         KnownName.ObjStm));
 
+    /// <summary>
+    /// Checks that a rewrite can keep the encryption. A file that needs a password or certificate to open cannot be read
+    /// back to check, so its PDF/A claim, which encryption makes false, is removed before it is written.
+    /// </summary>
+    /// <param name="store">The working store.</param>
+    /// <returns>The removed claim, or <see langword="null"/> when there was none to remove.</returns>
+    /// <exception cref="PdfException">The file needs a PDF MAC, or its claim cannot be removed.</exception>
+    private static PdfAClaimCheck? PrepareEncrypted(PdfObjectStore store)
+    {
+        // The optimizer writes the file in pieces and has no way to place a PDF MAC over the whole of it.
+        PdfMacSeal.ThrowIfNeeded(store, "Optimizing");
+        return OpensWithoutPassword(store) ? null : PdfAClaimGuard.RemoveFromLocked(store);
+    }
+
+    /// <summary>Determines whether an encrypted file opens with the empty password.</summary>
+    /// <param name="store">The store.</param>
+    /// <returns><see langword="true"/> when it does.</returns>
+    private static bool OpensWithoutPassword(PdfObjectStore store)
+    {
+        var firstId = store.Trailer.GetArray(KnownName.ID) is { } ids ? ids.Get(0).AsStringBytes() : [];
+        var result = PdfSecurityHandler.TryCreate(store.Trailer.RequireDictionary(KnownName.Encrypt), firstId, null, out var handler);
+        handler?.Dispose();
+        return result == PdfSecurityResult.Success;
+    }
+
     /// <summary>Plans a signed document: only additions, appended as an incremental update, or an unchanged copy.</summary>
     /// <returns>The plan.</returns>
     private WritePlan PrepareSigned()
@@ -220,13 +250,13 @@ internal sealed partial class OptimizeSession : IObjectTransformer
         _report.IsEncrypted = Working.IsEncrypted;
         if (!_options.AllowIncrementalWhenSigned)
         {
-            return WritePlan.Copy(_source.Objects.Source, _resources);
+            return WritePlan.Copy(Source.Objects.Source, _resources);
         }
 
         AddTextLayers();
         if (!StoreEditing.HasEdits(Working.Objects))
         {
-            return WritePlan.Copy(_source.Objects.Source, _resources);
+            return WritePlan.Copy(Source.Objects.Source, _resources);
         }
 
         _report.Noted(PdfOptimizeCategory.Safety, 0, "Additions were appended as an incremental update, so existing signatures stay valid.");
@@ -256,10 +286,16 @@ internal sealed partial class OptimizeSession : IObjectTransformer
             CleanupPass.Run(Working, scanner, _options.Cleanup, _report);
         }
 
+        // Text layers and tags change and refer to page objects, which a page written inside the tree does not have.
+        if (_options.AddInferredTags || _options.OcrWords is not null)
+        {
+            PdfDocumentPageOperations.MakePagesIndirect(Working);
+        }
+
         AddTextLayers();
         if (_options.AddInferredTags)
         {
-            InferredTagger.Run(Working, _options, _report, _source.Objects.ScratchPools, _cancellationToken);
+            InferredTagger.Run(Working, _options, _report, Source.Objects.ScratchPools, _cancellationToken);
         }
 
         if (_options.FixAccessibility)
@@ -307,12 +343,7 @@ internal sealed partial class OptimizeSession : IObjectTransformer
     {
         var store = Working.Objects;
         var keepEncryption = store.Security is not null && !_options.RemoveEncryption;
-        if (keepEncryption)
-        {
-            // The optimizer writes the file in pieces and has no way to place a PDF MAC over the whole of it.
-            PdfMacSeal.ThrowIfNeeded(store, "Optimizing");
-        }
-
+        var lockedClaim = keepEncryption ? PrepareEncrypted(store) : null;
         _report.IsEncrypted = keepEncryption;
         if (store.Security is not null && _options.RemoveEncryption)
         {
@@ -345,6 +376,7 @@ internal sealed partial class OptimizeSession : IObjectTransformer
         var plan = WritePlan.Rewrite(OptimizedFileWriter.Rent(graph, store, settings, this));
         _pendingGraph = null;
         plan.SetUnmetUaClaim(_options.UnmetPdfUaClaim);
+        plan.SetClaim(lockedClaim);
         return plan;
     }
 
@@ -494,7 +526,7 @@ internal sealed partial class OptimizeSession : IObjectTransformer
 
         if (hasDuplicate)
         {
-            kept.UnionWith(glyphs!);
+            kept.UnionWith(Required.Value(glyphs));
             return;
         }
 
@@ -553,7 +585,7 @@ internal sealed partial class OptimizeSession : IObjectTransformer
         _report.Reset();
         _recoder.Clear();
         _working = null;
-        _source = null!;
+        _source = null;
         _options = default;
         _progress = null;
         _cancellationToken = default;

@@ -2,6 +2,8 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using HyperPdfLibrary.Objects;
+
 namespace HyperPdfLibrary.Graphics.Colors;
 
 /// <summary>
@@ -101,7 +103,7 @@ internal sealed class IccBasedColorSpace : PdfColorSpace
     {
         if (_transform is null)
         {
-            _alternate!.ToRgb(components, rgb);
+            Required.Value(_alternate).ToRgb(components, rgb);
             return;
         }
 
@@ -111,25 +113,27 @@ internal sealed class IccBasedColorSpace : PdfColorSpace
     /// <inheritdoc/>
     private protected override void ConvertRowCore(ReadOnlySpan<byte> samples, Span<byte> bgra, int pixelCount)
     {
-        if (_transform is not null && _isUnitRange)
+        if (_transform is { } transform)
         {
-            _transform.ConvertRow(samples, bgra, pixelCount);
+            if (_isUnitRange)
+            {
+                transform.ConvertRow(samples, bgra, pixelCount);
+                return;
+            }
+
+            if (_profileDecode is not null)
+            {
+                transform.ConvertRow(samples, bgra, pixelCount, _profileDecode);
+                return;
+            }
+        }
+        else if (_isUnitRange && Required.Value(_alternate) is { Kind: PdfColorSpaceKind.DeviceGray or PdfColorSpaceKind.DeviceRgb or PdfColorSpaceKind.DeviceCmyk } alternate)
+        {
+            alternate.ConvertRow(samples, bgra, pixelCount);
             return;
         }
 
-        if (_transform is not null && _profileDecode is not null)
-        {
-            _transform.ConvertRow(samples, bgra, pixelCount, _profileDecode);
-            return;
-        }
-
-        if (_isUnitRange && _alternate?.Kind is PdfColorSpaceKind.DeviceGray or PdfColorSpaceKind.DeviceRgb or PdfColorSpaceKind.DeviceCmyk)
-        {
-            _alternate.ConvertRow(samples, bgra, pixelCount);
-            return;
-        }
-
-        ConvertRowScalar(samples, bgra, pixelCount);
+        base.ConvertRowCore(samples, bgra, pixelCount);
     }
 
     /// <summary>Determines whether every range is [0 1].</summary>

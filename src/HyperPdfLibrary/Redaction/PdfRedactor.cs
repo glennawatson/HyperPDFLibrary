@@ -100,6 +100,8 @@ public static class PdfRedactor
     /// <param name="state">The work to do.</param>
     private static void Run(PdfEditTransaction transaction, RunState state)
     {
+        // Pages written inside the page tree are given objects of their own, as only an object can be replaced.
+        PdfDocumentPageOperations.MakePagesIndirect(state.Document);
         var byPage = new SortedDictionary<int, List<PdfRedaction>>();
         foreach (var mark in state.Marks)
         {
@@ -115,7 +117,7 @@ public static class PdfRedactor
         foreach (var (pageIndex, marks) in byPage)
         {
             state.Token.ThrowIfCancellationRequested();
-            RedactPage(state, pageIndex, marks);
+            RedactPage(transaction, state, pageIndex, marks);
         }
 
         if (state.Options.PruneToUnicode)
@@ -138,10 +140,11 @@ public static class PdfRedactor
     }
 
     /// <summary>Applies the marks of one page.</summary>
+    /// <param name="transaction">The edit that owns the page and form changes.</param>
     /// <param name="state">The work to do.</param>
     /// <param name="pageIndex">The zero based page index.</param>
     /// <param name="marks">The page's redact annotations.</param>
-    private static void RedactPage(RunState state, int pageIndex, List<PdfRedaction> marks)
+    private static void RedactPage(PdfEditTransaction transaction, RunState state, int pageIndex, List<PdfRedaction> marks)
     {
         var document = state.Document;
         var regions = new List<PdfRectangle>();
@@ -149,7 +152,7 @@ public static class PdfRedactor
         foreach (var mark in marks)
         {
             regions.AddRange(mark.Regions);
-            sources.Add(new(mark, PdfPageAnnotations.Get(document.Objects, PdfDocumentPages.GetPage(document, pageIndex), mark.AnnotationIndex)!));
+            sources.Add(new(mark, Required.Value(PdfPageAnnotations.Get(document.Objects, PdfDocumentPages.GetPage(document, pageIndex), mark.AnnotationIndex))));
         }
 
         var areas = regions.ToArray();
@@ -165,7 +168,7 @@ public static class PdfRedactor
             PdfPageContentApplication.Apply(content);
         }
 
-        AnnotationRedactor.Run(document, pageIndex, areas, state.Options.Annotations, state.Tally);
+        AnnotationRedactor.Run(transaction, document, pageIndex, areas, state.Options.Annotations, state.Tally);
         RemoveThumbnail(document, pageIndex);
         if (state.Options.RemoveUnusedResources)
         {

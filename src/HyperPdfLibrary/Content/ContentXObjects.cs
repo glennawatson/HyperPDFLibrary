@@ -263,11 +263,9 @@ internal static class ContentXObjects
         text[length + ContentXObjects.DelimiterWidth] = (byte)'>';
         text[length + ContentXObjects.DelimiterWidth + 1] = (byte)'>';
         var parser = new PdfParser(text, 0, self.Cache.Document.Objects, self.Cache.Names);
-        if (parser.ParseValue().AsDictionary() is not { } dictionary)
-        {
-            return;
-        }
 
+        // The text opens with <<, and the parser reads a dictionary from that at its first level of nesting.
+        var dictionary = parser.ParseValue().RequireDictionary();
         var data = PdfImageDecoder.DecodeInline(
             dictionary,
             content[reader.InlineImageData],
@@ -325,7 +323,7 @@ internal static class ContentXObjects
     /// <param name = "form">The form stream.</param>
     internal static void DrawForm(ContentInterpreter self, PdfStream form)
     {
-        if (self.Depth >= PdfLimits.MaxDrawDepth)
+        if (self.Depth >= PdfLimits.MaxDrawDepth || !self.Nesting.TryEnter(form))
         {
             return;
         }
@@ -352,6 +350,7 @@ internal static class ContentXObjects
         finally
         {
             self.Depth--;
+            self.Nesting.Leave();
             self.Resources.RemoveAt(self.Resources.Count - 1);
             if (group is { } info)
             {

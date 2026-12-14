@@ -54,7 +54,7 @@ internal sealed class CodeRangeMapBuilder
         foreach (var (low, high, value, _) in _ranges)
         {
             var last = lows.Count - 1;
-            if (mergeSequences && last >= 0 && highs[last] + 1 == low && values[last] + (long)(low - lows[last]) == value)
+            if (mergeSequences && last >= 0 && (long)highs[last] + 1 == low && values[last] + (long)(low - lows[last]) == value)
             {
                 highs[last] = high;
                 continue;

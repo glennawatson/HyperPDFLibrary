@@ -4,7 +4,7 @@
 
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography.X509Certificates;
-using HyperPdf.Cms;
+using HyperPdfLibrary.Cms;
 
 namespace HyperPdfLibrary.Signing;
 
@@ -18,9 +18,17 @@ internal static class PdfCertificateChains
     /// <param name="leaf">The certificate.</param>
     /// <param name="extras">Certificates to use as well as the system's stores.</param>
     /// <returns>The chain's certificates, the leaf first. The chain may stop short of a root when an issuer cannot be found.</returns>
-    internal static List<X509Certificate2> Build(X509Certificate2 leaf, X509Certificate2Collection extras)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static List<X509Certificate2> Build(X509Certificate2 leaf, X509Certificate2Collection extras) => Build(leaf, extras, CmsChainSupport.CanBuild(leaf));
+
+    /// <summary>Gets the available path without invoking a chain engine that cannot process the key.</summary>
+    /// <param name="leaf">The leaf certificate.</param>
+    /// <param name="extras">Additional issuer certificates.</param>
+    /// <param name="keySupported">Whether the platform chain engine accepts this key.</param>
+    /// <returns>The certificates to embed.</returns>
+    internal static List<X509Certificate2> Build(X509Certificate2 leaf, X509Certificate2Collection extras, bool keySupported)
     {
-        if (!CmsChainSupport.CanBuild(leaf))
+        if (!keySupported)
         {
             // This platform's chain engine cannot build a chain for the certificate; the path is the certificate alone.
             return [X509CertificateLoader.LoadCertificate(leaf.RawData)];
@@ -28,6 +36,7 @@ internal static class PdfCertificateChains
 
         using var chain = new X509Chain();
         chain.ChainPolicy.RevocationMode = X509RevocationMode.Offline;
+        chain.ChainPolicy.DisableCertificateDownloads = true;
         chain.ChainPolicy.ExtraStore.AddRange(extras);
 
         // The chain's status says whether it is trusted; the elements are the path either way.

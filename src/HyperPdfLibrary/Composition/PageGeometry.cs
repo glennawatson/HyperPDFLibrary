@@ -28,8 +28,16 @@ internal readonly record struct PageGeometry(float PageWidth, float PageHeight, 
     /// <param name="headerHeight">The height of the page's header, or zero for none.</param>
     /// <param name="footerHeight">The height of the page's footer, or zero for none.</param>
     /// <returns>The geometry.</returns>
+    /// <exception cref="ArgumentException">The page's size or a margin is infinite or not a number.</exception>
     internal static PageGeometry For(PdfPageSetup setup, int pageNumber, float headerHeight, float footerHeight)
     {
+        Require(setup.PageWidth);
+        Require(setup.PageHeight);
+        Require(setup.MarginLeft);
+        Require(setup.MarginRight);
+        Require(setup.MarginTop);
+        Require(setup.MarginBottom);
+        Require(setup.Gutter);
         var inside = setup.MarginLeft + setup.Gutter;
         var outside = setup.MarginRight;
         var mirrored = setup.MirrorMargins && (pageNumber & 1) == 0;
@@ -38,5 +46,18 @@ internal readonly record struct PageGeometry(float PageWidth, float PageHeight, 
         var top = MathF.Max(setup.MarginTop, headerHeight > 0F ? setup.HeaderDistance + headerHeight + RunningGap : 0F);
         var bottom = MathF.Max(setup.MarginBottom, footerHeight > 0F ? setup.FooterDistance + footerHeight + RunningGap : 0F);
         return new(setup.PageWidth, setup.PageHeight, left, setup.PageWidth - left - right, setup.PageHeight - top, bottom);
+    }
+
+    /// <summary>Refuses a size that nothing can be laid out against.</summary>
+    /// <param name="size">A size or margin of the page setup.</param>
+    /// <exception cref="ArgumentException">The size is infinite or not a number.</exception>
+    private static void Require(float size)
+    {
+        if (float.IsFinite(size))
+        {
+            return;
+        }
+
+        throw new ArgumentException("A page's size, margins and gutter must be finite numbers.", nameof(size));
     }
 }

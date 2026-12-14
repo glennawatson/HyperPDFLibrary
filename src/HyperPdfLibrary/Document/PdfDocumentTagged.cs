@@ -48,7 +48,17 @@ public static class PdfDocumentTagged
 
         var page = MarkedContentRecorder.Record(document, PdfDocumentPages.GetPage(document, pageIndex));
 
-        // The array was made for the page count before an edit changed it, so a page beyond it is recorded but not kept.
-        return (uint)pageIndex < (uint)pages.Length ? PdfDocumentCaches.PublishFirst(document, ref pages[pageIndex], page, revision) : page;
+        return Keep(document, pages, pageIndex, page, revision);
     }
+
+    /// <summary>Publishes a page's recorded marked content.</summary>
+    /// <param name="document">The document.</param>
+    /// <param name="pages">The cache, sized for the page count when it was made.</param>
+    /// <param name="pageIndex">The page.</param>
+    /// <param name="page">The content recorded.</param>
+    /// <param name="revision">The revision the content was recorded from.</param>
+    /// <returns>The content the cache holds, or <paramref name="page"/> when the page lies beyond it.</returns>
+    internal static PdfMarkedContentPage Keep(PdfDocument document, PdfMarkedContentPage?[] pages, int pageIndex, PdfMarkedContentPage page, int revision) =>
+        // An edit on another thread can add pages after the array was made: such a page is recorded but not kept.
+        (uint)pageIndex < (uint)pages.Length ? PdfDocumentCaches.PublishFirst(document, ref pages[pageIndex], page, revision) : page;
 }

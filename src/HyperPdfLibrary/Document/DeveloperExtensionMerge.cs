@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
-using System.Text;
 using HyperPdfLibrary.Extensions;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Writing;
@@ -13,9 +12,6 @@ namespace HyperPdfLibrary.Document;
 /// <summary>Builds the catalog that results from declaring a developer extension (ISO 32000-2 §7.12, Table 1).</summary>
 internal static class DeveloperExtensionMerge
 {
-    /// <summary>The bytes of a URL compared on the stack; a longer URL is encoded on the heap.</summary>
-    private const int UrlStackLength = 256;
-
     /// <summary>Merges an extension into a copy of the catalog.</summary>
     /// <param name="store">The document's objects.</param>
     /// <param name="extension">The extension to declare.</param>
@@ -41,7 +37,8 @@ internal static class DeveloperExtensionMerge
 
         // Reading what is declared first means an extension that is already there builds and copies nothing.
         var declare = NeedsEntry(store, existing, extension, arrayForm);
-        var raised = baseVersion > PdfVersion.Max(PdfVersionRules.Header(store), PdfVersionRules.Catalog(store));
+        var catalogVersion = PdfVersion.ParseOrUnset(store.Names.GetString(source.GetName(KnownName.Version)));
+        var raised = baseVersion > PdfVersion.Max(PdfVersionRules.Header(store), catalogVersion);
         if (!declare && !raised)
         {
             return null;
@@ -121,7 +118,13 @@ internal static class DeveloperExtensionMerge
         var count = CountDeclared(existing);
         for (var i = 0; i < count; i++)
         {
-            if (DeclaredAt(existing, i) is { } item && LevelOf(store, item) >= extension.ExtensionLevel)
+            if (DeclaredAt(existing, i) is not { } item)
+            {
+                continue;
+            }
+
+            var level = LevelOf(store, item);
+            if (level > extension.ExtensionLevel || (level == extension.ExtensionLevel && Same(store, item, extension)))
             {
                 return false;
             }
@@ -179,12 +182,12 @@ internal static class DeveloperExtensionMerge
         dictionary.Set(names.Intern("ExtensionLevel"u8), PdfValue.FromInteger(extension.ExtensionLevel));
         if (extension.Url is { } url)
         {
-            dictionary.Set(names.Intern("URL"u8), PdfValue.FromString(Encoding.UTF8.GetBytes(url)));
+            dictionary.Set(names.Intern("URL"u8), PdfValue.FromString(PdfText.Encode(url, store.Version)));
         }
 
         if (extension.Revision is { } revision)
         {
-            dictionary.Set(names.Intern("ExtensionRevision"u8), PdfValue.FromString(Encoding.UTF8.GetBytes(revision)));
+            dictionary.Set(names.Intern("ExtensionRevision"u8), PdfValue.FromString(PdfText.Encode(revision, store.Version)));
         }
 
         return dictionary;
@@ -197,32 +200,13 @@ internal static class DeveloperExtensionMerge
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static long LevelOf(PdfObjectStore store, PdfDictionary dictionary) => dictionary.GetInteger(store.Names.Intern("ExtensionLevel"u8));
 
-    /// <summary>Determines whether an extension dictionary declares the same base version and URL as an extension.</summary>
+    /// <summary>Determines whether the declaration has the requested version, URL and revision.</summary>
     /// <param name="store">The document's objects.</param>
     /// <param name="declared">The dictionary.</param>
     /// <param name="extension">The extension.</param>
     /// <returns><see langword="true"/> when they do.</returns>
     private static bool Same(PdfObjectStore store, PdfDictionary declared, PdfDeveloperExtension extension) =>
         declared.GetName(KnownName.BaseVersion) == store.Names.Intern(extension.BaseVersion)
-        && UrlEquals(declared.GetStringBytes(store.Names.Intern("URL"u8)), extension.Url);
-
-    /// <summary>Determines whether stored URL bytes are the UTF-8 encoding of a URL, with no URL matching empty bytes.</summary>
-    /// <param name="stored">The bytes in the dictionary.</param>
-    /// <param name="url">The URL, or <see langword="null"/>.</param>
-    /// <returns><see langword="true"/> when they match.</returns>
-    private static bool UrlEquals(ReadOnlySpan<byte> stored, string? url)
-    {
-        if (url is null)
-        {
-            return stored.IsEmpty;
-        }
-
-        if (Encoding.UTF8.GetMaxByteCount(url.Length) > UrlStackLength)
-        {
-            return stored.SequenceEqual(Encoding.UTF8.GetBytes(url));
-        }
-
-        Span<byte> encoded = stackalloc byte[UrlStackLength];
-        return stored.SequenceEqual(encoded[..Encoding.UTF8.GetBytes(url, encoded)]);
-    }
+        && declared.GetText(store.Names.Intern("URL"u8)) == extension.Url
+        && declared.GetText(store.Names.Intern("ExtensionRevision"u8)) == extension.Revision;
 }

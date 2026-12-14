@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Xml;
 
-namespace HyperPdf.Scripts;
+namespace HyperPdfLibrary.Tools;
 
 /// <summary>Builds the standards rule table from veraPDF's PDF/UA, tagged PDF, WTPDF and WCAG validation profiles.</summary>
 internal static class StandardsRuleTableBuilder

@@ -57,6 +57,35 @@ internal static class PdfUaAnnotationTagging
         writer.Commit();
     }
 
+    /// <summary>Collects the numbers of the objects that elements refer to.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="referenced">Receives the object numbers.</param>
+    /// <param name="budget">How many more elements may be searched.</param>
+    internal static void CollectReferences(PdfStructureElement element, HashSet<int> referenced, ref int budget)
+    {
+        if (budget <= 0)
+        {
+            return;
+        }
+
+        budget--;
+
+        // An indexed loop, as enumerating the interface list would box its enumerator.
+        var kids = element.Kids;
+        for (var i = 0; i < kids.Count; i++)
+        {
+            var kid = kids[i];
+            if (kid.Kind == PdfStructureKidKind.Object && kid.Object.IsValid)
+            {
+                _ = referenced.Add(kid.Object.Number);
+            }
+            else if (kid.Kind == PdfStructureKidKind.Element && kid.Element is { } child)
+            {
+                CollectReferences(child, referenced, ref budget);
+            }
+        }
+    }
+
     /// <summary>Tags the annotations of one page.</summary>
     /// <param name="page">The page.</param>
     /// <param name="tree">The structure tree.</param>
@@ -99,34 +128,5 @@ internal static class PdfUaAnnotationTagging
         }
 
         return annotation.NameText("Subtype") is not ("Popup" or "PrinterMark" or "TrapNet" or "Link" or "Widget");
-    }
-
-    /// <summary>Collects the numbers of the objects that elements refer to.</summary>
-    /// <param name="element">The element.</param>
-    /// <param name="referenced">Receives the object numbers.</param>
-    /// <param name="budget">How many more elements may be searched.</param>
-    private static void CollectReferences(PdfStructureElement element, HashSet<int> referenced, ref int budget)
-    {
-        if (budget <= 0)
-        {
-            return;
-        }
-
-        budget--;
-
-        // An indexed loop, as enumerating the interface list would box its enumerator.
-        var kids = element.Kids;
-        for (var i = 0; i < kids.Count; i++)
-        {
-            var kid = kids[i];
-            if (kid.Kind == PdfStructureKidKind.Object && kid.Object.IsValid)
-            {
-                _ = referenced.Add(kid.Object.Number);
-            }
-            else if (kid.Kind == PdfStructureKidKind.Element && kid.Element is { } child)
-            {
-                CollectReferences(child, referenced, ref budget);
-            }
-        }
     }
 }

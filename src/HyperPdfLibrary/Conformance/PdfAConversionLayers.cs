@@ -70,6 +70,35 @@ internal static class PdfAConversionLayers
         return changed;
     }
 
+    /// <summary>Collects the layer references in an order array and its nested arrays.</summary>
+    /// <param name="store">The working copy's objects.</param>
+    /// <param name="array">The array.</param>
+    /// <param name="listed">The object numbers found.</param>
+    /// <param name="depth">The nesting depth.</param>
+    internal static void Collect(PdfObjectStore store, PdfArray array, HashSet<int> listed, int depth)
+    {
+        if (depth > PdfLimits.MaxNesting)
+        {
+            return;
+        }
+
+        for (var i = 0; i < array.Count; i++)
+        {
+            var item = array.GetRaw(i);
+
+            // A listed object is walked once, so an array that holds itself cannot multiply the work.
+            if (item.IsReference && !listed.Add(item.AsReference().Number))
+            {
+                continue;
+            }
+
+            if (StoreReading.Resolve(store, item).AsArray() is { } nested)
+            {
+                Collect(store, nested, listed, depth + 1);
+            }
+        }
+    }
+
     /// <summary>Removes optional content for PDF/A-1, or refuses when a layer starts hidden.</summary>
     /// <param name="session">The conversion.</param>
     /// <param name="catalog">The catalog copy.</param>
@@ -150,32 +179,5 @@ internal static class PdfAConversionLayers
         }
 
         return copy;
-    }
-
-    /// <summary>Collects the layer references in an order array and its nested arrays.</summary>
-    /// <param name="store">The working copy's objects.</param>
-    /// <param name="array">The array.</param>
-    /// <param name="listed">The object numbers found.</param>
-    /// <param name="depth">The nesting depth.</param>
-    private static void Collect(PdfObjectStore store, PdfArray array, HashSet<int> listed, int depth)
-    {
-        if (depth > PdfLimits.MaxNesting)
-        {
-            return;
-        }
-
-        for (var i = 0; i < array.Count; i++)
-        {
-            var item = array.GetRaw(i);
-            if (item.IsReference)
-            {
-                _ = listed.Add(item.AsReference().Number);
-            }
-
-            if (StoreReading.Resolve(store, item).AsArray() is { } nested)
-            {
-                Collect(store, nested, listed, depth + 1);
-            }
-        }
     }
 }

@@ -5,6 +5,7 @@
 using System.Buffers;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.IO;
 
@@ -146,9 +147,10 @@ internal sealed class PooledWriteStream : Stream
     /// <param name="extra">The number of bytes about to be written.</param>
     private void Grow(int extra)
     {
-        var larger = ArrayPool<byte>.Shared.Rent(Math.Max(_buffer!.Length * GrowthFactor, _length + extra));
-        _buffer.AsSpan(0, _length).CopyTo(larger);
-        ArrayPool<byte>.Shared.Return(_buffer);
+        var buffer = Required.Value(_buffer);
+        var larger = ArrayPool<byte>.Shared.Rent(Math.Max(buffer.Length * GrowthFactor, _length + extra));
+        buffer.AsSpan(0, _length).CopyTo(larger);
+        ArrayPool<byte>.Shared.Return(buffer);
         _buffer = larger;
     }
 }

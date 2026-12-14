@@ -51,15 +51,15 @@ Array.AsReadOnly(PdfDocumentPortfolio.ReadPortfolioItems(document)));
     /// <returns>The items.</returns>
     private static PdfPortfolioItem[] ReadPortfolioItems(PdfDocument document)
     {
-        var attachments = PdfDocumentAttachments.GetAttachments(document);
         var entries = new List<NameTreeEntry>();
         NameTree.Enumerate(document.Catalog.GetDictionary(KnownName.Names)?.GetDictionary(KnownName.EmbeddedFiles), entries);
-        var items = new PdfPortfolioItem[attachments.Count];
+        var items = new PdfPortfolioItem[entries.Count];
         for (var i = 0; i < items.Length; i++)
         {
-            var spec = i < entries.Count ? entries[i].Value.AsDictionary() : null;
-            var folder = i < entries.Count ? PortfolioReader.ReadFolderId(entries[i].Key.AsStringBytes()) : null;
-            items[i] = new(attachments[i].Index, attachments[i].Name, folder, PortfolioReader.ReadItemValues(document.Objects, spec?.Dict("CI")));
+            var entry = entries[i];
+            var name = PdfDocumentAttachments.ReadAttachmentName(document, entry.Value, i);
+            var folder = PortfolioReader.ReadFolderId(entry.Key.AsStringBytes());
+            items[i] = new(i, name, folder, PortfolioReader.ReadItemValues(document.Objects, entry.Value.AsDictionary()?.Dict("CI")));
         }
 
         return items;

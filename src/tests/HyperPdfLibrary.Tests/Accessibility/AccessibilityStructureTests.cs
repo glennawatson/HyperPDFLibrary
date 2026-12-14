@@ -172,6 +172,33 @@ public sealed class AccessibilityStructureTests
         await Assert.That(report.GetCount(PdfAccessibilityCode.TableHeaderNoScope)).IsEqualTo(0);
     }
 
+    /// <summary>Makes a spec with a two-row table: one cell of each given type per row, each with its own text.</summary>
+    /// <param name="headerEntries">Entries for every <c>TH</c> cell.</param>
+    /// <param name="firstRow">The first row's cell type.</param>
+    /// <param name="secondRow">The second row's cell type.</param>
+    /// <returns>The spec.</returns>
+    internal static AccessibilitySpec Table(string headerEntries, string firstRow, string secondRow) => new()
+    {
+        Content = AccessibilityPdfs.Lines(TableLines),
+        Layout = (pdf, document) =>
+        {
+            var table = pdf.Reserve();
+            var rows = new StringBuilder();
+            string[] types = [firstRow, secondRow];
+            for (var i = 0; i < types.Length; i++)
+            {
+                var row = pdf.Reserve();
+                var entries = types[i] == "TH" ? headerEntries : string.Empty;
+                var cell = pdf.Element(types[i], row, string.Create(CultureInfo.InvariantCulture, $"/K {i} {entries}"));
+                pdf.SetElement(row, "TR", table, $"/K [{cell} 0 R]");
+                _ = rows.Append(AccessibilityPdfs.Kids(row));
+            }
+
+            pdf.SetElement(table, "Table", document, $"/K [{rows}]");
+            return AccessibilityPdfs.Kids(table);
+        },
+    };
+
     /// <summary>Makes a spec with one element of a type and extra root entries.</summary>
     /// <param name="type">The element's type.</param>
     /// <param name="rootExtra">Extra structure tree root entries.</param>
@@ -213,33 +240,6 @@ public sealed class AccessibilityStructureTests
             var item = pdf.Element("LI", parent, "/K 0");
             pdf.SetElement(parent, parentType, document, $"/K [{item} 0 R]");
             return AccessibilityPdfs.Kids(parent);
-        },
-    };
-
-    /// <summary>Makes a spec with a two-row table: one cell of each given type per row, each with its own text.</summary>
-    /// <param name="headerEntries">Entries for every <c>TH</c> cell.</param>
-    /// <param name="firstRow">The first row's cell type.</param>
-    /// <param name="secondRow">The second row's cell type.</param>
-    /// <returns>The spec.</returns>
-    private static AccessibilitySpec Table(string headerEntries, string firstRow, string secondRow) => new()
-    {
-        Content = AccessibilityPdfs.Lines(TableLines),
-        Layout = (pdf, document) =>
-        {
-            var table = pdf.Reserve();
-            var rows = new StringBuilder();
-            string[] types = [firstRow, secondRow];
-            for (var i = 0; i < types.Length; i++)
-            {
-                var row = pdf.Reserve();
-                var entries = types[i] == "TH" ? headerEntries : string.Empty;
-                var cell = pdf.Element(types[i], row, string.Create(CultureInfo.InvariantCulture, $"/K {i} {entries}"));
-                pdf.SetElement(row, "TR", table, $"/K [{cell} 0 R]");
-                _ = rows.Append(AccessibilityPdfs.Kids(row));
-            }
-
-            pdf.SetElement(table, "Table", document, $"/K [{rows}]");
-            return AccessibilityPdfs.Kids(table);
         },
     };
 }

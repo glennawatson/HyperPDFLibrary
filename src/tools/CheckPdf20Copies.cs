@@ -11,11 +11,11 @@ using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Pdf20;
 
-namespace HyperPdf.Scripts;
+namespace HyperPdfLibrary.Tools;
 
 /// <summary>
 /// Saves a PDF 2.0 copy of every PDF in a folder and checks each copy: its header reads <c>%PDF-2.0</c>, <c>qpdf --check</c>
-/// finds no error or warning, and HyperPDF opens it again with the same number of pages. A file the copy refuses, with the
+/// finds no error or warning, and HyperPdfLibrary opens it again with the same number of pages. A file the copy refuses, with the
 /// reason, is listed and skipped; at least one copy must be made.
 /// </summary>
 internal static class CheckPdf20Copies
@@ -153,7 +153,7 @@ internal static class CheckPdf20Copies
         using var reopened = await PdfDocumentReader.OpenAsync(copyPath, null, cancellationToken).ConfigureAwait(false);
         return reopened.PageCount == pageCount
             ? await RunQpdfAsync(copyPath, cancellationToken).ConfigureAwait(false)
-            : $"HyperPDF reopened the copy with {reopened.PageCount} pages instead of {pageCount}";
+            : $"HyperPdfLibrary reopened the copy with {reopened.PageCount} pages instead of {pageCount}";
     }
 
     /// <summary>Runs <c>qpdf --check</c> on a copy.</summary>

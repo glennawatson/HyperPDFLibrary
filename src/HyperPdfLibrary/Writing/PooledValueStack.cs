@@ -46,7 +46,7 @@ internal ref struct PooledValueStack : IDisposable
             Grow();
         }
 
-        _items![Count] = value;
+        Required.Value(_items)[Count] = value;
         Count++;
     }
 
@@ -62,7 +62,7 @@ internal ref struct PooledValueStack : IDisposable
         }
 
         Count--;
-        value = _items![Count];
+        value = Required.Value(_items)[Count];
         return true;
     }
 

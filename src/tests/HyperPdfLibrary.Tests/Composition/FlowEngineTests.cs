@@ -29,8 +29,8 @@ public sealed class FlowEngineTests
     {
         var cursor = CreateCursor(false);
 
-        await Assert.That(cursor.NewPage).Throws<InvalidOperationException>();
-        await Assert.That(cursor.BreakPage).Throws<InvalidOperationException>();
+        await Assert.That(cursor.NewPage).Throws<PdfException>();
+        await Assert.That(cursor.BreakPage).Throws<PdfException>();
     }
 
     /// <summary>Only the first footnotes of a column pay for the separator line above them.</summary>

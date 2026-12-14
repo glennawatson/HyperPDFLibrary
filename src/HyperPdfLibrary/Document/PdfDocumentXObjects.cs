@@ -109,7 +109,7 @@ public static class PdfDocumentXObjects
         return new(
             fileName,
             isUrl,
-            page.IsNumber && page.AsInteger() >= 0 ? page.AsInt32() : null,
+            PdfDocumentNavigation.PageNumber(page),
             page.Kind == PdfKind.String ? PdfText.Decode(page.AsStringBytes()) : null,
             PdfDocumentXObjects.ReadId(ids, 0),
             PdfDocumentXObjects.ReadId(ids, 1),

@@ -10,6 +10,7 @@ using HyperPdfLibrary.Accessibility;
 using HyperPdfLibrary.Content;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Drawing;
+using HyperPdfLibrary.Fonts;
 using HyperPdfLibrary.Graphics;
 using HyperPdfLibrary.Graphics.Shadings;
 using HyperPdfLibrary.Objects;
@@ -25,7 +26,7 @@ namespace HyperPdfLibrary.Structure.Tagged;
 /// Text is kept to what <see cref = "GlyphEvent"/> gives, so the recorder can move onto the shared text page once it exists.
 /// </remarks>
 [DebuggerDisplay("MarkedContentRecorder: {_glyphs.Count} glyphs")]
-internal sealed class MarkedContentRecorder : IContentDevice
+internal sealed class MarkedContentRecorder : IContentDevice, IType3GlyphScope
 {
     /// <summary>How far ahead the scanned operators are searched for the one the interpreter just ran.</summary>
     private const int MaxLookahead = 64;
@@ -61,7 +62,7 @@ internal sealed class MarkedContentRecorder : IContentDevice
     private readonly List<PdfViewerRect> _graphicBounds = [];
 
     /// <summary>The document's name table; null while the recorder sits idle.</summary>
-    private PdfNameTable _names = null!;
+    private PdfNameTable? _names;
 
     /// <summary>The next scanned operator to match.</summary>
     private int _next;
@@ -81,11 +82,20 @@ internal sealed class MarkedContentRecorder : IContentDevice
     /// <summary>The marked content property lists whose <c>/Lang</c> is not a language identifier.</summary>
     private int _invalidLanguages;
 
+    /// <summary>Nonzero while the interpreter paints the shape of a Type 3 glyph. That shape is not separate page content.</summary>
+    private int _glyphDepth;
+
     /// <inheritdoc/>
     public bool RetainsPaths => false;
 
     /// <inheritdoc/>
     public bool ReadsImagePixels => false;
+
+    /// <inheritdoc/>
+    public void BeginType3Glyph(PdfFont font, int code) => _glyphDepth++;
+
+    /// <inheritdoc/>
+    public void EndType3Glyph() => _glyphDepth--;
 
     /// <inheritdoc/>
     public void Save()
@@ -101,6 +111,11 @@ internal sealed class MarkedContentRecorder : IContentDevice
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Fill(PdfPath path, bool evenOdd, ref GraphicsState state)
     {
+        if (_glyphDepth != 0)
+        {
+            return;
+        }
+
         AddGraphic(path.Bounds, state.Ctm);
         RulingCollector.AddFilled(path, state.Ctm, _rulings);
     }
@@ -108,6 +123,11 @@ internal sealed class MarkedContentRecorder : IContentDevice
     /// <inheritdoc/>
     public void Stroke(PdfPath path, ref GraphicsState state)
     {
+        if (_glyphDepth != 0)
+        {
+            return;
+        }
+
         AddGraphic(path.Bounds, state.Ctm);
         RulingCollector.AddStroked(path, state.Ctm, state.LineWidth, _rulings);
     }
@@ -124,6 +144,11 @@ internal sealed class MarkedContentRecorder : IContentDevice
     /// <inheritdoc/>
     public void DrawImageArea(ref GraphicsState state)
     {
+        if (_glyphDepth != 0)
+        {
+            return;
+        }
+
         _hasImages = true;
         _images.Add(new(PdfViewerRect.Transform(0, 0, 1, 1, state.Ctm), _mcid, _artifact));
         AddGraphic(new(0, 0, 1, 1), state.Ctm, false);
@@ -132,6 +157,11 @@ internal sealed class MarkedContentRecorder : IContentDevice
     /// <inheritdoc/>
     public void DrawGlyph(in GlyphEvent glyph, ref GraphicsState state)
     {
+        if (_glyphDepth != 0)
+        {
+            return;
+        }
+
         var font = glyph.Font;
         var size = glyph.FontSize;
         var width = font.GetWidth(glyph.Code) * size * state.HorizontalScaling;
@@ -160,7 +190,12 @@ internal sealed class MarkedContentRecorder : IContentDevice
     /// <inheritdoc/>
     public void BeginMarkedContent(ReadOnlySpan<byte> tag, PdfDictionary? properties)
     {
-        var scanned = Match(tag);
+        if (_glyphDepth != 0)
+        {
+            return;
+        }
+
+        var scanned = Match(CollectionsMarshal.AsSpan(_scanned), Required.Value(_names), tag, ref _next);
         var mcid = properties?.GetInt32(KnownName.MCID, -1) ?? scanned.Mcid;
         _frames.Add(new(mcid, IsArtifactTag(tag)));
         if ((properties ?? scanned.Properties)?.GetText(KnownName.Lang) is { } language && !AccessibilityLanguageTags.IsValid(language))
@@ -174,7 +209,7 @@ internal sealed class MarkedContentRecorder : IContentDevice
     /// <inheritdoc/>
     public void EndMarkedContent()
     {
-        if (_frames.Count <= 0)
+        if (_glyphDepth != 0 || _frames.Count == 0)
         {
             return;
         }
@@ -222,31 +257,34 @@ internal sealed class MarkedContentRecorder : IContentDevice
         }
     }
 
+    /// <summary>Finds the scanned operator the interpreter just ran, by its tag.</summary>
+    /// <param name="scanned">The marks recorded by the initial scan.</param>
+    /// <param name="names">The document's names.</param>
+    /// <param name = "tag">The tag's bytes.</param>
+    /// <param name="next">The next mark not yet matched.</param>
+    /// <returns>The operator, or one with no id when none matches.</returns>
+    internal static ScannedMark Match(ReadOnlySpan<ScannedMark> scanned, PdfNameTable names, ReadOnlySpan<byte> tag, ref int next)
+    {
+        var end = Math.Min(scanned.Length, next + MaxLookahead);
+        for (var i = next; i < end; i++)
+        {
+            if (!names.NameEquals(scanned[i].Tag, tag))
+            {
+                continue;
+            }
+
+            next = i + 1;
+            return scanned[i];
+        }
+
+        return new(default, -1, null);
+    }
+
     /// <summary>Determines whether a marked content tag is <c>/Artifact</c>.</summary>
     /// <param name = "spelling">The tag's bytes.</param>
     /// <returns><see langword="true"/> for an artifact.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool IsArtifactTag(ReadOnlySpan<byte> spelling) => spelling.SequenceEqual("Artifact"u8);
-
-    /// <summary>Finds the scanned operator the interpreter just ran, by its tag.</summary>
-    /// <param name = "tag">The tag's bytes.</param>
-    /// <returns>The operator, or one with no id when none matches.</returns>
-    private ScannedMark Match(ReadOnlySpan<byte> tag)
-    {
-        var end = Math.Min(_scanned.Count, _next + MaxLookahead);
-        for (var i = _next; i < end; i++)
-        {
-            if (!_names.NameEquals(_scanned[i].Tag, tag))
-            {
-                continue;
-            }
-
-            _next = i + 1;
-            return _scanned[i];
-        }
-
-        return new(default, -1, null);
-    }
 
     /// <summary>Works out the marked content id and artifact flag in force from the open levels.</summary>
     private void Refresh()
@@ -326,7 +364,7 @@ internal sealed class MarkedContentRecorder : IContentDevice
         _graphicIndex.Clear();
         _graphicIds.Clear();
         _graphicBounds.Clear();
-        _names = null!;
+        _names = null;
         _next = 0;
         _mcid = -1;
         _artifact = false;

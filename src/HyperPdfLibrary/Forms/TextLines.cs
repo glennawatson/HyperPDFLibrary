@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using HyperPdfLibrary.IO;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Forms;
 
@@ -19,7 +20,7 @@ internal ref struct TextLines
 
     /// <summary>Gets a line.</summary>
     /// <param name="index">The line's position.</param>
-    internal readonly TextLine this[int index] => _items![index];
+    internal readonly TextLine this[int index] => Required.Value(_items)[index];
 
     /// <summary>Adds a line.</summary>
     /// <param name="line">The line.</param>

@@ -39,7 +39,7 @@ internal static class PdfAFontEmbedding
         var targets = new List<int>();
         for (var number = 1; number <= graph.Count; number++)
         {
-            if (graph.GetValue(number).Kind == PdfKind.Dictionary && IsNotEmbedded(graph.GetValue(number).AsDictionary()!))
+            if (graph.GetValue(number).Kind == PdfKind.Dictionary && IsNotEmbedded(graph.GetValue(number).RequireDictionary()))
             {
                 targets.Add(graph.GetOldNumber(number));
             }
@@ -128,7 +128,7 @@ internal static class PdfAFontEmbedding
     private static void EmbedOne(PdfAConversionSession session, PdfObjectId id, Dictionary<PdfDictionary, PdfAConversionTextCodes>? usage, SortedSet<string> embedded)
     {
         var store = session.Store;
-        var font = StoreReading.GetObject(store, id).AsDictionary()!;
+        var font = StoreReading.GetObject(store, id).RequireDictionary();
         var codes = usage?.GetValueOrDefault(font);
 
         // PDF/A needs only the fonts used to draw embedded, so a font no content draws, such as one named only in a form's

@@ -119,7 +119,11 @@ public sealed class PdfDocumentBuilder : IPdfObjectSink
     /// <returns>The page's id.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="page"/> is <see langword="null"/>.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public PdfObjectId AddPage(PdfDictionary page) => AddPage(Reserve(), page);
+    public PdfObjectId AddPage(PdfDictionary page)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        return AddPage(Reserve(), page);
+    }
 
     /// <summary>Adds a page dictionary as the next page, under an id reserved earlier.</summary>
     /// <param name="id">The reserved id.</param>
@@ -130,9 +134,9 @@ public sealed class PdfDocumentBuilder : IPdfObjectSink
     public PdfObjectId AddPage(PdfObjectId id, PdfDictionary page)
     {
         ArgumentNullException.ThrowIfNull(page);
+        Set(id, PdfValue.FromDictionary(page));
         page.Set(KnownName.Type, PdfValue.FromName(KnownName.Page));
         page.Set(KnownName.Parent, PdfValue.FromReference(PagesId));
-        Set(id, PdfValue.FromDictionary(page));
         _pages.Add(id);
         return id;
     }

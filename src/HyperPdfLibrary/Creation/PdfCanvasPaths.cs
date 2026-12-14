@@ -29,9 +29,6 @@ internal static class PdfCanvasPaths
     /// <summary>A quarter of a turn's angle, used to find the handle length of a curve.</summary>
     private const float FourthOfSweep = 4F;
 
-    /// <summary>The fewest points a spline needs.</summary>
-    private const int MinimumSplinePoints = 2;
-
     /// <summary>The share of the span between neighbours that sets a spline's handle length: one third.</summary>
     private const float SplineThird = 1F / 3F;
 
@@ -78,16 +75,18 @@ internal static class PdfCanvasPaths
 
     /// <summary>Writes a rounded rectangle as a closed path.</summary>
     /// <param name="builder">The content being written.</param>
-    /// <param name="x">The left edge.</param>
-    /// <param name="y">The bottom edge.</param>
+    /// <param name="x">The left edge, or the right edge when the width is negative.</param>
+    /// <param name="y">The bottom edge, or the top edge when the height is negative.</param>
     /// <param name="width">The width.</param>
     /// <param name="height">The height.</param>
     /// <param name="radius">The corner radius; it is cut to half the shorter side.</param>
     internal static void AddRoundedRectangle(ref PdfContentBuilder builder, float x, float y, float width, float height, float radius)
     {
-        var r = Math.Clamp(radius, 0F, Math.Min(width, height) * Half);
-        var right = x + width;
-        var top = y + height;
+        var right = Math.Max(x, x + width);
+        var top = Math.Max(y, y + height);
+        x = Math.Min(x, x + width);
+        y = Math.Min(y, y + height);
+        var r = Math.Clamp(radius, 0F, Math.Min(right - x, top - y) * Half);
         builder.MoveTo(x + r, y);
         builder.LineTo(right - r, y);
         AddArc(ref builder, new(right - r, y + r, r, r), -QuarterTurn, QuarterTurn, false);
@@ -123,14 +122,8 @@ internal static class PdfCanvasPaths
     /// <param name="points">The points the curve passes through; at least two.</param>
     /// <param name="tension">How tightly the curve follows the points, from 0 (straight sides) upwards; 0.5 is the usual value.</param>
     /// <param name="close">Whether the curve closes back to the first point.</param>
-    /// <exception cref="ArgumentException">There are fewer than two points.</exception>
     internal static void AddSpline(ref PdfContentBuilder builder, scoped ReadOnlySpan<PdfPoint> points, float tension, bool close)
     {
-        if (points.Length < MinimumSplinePoints)
-        {
-            throw new ArgumentException("A curve needs at least two points.", nameof(points));
-        }
-
         builder.MoveTo(points[0].X, points[0].Y);
         var segments = close ? points.Length : points.Length - 1;
         for (var i = 0; i < segments; i++)

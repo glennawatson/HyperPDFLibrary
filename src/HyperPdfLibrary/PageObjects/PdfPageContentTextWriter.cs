@@ -67,7 +67,7 @@ public static class PdfPageContentTextWriter
     internal static float ToAdjustment(PdfTextObject text, float distance)
     {
         var scale = text.AdjustmentScale;
-        return scale == 0 ? 0 : -distance * PdfPageContentTextWriter.Thousandths / scale;
+        return scale == 0 ? 0 : (float)(-(double)distance * Thousandths / scale);
     }
 
     /// <summary>Writes the show operator for the glyphs that are left, with <c>TJ</c> numbers standing in for those that are not.</summary>

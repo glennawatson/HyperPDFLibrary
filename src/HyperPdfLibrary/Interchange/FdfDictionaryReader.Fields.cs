@@ -64,7 +64,7 @@ internal static partial class FdfDictionaryReader
     private static void ReadField(PdfDictionary field, string prefix, PdfInterchangeData data, FieldWalk walk)
     {
         var full = InterchangeFieldTree.Join(prefix, field.GetText(KnownName.T) ?? string.Empty);
-        var names = field.Owner!.Names;
+        var names = field.RequireOwner().Names;
         var result = ReadValue(field, full, names);
         if (full.Length > 0 && result is not null)
         {

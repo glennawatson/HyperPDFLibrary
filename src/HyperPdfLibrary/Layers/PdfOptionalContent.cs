@@ -20,9 +20,6 @@ public sealed class PdfOptionalContent
     /// <summary>The deepest visibility expression evaluated.</summary>
     private const int MaxExpressionDepth = 16;
 
-    /// <summary>The lock-free reads of the visible layers tried before taking the lock.</summary>
-    private const int OptimisticReads = 4;
-
     /// <summary>The objects references resolve against.</summary>
     private readonly PdfObjectStore _objects;
 
@@ -33,7 +30,7 @@ public sealed class PdfOptionalContent
     private readonly Lock _gate = new();
 
     /// <summary>The document's reusable configuration reader, used under the visibility lock.</summary>
-    private OptionalContentReader? _reader;
+    private readonly OptionalContentReader? _reader;
 
     /// <summary>The layers and their state under the configuration in use.</summary>
     private OptionalContentSet _set;
@@ -75,34 +72,7 @@ public sealed class PdfOptionalContent
         get
         {
             var version = Volatile.Read(ref _version);
-            if (Volatile.Read(ref _snapshotVersion) == version)
-            {
-                return Volatile.Read(ref _snapshot);
-            }
-
-            lock (_gate)
-            {
-                version = Volatile.Read(ref _version);
-                if (_snapshotVersion == version)
-                {
-                    return _snapshot;
-                }
-
-                // Visibility can change several bits together, so the snapshot shares the writers' lock.
-                var set = _set;
-                var layers = new PdfLayer[set.Layers.Length];
-                for (var i = 0; i < layers.Length; i++)
-                {
-                    layers[i] = set.Layers[i] with
-                    {
-                        IsVisible = !OptionalContentSet.Test(set.Current, set.IndexOf(set.Layers[i].Id))
-                    };
-                }
-
-                Volatile.Write(ref _snapshot, layers);
-                Volatile.Write(ref _snapshotVersion, version);
-                return layers;
-            }
+            return Volatile.Read(ref _snapshotVersion) == version ? Volatile.Read(ref _snapshot) : GetCurrentSnapshot();
         }
     }
 
@@ -151,7 +121,8 @@ public sealed class PdfOptionalContent
 
         lock (_gate)
         {
-            var set = (_reader ??= new()).Read(_objects, index);
+            // Only sets built by the reader have selectable configurations.
+            var set = Required.Value(_reader).Read(_objects, index);
             ToggleWriting();
             Volatile.Write(ref _set, set);
             ToggleWriting();
@@ -283,23 +254,24 @@ public sealed class PdfOptionalContent
     /// <returns><see langword="true"/> when shown.</returns>
     internal bool IsVisible(PdfValue value, int zoomClass)
     {
-        var set = Volatile.Read(ref _set);
-        if (set.Layers.Length == 0)
+        if (!HasLayers)
         {
             return true;
         }
 
-        // A radio group changes several bits together; an expression must see the whole change. A writer makes the write count odd while it
-        // changes anything, so a read that saw an even count before and the same count after saw no change in between, and takes no lock.
-        for (var attempt = 0; attempt < OptimisticReads; attempt++)
-        {
-            var before = Volatile.Read(ref _writes);
-            if ((before & 1) != 0)
-            {
-                continue;
-            }
+        return ReadVisibility(value, zoomClass, Volatile.Read(ref _writes));
+    }
 
-            set = Volatile.Read(ref _set);
+    /// <summary>Reads visibility consistently with the write count observed at the start of the read.</summary>
+    /// <param name="value">The group or membership dictionary.</param>
+    /// <param name="zoomClass">The zoom class, or -1 to ignore zoom limits.</param>
+    /// <param name="before">The write count at the start. An odd count means a writer was active.</param>
+    /// <returns>Whether the content is visible.</returns>
+    internal bool ReadVisibility(PdfValue value, int zoomClass, int before)
+    {
+        if ((before & 1) == 0)
+        {
+            var set = Volatile.Read(ref _set);
             var shown = Evaluate(value, new(set.Current, set, zoomClass), 0);
             Interlocked.MemoryBarrier();
             if (Volatile.Read(ref _writes) == before)
@@ -310,8 +282,33 @@ public sealed class PdfOptionalContent
 
         lock (_gate)
         {
-            set = _set;
+            var set = _set;
             return Evaluate(value, new(set.Current, set, zoomClass), 0);
+        }
+    }
+
+    /// <summary>Gets the current snapshot after checking its version under the writers' lock.</summary>
+    /// <returns>The snapshot, shared by readers of the same version.</returns>
+    internal IReadOnlyList<PdfLayer> GetCurrentSnapshot()
+    {
+        lock (_gate)
+        {
+            var version = Volatile.Read(ref _version);
+            if (_snapshotVersion == version)
+            {
+                return _snapshot;
+            }
+
+            var set = _set;
+            var layers = new PdfLayer[set.Layers.Length];
+            for (var i = 0; i < layers.Length; i++)
+            {
+                layers[i] = set.Layers[i] with { IsVisible = !OptionalContentSet.Test(set.Current, set.IndexOf(set.Layers[i].Id)) };
+            }
+
+            Volatile.Write(ref _snapshot, layers);
+            Volatile.Write(ref _snapshotVersion, version);
+            return layers;
         }
     }
 
@@ -398,16 +395,9 @@ public sealed class PdfOptionalContent
     /// <returns><see langword="true"/> when the document has the layer and it may change.</returns>
     private bool SetVisible(int id, bool visible, bool overrideLocks)
     {
-        var set = Volatile.Read(ref _set);
-        if (set.IndexOf(id) < 0 || (!overrideLocks && set.IsLocked(id)))
-        {
-            return false;
-        }
-
         lock (_gate)
         {
-            // A configuration change replaces the set under this lock, so the set read here is the one that stays current.
-            set = Volatile.Read(ref _set);
+            var set = _set;
             var bit = set.IndexOf(id);
             if (bit < 0 || (!overrideLocks && set.IsLocked(id)))
             {

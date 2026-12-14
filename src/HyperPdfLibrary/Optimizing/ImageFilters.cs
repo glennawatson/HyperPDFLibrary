@@ -16,7 +16,7 @@ internal static class ImageFilters
     internal static int Count(PdfValue filters) => filters.Kind switch
     {
         PdfKind.Name => 1,
-        PdfKind.Array => filters.AsArray()!.Count,
+        PdfKind.Array => filters.RequireArray().Count,
         _ => 0,
     };
 
@@ -26,38 +26,54 @@ internal static class ImageFilters
     /// <returns>The filter, or <see cref="KnownName.None"/> for an unknown one.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static KnownName At(PdfValue filters, int index) =>
-        (filters.Kind == PdfKind.Array ? filters.AsArray()!.GetName(index) : filters.AsName()).ToKnownName();
+        (filters.Kind == PdfKind.Array ? filters.RequireArray().GetName(index) : filters.AsName()).ToKnownName();
 
     /// <summary>Finds the image codec in a filter chain.</summary>
     /// <param name="dictionary">The image dictionary.</param>
     /// <returns>The codec.</returns>
-    internal static CodecKind Codec(PdfDictionary dictionary)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static CodecKind Codec(PdfDictionary dictionary) => FindCodec(dictionary.Get(KnownName.Filter), out _);
+
+    /// <summary>Gets the parameters at the image codec's position, without borrowing parameters from another filter.</summary>
+    /// <param name="dictionary">The image dictionary.</param>
+    /// <returns>The parameters, or <see langword="null"/>.</returns>
+    internal static PdfDictionary? CodecParameters(PdfDictionary dictionary)
     {
-        var filters = dictionary.Get(KnownName.Filter);
-        var count = Count(filters);
-        var kind = CodecKind.Bytes;
-        for (var i = 0; i < count; i++)
+        var parameters = dictionary.Get(KnownName.DecodeParms);
+        if (parameters.AsArray() is not { } array)
         {
-            kind = At(filters, i) switch
+            return parameters.AsDictionary();
+        }
+
+        _ = FindCodec(dictionary.Get(KnownName.Filter), out var index);
+        return array.GetDictionary(index);
+    }
+
+    /// <summary>Finds the first filter that stops byte decoding or prevents image recoding.</summary>
+    /// <param name="filters">The filter name or array.</param>
+    /// <param name="index">Receives the filter position, or minus one for a byte-only chain.</param>
+    /// <returns>The codec that receives the decoded bytes.</returns>
+    private static CodecKind FindCodec(PdfValue filters, out int index)
+    {
+        var count = Count(filters);
+        for (index = 0; index < count; index++)
+        {
+            var kind = At(filters, index) switch
             {
                 KnownName.Crypt => CodecKind.Crypt,
                 KnownName.DCTDecode or KnownName.DCT => CodecKind.Jpeg,
                 KnownName.JPXDecode => CodecKind.Jpeg2000,
                 KnownName.JBIG2Decode => CodecKind.Jbig2,
                 KnownName.CCITTFaxDecode or KnownName.CCF => CodecKind.Fax,
-                _ => kind,
+                _ => CodecKind.Bytes,
             };
+            if (kind != CodecKind.Bytes)
+            {
+                return kind;
+            }
         }
 
-        return kind;
-    }
-
-    /// <summary>Gets the last filter's parameters, which an image codec reads.</summary>
-    /// <param name="dictionary">The image dictionary.</param>
-    /// <returns>The parameters, or <see langword="null"/>.</returns>
-    internal static PdfDictionary? CodecParameters(PdfDictionary dictionary)
-    {
-        var parameters = dictionary.Get(KnownName.DecodeParms);
-        return parameters.AsArray() is { Count: > 0 } array ? array.GetDictionary(array.Count - 1) : parameters.AsDictionary();
+        index = -1;
+        return CodecKind.Bytes;
     }
 }

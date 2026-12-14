@@ -78,14 +78,14 @@ internal static class PdfAIccChecks
             return;
         }
 
-        var holds = components.IsNumber && components.AsInteger() switch
+        long? expected = header.ColourSpace switch
         {
-            GrayComponents => header.ColourSpace == PdfAIccProfiles.Gray,
-            RgbComponents => header.ColourSpace is PdfAIccProfiles.Rgb or PdfAIccProfiles.Lab,
-            CmykComponents => header.ColourSpace == PdfAIccProfiles.Cmyk,
-            _ => false,
+            PdfAIccProfiles.Gray => GrayComponents,
+            PdfAIccProfiles.Rgb or PdfAIccProfiles.Lab => RgbComponents,
+            PdfAIccProfiles.Cmyk => CmykComponents,
+            _ => null,
         };
-        state.Context.Require(holds, PdfARule.IccProfileComponents, null);
+        state.Context.Require(components.IsNumber && components.AsInteger() == expected, PdfARule.IccProfileComponents, null);
     }
 
     /// <summary>Determines whether a device class is one an input profile may have.</summary>

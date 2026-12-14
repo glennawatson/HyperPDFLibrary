@@ -114,7 +114,13 @@ internal sealed class GradientShader
         var c = point.LengthSquared() - (gradient.StartRadius * gradient.StartRadius);
         if (MathF.Abs(a) < Tiny)
         {
-            return MathF.Abs(b) < Tiny ? float.NaN : c / (b + b);
+            if (MathF.Abs(b) < Tiny)
+            {
+                return float.NaN;
+            }
+
+            var t = c / (b + b);
+            return gradient.StartRadius + (t * grow) >= 0 ? t : float.NaN;
         }
 
         var root = (b * b) - (a * c);
@@ -127,7 +133,13 @@ internal sealed class GradientShader
         var far = (b + root) / a;
         var near = (b - root) / a;
         var larger = MathF.Max(far, near);
-        return gradient.StartRadius + (larger * grow) >= 0 ? larger : MathF.Min(far, near);
+        if (gradient.StartRadius + (larger * grow) >= 0)
+        {
+            return larger;
+        }
+
+        var smaller = MathF.Min(far, near);
+        return gradient.StartRadius + (smaller * grow) >= 0 ? smaller : float.NaN;
     }
 
     /// <summary>Looks up the colour at a distance along the gradient.</summary>
@@ -137,7 +149,7 @@ internal sealed class GradientShader
     /// <returns>The premultiplied colour.</returns>
     private uint Look(float along, PdfShaderTileMode mode, uint[] ramp)
     {
-        if (float.IsNaN(along) || (mode == PdfShaderTileMode.Decal && (along < 0 || along > 1)))
+        if (!float.IsFinite(along) || (mode == PdfShaderTileMode.Decal && (along < 0 || along > 1)))
         {
             return 0;
         }

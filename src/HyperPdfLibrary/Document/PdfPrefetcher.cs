@@ -10,9 +10,10 @@ namespace HyperPdfLibrary.Document;
 /// <summary>
 /// Loads the bytes an operation will read into a file source's cache with async I/O, level by level: the objects one level
 /// down are read from the cache the level before filled, so the synchronous core that follows never waits on the file.
-/// Sources that are in memory or mapped skip all of it.
+/// Sources that are in memory or mapped skip all of it. A caller about to run a synchronous edit or read over a file opened
+/// for async reading prefetches what it will touch first, so the work does not block on file I/O.
 /// </summary>
-internal static class PdfPrefetcher
+public static class PdfPrefetcher
 {
     /// <summary>The bytes read from each end of a file too big for the cache.</summary>
     private const int EndBytes = 256 * 1024;
@@ -29,6 +30,29 @@ internal static class PdfPrefetcher
     /// <summary>The most levels followed along an outline.</summary>
     private const int OutlineLevels = 256;
 
+    /// <summary>Loads the objects a starting dictionary leads to.</summary>
+    /// <param name="objects">The document's objects.</param>
+    /// <param name="start">The page, the /Pages node or the /Outlines dictionary.</param>
+    /// <param name="kind">Which references to follow.</param>
+    /// <param name="cancellationToken">Cancels the loading.</param>
+    /// <returns>A task that completes when the levels are cached.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="objects"/> or <paramref name="start"/> is <see langword="null"/>.</exception>
+    public static ValueTask PrefetchAsync(PdfObjectStore objects, PdfDictionary start, PdfPrefetchKind kind, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(objects);
+        ArgumentNullException.ThrowIfNull(start);
+        var source = objects.Source;
+        if (!source.NeedsPrefetch)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        // While nothing has been dropped from the cache since the last walk, what it loaded is still there.
+        var mark = objects.PrefetchMarks.GetValue(start, static _ => new());
+        var generation = source.CacheGeneration;
+        return mark.IsLoadedAt(kind, generation) ? ValueTask.CompletedTask : WalkAsync(objects, start, kind, mark, generation, cancellationToken);
+    }
+
     /// <summary>Loads a file's ends, or all of it when it fits the cache, so opening finds the header, trailer and cross-reference data cached.</summary>
     /// <param name="source">The file.</param>
     /// <param name="cancellationToken">Cancels the loading.</param>
@@ -41,26 +65,6 @@ internal static class PdfPrefetcher
         }
 
         return source.Length <= source.PrefetchBudget * WholeFileFactor ? source.PrefetchAsync(0, source.Length, cancellationToken) : PrefetchEndsAsync(source, cancellationToken);
-    }
-
-    /// <summary>Loads the objects a starting dictionary leads to.</summary>
-    /// <param name="objects">The document's objects.</param>
-    /// <param name="start">The page, the /Pages node or the /Outlines dictionary.</param>
-    /// <param name="kind">Which references to follow.</param>
-    /// <param name="cancellationToken">Cancels the loading.</param>
-    /// <returns>A task that completes when the levels are cached.</returns>
-    internal static ValueTask PrefetchAsync(PdfObjectStore objects, PdfDictionary start, PdfPrefetchKind kind, CancellationToken cancellationToken)
-    {
-        var source = objects.Source;
-        if (!source.NeedsPrefetch)
-        {
-            return ValueTask.CompletedTask;
-        }
-
-        // While nothing has been dropped from the cache since the last walk, what it loaded is still there.
-        var mark = objects.PrefetchMarks.GetValue(start, static _ => new());
-        var generation = source.CacheGeneration;
-        return mark.IsLoadedAt(kind, generation) ? ValueTask.CompletedTask : WalkAsync(objects, start, kind, mark, generation, cancellationToken);
     }
 
     /// <summary>Walks the objects a dictionary leads to, loading each level.</summary>
@@ -111,8 +115,10 @@ internal static class PdfPrefetcher
     /// <returns>A task that completes when the bytes are cached.</returns>
     private static async ValueTask PrefetchEndsAsync(PdfByteSource source, CancellationToken cancellationToken)
     {
-        await source.PrefetchAsync(0, EndBytes, cancellationToken).ConfigureAwait(false);
-        await source.PrefetchAsync(source.Length - EndBytes, EndBytes, cancellationToken).ConfigureAwait(false);
+        var tail = Math.Min(EndBytes, source.Length / WholeFileFactor);
+        var head = Math.Min(EndBytes, source.Length - tail);
+        await source.PrefetchAsync(0, head, cancellationToken).ConfigureAwait(false);
+        await source.PrefetchAsync(source.Length - tail, tail, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Loads the byte ranges of the objects on the walk's frontier.</summary>
@@ -140,7 +146,7 @@ internal static class PdfPrefetcher
     }
 
     /// <summary>The references found so far, and the level being read.</summary>
-    private sealed class Walk
+    internal sealed class Walk
     {
         /// <summary>The longest object, in bytes, that is loaded ahead; longer ones are read straight from the file.</summary>
         private const long MaxExtent = 1L << 20;
@@ -175,7 +181,13 @@ internal static class PdfPrefetcher
             (int)KnownName.Parent, (int)KnownName.P, (int)KnownName.Prev, (int)KnownName.Next,
             (int)KnownName.Dest, (int)KnownName.D, (int)KnownName.B, (int)KnownName.Popup,
             (int)KnownName.IRT, (int)KnownName.Metadata, (int)KnownName.StructParent, (int)KnownName.AF,
+            (int)KnownName.Thumb, (int)KnownName.PieceInfo,
         ];
+
+        /// <summary>Recognises page references that lead outside the content being prefetched.</summary>
+        /// <param name="key">The key; every key that leads outside has a known name.</param>
+        /// <returns>Whether the reference should be excluded.</returns>
+        internal static bool IsPageBoundary(PdfName key) => key.IsKnown && PageBoundaryIds.Contains(key.Id);
 
         /// <summary>Takes an empty walk and selects the references to follow.</summary>
         /// <param name="objects">The document's objects.</param>
@@ -192,15 +204,12 @@ internal static class PdfPrefetcher
         /// <param name="objects">The document's objects.</param>
         internal void Release(PdfObjectStore objects)
         {
-            var keep = _seen.EnsureCapacity(0) <= MaxKeptObjects
-                && _next.Capacity <= MaxKeptObjects
-                && _ranges.Capacity <= MaxKeptObjects
-                && Frontier.Capacity <= MaxKeptObjects;
+            var capacity = Math.Max(Math.Max(_seen.EnsureCapacity(0), _next.Capacity), Math.Max(_ranges.Capacity, Frontier.Capacity));
             _seen.Clear();
             _next.Clear();
             _ranges.Clear();
             Frontier.Clear();
-            if (keep)
+            if (capacity <= MaxKeptObjects)
             {
                 _ = objects.ScratchPools.Slots<Walk>().Offer(this);
             }
@@ -227,10 +236,7 @@ internal static class PdfPrefetcher
         {
             foreach (var id in Frontier)
             {
-                if (ReadChildren(objects, id) is { } dictionary)
-                {
-                    Scan(objects.Names, dictionary, 1);
-                }
+                ScanChildren(objects, id);
             }
 
             Promote();
@@ -288,13 +294,6 @@ internal static class PdfPrefetcher
             return sorted;
         }
 
-        /// <summary>Recognises page references that lead outside the content being prefetched.</summary>
-        /// <param name="names">The document's names.</param>
-        /// <param name="key">The key.</param>
-        /// <returns>Whether the reference should be excluded.</returns>
-        private static bool IsPageBoundary(PdfNameTable names, PdfName key) =>
-            key.IsKnown ? PageBoundaryIds.Contains(key.Id) : names.NameEquals(key, "Thumb"u8) || names.NameEquals(key, "PieceInfo"u8);
-
         /// <summary>Determines whether a key's value is searched for references.</summary>
         /// <param name="names">The document's names.</param>
         /// <param name="key">The key.</param>
@@ -305,7 +304,7 @@ internal static class PdfPrefetcher
             PdfPrefetchKind.Outline => key.ToKnownName() is KnownName.First or KnownName.Next,
             PdfPrefetchKind.Separation => key.ToKnownName() is KnownName.Pages or KnownName.ColorSpace
                 || names.NameEquals(key, "SeparationInfo"u8) || names.NameEquals(key, "DeviceColorant"u8),
-            _ => !IsPageBoundary(names, key),
+            _ => !IsPageBoundary(key),
         };
 
         /// <summary>Searches a value for references, queueing the ones not seen before.</summary>
@@ -337,26 +336,26 @@ internal static class PdfPrefetcher
                     ScanValue(names, array.GetRaw(i), nesting + 1);
                 }
             }
-            else if (value.Kind == PdfKind.Dictionary && value.AsDictionary() is { } dictionary)
+            else if (value.AsDictionary() is { } dictionary)
             {
                 Scan(names, dictionary, nesting + 1);
             }
         }
 
-        /// <summary>Reads an object loaded in the last level, returning its dictionary when its references should be followed.</summary>
+        /// <summary>Follows the children of an object loaded in the last level, including indirect arrays of annotations or resources.</summary>
         /// <param name="objects">The document's objects.</param>
         /// <param name="id">The object.</param>
-        /// <returns>The dictionary, or <see langword="null"/> when it holds nothing to follow.</returns>
-        private PdfDictionary? ReadChildren(PdfObjectStore objects, PdfObjectId id)
+        private void ScanChildren(PdfObjectStore objects, PdfObjectId id)
         {
-            var dictionary = StoreReading.GetObject(objects, id).AsDictionary();
-            if (dictionary is null || _kind is not (PdfPrefetchKind.Page or PdfPrefetchKind.Separation))
+            var value = StoreReading.GetObject(objects, id);
+            if (_kind is PdfPrefetchKind.Page or PdfPrefetchKind.Separation && value.AsDictionary() is { } dictionary
+                && (dictionary.IsName(KnownName.Type, KnownName.Page) || dictionary.IsName(KnownName.Type, KnownName.Pages)))
             {
-                return dictionary;
+                // A destination or stray reference must not turn prefetching one page into loading the entire tree.
+                return;
             }
 
-            // Another page (for a separation, one listed in /Pages), or the tree above this one, is reached through a destination or a stray reference: do not walk it.
-            return dictionary.IsName(KnownName.Type, KnownName.Page) || dictionary.IsName(KnownName.Type, KnownName.Pages) ? null : dictionary;
+            ScanValue(objects.Names, value, 0);
         }
     }
 }

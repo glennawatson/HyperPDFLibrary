@@ -73,7 +73,7 @@ internal static class PixelConverter
     private static readonly Vector128<byte> RgbMask = Vector128.Create(RgbShuffle);
 
     /// <summary>The alpha lanes of 4 BGRA pixels.</summary>
-    private static readonly Vector128<byte> AlphaLanes = Vector128.Create(OpaqueAlpha).AsByte();
+    private static readonly Vector128<byte> AlphaLanes = Vector128.Create(InNativeOrder(OpaqueAlpha, BitConverter.IsLittleEndian)).AsByte();
 
     /// <summary>Gets the gray shuffle indices for 16 pixels.</summary>
     private static ReadOnlySpan<byte> GrayShuffle =>
@@ -92,10 +92,20 @@ internal static class PixelConverter
     /// <param name="gray">One byte per pixel.</param>
     /// <param name="bgra">Four bytes per pixel.</param>
     /// <param name="count">The pixel count.</param>
-    internal static void GrayToBgra(ReadOnlySpan<byte> gray, Span<byte> bgra, int count)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void GrayToBgra(ReadOnlySpan<byte> gray, Span<byte> bgra, int count) => GrayToBgra(gray, bgra, count, Vector128.IsHardwareAccelerated);
+
+    /// <summary>Expands gray pixels, using byte shuffles when supported.</summary>
+    /// <param name="gray">The source samples.</param>
+    /// <param name="bgra">The destination pixels.</param>
+    /// <param name="count">The pixel count.</param>
+    /// <param name="useVector">Whether to process whole vectors.</param>
+    internal static void GrayToBgra(ReadOnlySpan<byte> gray, Span<byte> bgra, int count, bool useVector)
     {
+        gray = gray[..count];
+        bgra = bgra[..checked(count * BytesPerPixel)];
         var i = 0;
-        if (Vector128.IsHardwareAccelerated)
+        if (useVector)
         {
             ref var source = ref MemoryMarshal.GetReference(gray);
             ref var target = ref MemoryMarshal.GetReference(bgra);
@@ -120,10 +130,20 @@ internal static class PixelConverter
     /// <param name="rgb">Three bytes per pixel.</param>
     /// <param name="bgra">Four bytes per pixel.</param>
     /// <param name="count">The pixel count.</param>
-    internal static void RgbToBgra(ReadOnlySpan<byte> rgb, Span<byte> bgra, int count)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void RgbToBgra(ReadOnlySpan<byte> rgb, Span<byte> bgra, int count) => RgbToBgra(rgb, bgra, count, Vector128.IsHardwareAccelerated);
+
+    /// <summary>Expands red-first samples to BGRA, using complete vector loads when supported.</summary>
+    /// <param name="rgb">The source samples.</param>
+    /// <param name="bgra">The destination pixels.</param>
+    /// <param name="count">The pixel count.</param>
+    /// <param name="useVector">Whether to process whole vectors.</param>
+    internal static void RgbToBgra(ReadOnlySpan<byte> rgb, Span<byte> bgra, int count, bool useVector)
     {
+        rgb = rgb[..checked(count * RgbComponents)];
+        bgra = bgra[..checked(count * BytesPerPixel)];
         var i = 0;
-        if (Vector128.IsHardwareAccelerated)
+        if (useVector)
         {
             ref var source = ref MemoryMarshal.GetReference(rgb);
             ref var target = ref MemoryMarshal.GetReference(bgra);
@@ -169,11 +189,15 @@ internal static class PixelConverter
     /// <summary>Packs a colour into a BGRA word in native byte order, for lookup tables written through a word span.</summary>
     /// <param name="rgb">The red, green and blue values from 0 to 1.</param>
     /// <returns>The word.</returns>
-    internal static uint PackNative(ReadOnlySpan<float> rgb)
-    {
-        var word = Pack(ToByte(rgb[0]), ToByte(rgb[1]), ToByte(rgb[2]));
-        return BitConverter.IsLittleEndian ? word : BinaryPrimitives.ReverseEndianness(word);
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static uint PackNative(ReadOnlySpan<float> rgb) =>
+        InNativeOrder(Pack(ToByte(rgb[0]), ToByte(rgb[1]), ToByte(rgb[2])), BitConverter.IsLittleEndian);
+
+    /// <summary>Converts a little-endian BGRA word to the byte order in which it will be stored.</summary>
+    /// <param name="word">The little-endian pixel.</param>
+    /// <param name="littleEndian">Whether native words are stored little-endian.</param>
+    /// <returns>The word to store.</returns>
+    internal static uint InNativeOrder(uint word, bool littleEndian) => littleEndian ? word : BinaryPrimitives.ReverseEndianness(word);
 
     /// <summary>Converts a value from 0 to 1 to a byte, rounding; NaN becomes zero.</summary>
     /// <param name="value">The value.</param>

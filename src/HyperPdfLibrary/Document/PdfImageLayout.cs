@@ -31,21 +31,37 @@ internal readonly record struct PdfImageLayout(float PageWidth, float PageHeight
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(image.Width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(image.Height);
-        ArgumentOutOfRangeException.ThrowIfNegative(options.Margin);
-        if (options.PaperWidth > 0 && options.PaperHeight > 0)
+        if (options.Margin is not (>= 0 and <= float.MaxValue))
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), "The margin must be finite and nonnegative.");
+        }
+
+        if (options.PaperWidth != 0 || options.PaperHeight != 0)
         {
             return OnPaper(image, options);
         }
 
-        if (options.PaperWidth > 0 || options.PaperHeight > 0 || !float.IsFinite(options.Dpi) || options.Dpi <= 0)
+        if (!IsDimension(options.Dpi))
         {
-            throw new ArgumentOutOfRangeException(nameof(options), "Give both paper sizes or neither, and a resolution above zero.");
+            throw new ArgumentOutOfRangeException(nameof(options), "Give a finite resolution above zero.");
         }
 
-        var width = image.Width * PointsPerInch / options.Dpi;
-        var height = image.Height * PointsPerInch / options.Dpi;
+        var width = Dimension(image.Width * (double)PointsPerInch / options.Dpi);
+        var height = Dimension(image.Height * (double)PointsPerInch / options.Dpi);
         return new(width, height, width, height, 0, 0);
     }
+
+    /// <summary>Checks that a dimension can be written as a positive finite PDF coordinate.</summary>
+    /// <param name="value">The dimension in points.</param>
+    /// <returns>Whether the value is usable.</returns>
+    private static bool IsDimension(float value) => value is > 0 and <= float.MaxValue;
+
+    /// <summary>Converts the result of scaling to a PDF coordinate without silently overflowing or rounding to zero.</summary>
+    /// <param name="value">The calculated dimension.</param>
+    /// <returns>The writable dimension.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The result is not a finite positive coordinate.</exception>
+    private static float Dimension(double value) =>
+        IsDimension((float)value) ? (float)value : throw new ArgumentOutOfRangeException(nameof(value), "The scaled image does not fit in PDF coordinates.");
 
     /// <summary>Fits an image on paper, centred, inside the margin.</summary>
     /// <param name="image">The image.</param>
@@ -54,15 +70,12 @@ internal readonly record struct PdfImageLayout(float PageWidth, float PageHeight
     /// <exception cref="ArgumentOutOfRangeException">The paper is not finite or the margin leaves no room.</exception>
     private static PdfImageLayout OnPaper(in PdfPageImage image, PdfImagePageOptions options)
     {
-        var room = new System.Numerics.Vector2(options.PaperWidth - (options.Margin * Half), options.PaperHeight - (options.Margin * Half));
-        if (!(room.X > 0 && room.Y > 0) || !float.IsFinite(options.PaperWidth) || !float.IsFinite(options.PaperHeight))
-        {
-            throw new ArgumentOutOfRangeException(nameof(options), "The margin leaves no room for the image.");
-        }
-
-        var scale = Math.Min(room.X / image.Width, room.Y / image.Height);
-        var width = image.Width * scale;
-        var height = image.Height * scale;
+        var border = (double)options.Margin * Half;
+        var roomWidth = Dimension(options.PaperWidth - border);
+        var roomHeight = Dimension(options.PaperHeight - border);
+        var scale = Math.Min((double)roomWidth / image.Width, (double)roomHeight / image.Height);
+        var width = Dimension(image.Width * scale);
+        var height = Dimension(image.Height * scale);
         return new(options.PaperWidth, options.PaperHeight, width, height, (options.PaperWidth - width) / Half, (options.PaperHeight - height) / Half);
     }
 }

@@ -73,7 +73,7 @@ internal static class PdfTrapNetworkValidator
             return state.IsNone ? PdfTrapNetworkProblems.MissingAppearanceState : PdfTrapNetworkProblems.None;
         }
 
-        return normal.Kind == PdfKind.Dictionary && !state.IsNone && normal.AsDictionary()!.Get(state).AsStream() is not null
+        return normal.Kind == PdfKind.Dictionary && !state.IsNone && normal.RequireDictionary().Get(state).AsStream() is not null
             ? PdfTrapNetworkProblems.None
             : PdfTrapNetworkProblems.MissingAppearance;
     }

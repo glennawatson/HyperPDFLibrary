@@ -60,7 +60,7 @@ public static class PdfDocumentChunker
         var settings = options ?? PdfChunkOptions.Default;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(settings.MaximumCharacters, nameof(options));
         ArgumentOutOfRangeException.ThrowIfNegative(settings.OverlapCharacters, nameof(options));
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(settings.OverlapCharacters + settings.OverlapCharacters, settings.MaximumCharacters, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(settings.OverlapCharacters, settings.MaximumCharacters - settings.OverlapCharacters, nameof(options));
         return settings;
     }
 

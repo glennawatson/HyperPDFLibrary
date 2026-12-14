@@ -71,14 +71,14 @@ internal static class PdfAOptionalContentRules
         var configs = new List<PdfDictionary>();
         if (properties.Get(KnownName.D) is { Kind: PdfKind.Dictionary } defaults)
         {
-            configs.Add(defaults.AsDictionary()!);
+            configs.Add(defaults.RequireDictionary());
         }
 
         for (var i = 0; properties.GetArray(KnownName.Configs) is { } list && i < list.Count; i++)
         {
             if (list.Get(i) is { Kind: PdfKind.Dictionary } config)
             {
-                configs.Add(config.AsDictionary()!);
+                configs.Add(config.RequireDictionary());
             }
         }
 

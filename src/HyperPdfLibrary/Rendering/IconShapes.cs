@@ -113,12 +113,7 @@ internal static class IconShapes
     /// <summary>Gets how many numbers a command takes.</summary>
     /// <param name="command">The command letter.</param>
     /// <returns>The count.</returns>
-    private static int ArgumentCount(byte command) => command switch
-    {
-        (byte)'C' => MaxArguments,
-        (byte)'M' or (byte)'L' => PointArguments,
-        _ => 0,
-    };
+    private static int ArgumentCount(byte command) => command == (byte)'C' ? MaxArguments : PointArguments;
 
     /// <summary>Reads a whole number from a table.</summary>
     /// <param name="table">The table.</param>

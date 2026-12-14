@@ -359,7 +359,7 @@ public ref struct PdfPageCanvas
             throw new ArgumentException("A text watermark drawn on a page needs a font.", nameof(watermark));
         }
 
-        DrawWatermark(watermark, watermark.Font!);
+        DrawWatermark(watermark, watermark.Font);
     }
 
     /// <summary>Adds an annotation, such as a link, to the page. The annotation's dictionary is written by the caller.</summary>
@@ -503,8 +503,8 @@ public ref struct PdfPageCanvas
 
     /// <summary>Paints a watermark, using a font from the flow when the watermark names none.</summary>
     /// <param name="watermark">The watermark.</param>
-    /// <param name="font">The font for a text watermark.</param>
-    internal void DrawWatermark(PdfWatermark watermark, PdfCanvasFont font)
+    /// <param name="font">The font for a text watermark; a picture watermark needs none.</param>
+    internal void DrawWatermark(PdfWatermark watermark, PdfCanvasFont? font)
     {
         watermark.Validate();
         var (sin, cos) = MathF.SinCos(float.DegreesToRadians(watermark.Angle));
@@ -528,9 +528,10 @@ public ref struct PdfPageCanvas
         {
             var text = watermark.Text.AsSpan();
             var size = watermark.FontSize;
-            var x = -font.Measure(text, size) * Half;
-            var y = -(font.GetAscent(size) + font.GetDescent(size)) * Half;
-            DrawText(font, size, watermark.Color, x, y, text);
+            var face = Required.Value(font);
+            var x = -face.Measure(text, size) * Half;
+            var y = -(face.GetAscent(size) + face.GetDescent(size)) * Half;
+            DrawText(face, size, watermark.Color, x, y, text);
         }
 
         _content.RestoreState();

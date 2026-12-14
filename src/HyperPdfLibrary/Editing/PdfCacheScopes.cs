@@ -9,7 +9,7 @@ namespace HyperPdfLibrary.Editing;
 /// only the caches built from those parts are dropped. An edit that names nothing is assumed to change every part.
 /// </summary>
 [Flags]
-internal enum PdfCacheScopes
+public enum PdfCacheScopes
 {
     /// <summary>The edit changes none of the parts: annotations, form values, metadata, bookmarks, attachments, layers and similar.</summary>
     None = 0,

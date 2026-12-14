@@ -15,9 +15,6 @@ namespace HyperPdfLibrary.Editing;
 /// </summary>
 internal static class PdfThreadEditor
 {
-    /// <summary>The most beads followed when a thread is removed, which stops a loop that never returns to the first bead.</summary>
-    private const int MaxBeads = 100_000;
-
     /// <summary>Gets the key of the catalog's thread list.</summary>
     private static ReadOnlySpan<byte> ThreadsKey => "Threads"u8;
 
@@ -52,7 +49,7 @@ internal static class PdfThreadEditor
         thread.Set(KnownName.F, PdfValue.FromReference(ids[0]));
         for (var i = 0; i < ids.Length; i++)
         {
-            WriteBead(edits, edits.Peek(ids[i])!, threadId, ids, i, pages[i], beads[i]);
+            WriteBead(edits, edits.RequirePeek(ids[i]), threadId, ids, i, pages[i], beads[i]);
             AddToPage(edits, pages[i], ids[i]);
         }
 
@@ -76,9 +73,16 @@ internal static class PdfThreadEditor
             return false;
         }
 
-        var reference = list!.GetRaw(at);
-        DeleteBeads(edits, edits.Peek(reference.AsReference()));
-        edits.Delete(reference.AsReference());
+        // Only objects that have the required entries of a thread and its beads are deleted, so a damaged list cannot take a page with it.
+        var threads = Required.Value(list);
+        var id = threads.GetRaw(at).AsReference();
+        var first = threads.RequireDictionary(at).GetRaw(KnownName.F).AsReference();
+        DeleteBeads(edits, first);
+        if (id.IsValid && first.IsValid)
+        {
+            edits.Delete(id);
+        }
+
         var catalog = edits.Catalog();
         var copy = PdfEditDictionaries.ChildArray(edits, catalog, key);
         copy.RemoveAt(at);
@@ -131,7 +135,7 @@ internal static class PdfThreadEditor
         bead.Set(KnownName.N, PdfValue.FromReference(ids[(position + 1) % ids.Length]));
         bead.Set(KnownName.V, PdfValue.FromReference(ids[(position + ids.Length - 1) % ids.Length]));
         bead.Set(KnownName.P, PdfValue.FromReference(page.Id));
-        bead.Set(KnownName.R, PdfValue.FromArray(spec.Bounds!.Value.ToArray(edits.Store)));
+        bead.Set(KnownName.R, PdfValue.FromArray(Required.Value(spec.Bounds).ToArray(edits.Store)));
     }
 
     /// <summary>Lists a bead in its page's <c>/B</c> array.</summary>
@@ -140,37 +144,32 @@ internal static class PdfThreadEditor
     /// <param name="bead">The bead.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void AddToPage(PdfObjectEdits edits, PdfPage page, PdfObjectId bead) =>
-        PdfEditDictionaries.ChildArray(edits, edits.Edit(page.Id)!, KnownName.B).Add(PdfValue.FromReference(bead));
+        PdfEditDictionaries.ChildArray(edits, edits.RequireEdit(page.Id), KnownName.B).Add(PdfValue.FromReference(bead));
 
     /// <summary>Deletes every bead of a thread and takes it off the pages' lists.</summary>
     /// <param name="edits">The edits.</param>
-    /// <param name="thread">The thread dictionary, or <see langword="null"/>.</param>
-    private static void DeleteBeads(PdfObjectEdits edits, PdfDictionary? thread)
+    /// <param name="first">The thread's first bead.</param>
+    private static void DeleteBeads(PdfObjectEdits edits, PdfObjectId first)
     {
-        var first = thread?.GetRaw(KnownName.F).AsReference() ?? default;
-        var current = first;
-        for (var count = 0; current.IsValid && count < MaxBeads; count++)
+        // A deleted bead no longer reads, so a ring that loops anywhere ends.
+        for (var current = first; edits.Peek(current) is { } bead && bead.ContainsKey(KnownName.R); current = bead.GetRaw(KnownName.N).AsReference())
         {
-            var next = DeleteBead(edits, current);
-            current = next.IsValid && next.Number != first.Number ? next : default;
+            DeleteBead(edits, current, bead);
         }
     }
 
     /// <summary>Deletes one bead and takes it off its page's list.</summary>
     /// <param name="edits">The edits.</param>
-    /// <param name="id">The bead.</param>
-    /// <returns>The next bead, or an invalid id.</returns>
-    private static PdfObjectId DeleteBead(PdfObjectEdits edits, PdfObjectId id)
+    /// <param name="id">The bead's object.</param>
+    /// <param name="bead">The bead.</param>
+    private static void DeleteBead(PdfObjectEdits edits, PdfObjectId id, PdfDictionary bead)
     {
-        var bead = edits.Peek(id);
-        var next = bead?.GetRaw(KnownName.N).AsReference() ?? default;
-        if (bead?.GetRaw(KnownName.P).AsReference() is { IsValid: true } pageId && edits.Edit(pageId) is { } page)
+        if (edits.Edit(bead.GetRaw(KnownName.P).AsReference()) is { } page)
         {
             RemoveFromPage(edits, page, id.Number);
         }
 
         edits.Delete(id);
-        return next;
     }
 
     /// <summary>Takes a bead off a page's list, removing the list when it empties.</summary>

@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Forms;
 
@@ -81,8 +82,9 @@ internal sealed class RichBlock : IDisposable
         for (var r = 0; r < _runs; r++)
         {
             ReleaseCodes(r);
-            _fonts[r] = null!;
         }
+
+        Array.Clear(_fonts, 0, _runs);
 
         if (_widths.Length > MaxKeptUnits || _pool is not { } pool)
         {
@@ -169,7 +171,7 @@ internal sealed class RichBlock : IDisposable
         var total = 0;
         for (var r = 0; r < _runs; r++)
         {
-            total += _codes[r]!.Length;
+            total += Required.Value(_codes[r]).Length;
         }
 
         Length = total;
@@ -179,7 +181,7 @@ internal sealed class RichBlock : IDisposable
         var unit = 0;
         for (var r = 0; r < _runs; r++)
         {
-            var codes = _codes[r]!;
+            var codes = Required.Value(_codes[r]);
             for (var i = 0; i < codes.Length; i++)
             {
                 _runOf[unit] = r;
@@ -208,7 +210,7 @@ internal sealed class RichBlock : IDisposable
     /// <param name="count">The number of units.</param>
     /// <returns>The bytes to show.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal ReadOnlySpan<byte> Slice(int run, int first, int count) => _codes[run]!.Slice(first, count);
+    internal ReadOnlySpan<byte> Slice(int run, int first, int count) => Required.Value(_codes[run]).Slice(first, count);
 
     /// <summary>Measures a range of units.</summary>
     /// <param name="start">The first unit.</param>
@@ -236,7 +238,7 @@ internal sealed class RichBlock : IDisposable
         for (var i = 0; i < Length; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var kind = _codes[_runOf[i]]!.GetKind(_indexOf[i]);
+            var kind = Required.Value(_codes[_runOf[i]]).GetKind(_indexOf[i]);
             if (kind == FormCodes.LineFeed)
             {
                 AddLine(start, i);
@@ -288,7 +290,7 @@ internal sealed class RichBlock : IDisposable
     private float MeasureTrimmed(int start, int length)
     {
         var end = start + length;
-        while (end > start && _codes[_runOf[end - 1]]!.GetKind(_indexOf[end - 1]) == FormCodes.Space)
+        while (end > start && Required.Value(_codes[_runOf[end - 1]]).GetKind(_indexOf[end - 1]) == FormCodes.Space)
         {
             end--;
         }

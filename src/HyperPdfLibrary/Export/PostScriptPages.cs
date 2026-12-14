@@ -36,7 +36,7 @@ internal static class PostScriptPages
         WriteHeader(writer, pages, options);
         for (var i = 0; i < pages.Count; i++)
         {
-            WritePage(writer, device, cache, pages[i], new(i + 1, pages.Count, printing, annotations, options.Encapsulated), cancellationToken);
+            WritePage(writer, device, cache, pages[i], new(i + 1, printing, annotations, options.Encapsulated), cancellationToken);
         }
 
         writer.Line("%%Trailer");
@@ -60,7 +60,7 @@ internal static class PostScriptPages
         }
 
         writer.Line(options.Encapsulated ? "%!PS-Adobe-3.0 EPSF-3.0" : "%!PS-Adobe-3.0");
-        writer.Line("%%Creator: HyperPDF");
+        writer.Line("%%Creator: HyperPdfLibrary");
         writer.Line(string.Create(CultureInfo.InvariantCulture, $"%%BoundingBox: 0 0 {(int)MathF.Ceiling(width)} {(int)MathF.Ceiling(height)}"));
         writer.Line($"%%HiResBoundingBox: 0 0 {PostScriptWriter.Format(width)} {PostScriptWriter.Format(height)}");
         writer.Line("%%LanguageLevel: 3");
@@ -78,7 +78,7 @@ internal static class PostScriptPages
     /// <param name="cancellationToken">Cancels the interpreting.</param>
     private static void WritePage(PostScriptWriter writer, PostScriptContentDevice device, PdfRenderCache cache, PdfPage page, in PagePosition position, CancellationToken cancellationToken)
     {
-        writer.Line(string.Create(CultureInfo.InvariantCulture, $"%%Page: {position.Number} {position.Count}"));
+        writer.Line(string.Create(CultureInfo.InvariantCulture, $"%%Page: {position.Number} {position.Number}"));
         if (!position.Encapsulated)
         {
             writer.Word("/setpagedevice where { pop << /PageSize [");
@@ -110,9 +110,8 @@ internal static class PostScriptPages
 
     /// <summary>Where a page sits in the document and what is drawn on it.</summary>
     /// <param name="Number">The page number from 1.</param>
-    /// <param name="Count">The pages in the document.</param>
     /// <param name="Printing">Whether optional content follows print usage.</param>
     /// <param name="Annotations">Whether annotation appearances are drawn.</param>
     /// <param name="Encapsulated">Whether the document is encapsulated.</param>
-    private readonly record struct PagePosition(int Number, int Count, bool Printing, bool Annotations, bool Encapsulated);
+    private readonly record struct PagePosition(int Number, bool Printing, bool Annotations, bool Encapsulated);
 }

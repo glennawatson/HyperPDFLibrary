@@ -4,6 +4,7 @@
 
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 
@@ -142,8 +143,10 @@ public sealed record XmpMetadata(byte[] RawPacket, ReadOnlyDictionary<string, st
     /// <summary>Gets the rights web statement (<c>xmpRights:WebStatement</c>).</summary>
     public string? WebStatement => GetValue(XmpRightsNamespace, nameof(WebStatement));
 
-    /// <summary>Gets the PDF/X version (<c>pdfx:GTS_PDFXVersion</c>), for example "PDF/X-4".</summary>
-    public string? PdfXVersion => GetValue(PdfXNamespace, "GTS_PDFXVersion");
+    /// <summary>Gets the PDF/X identification version, falling back to the older Adobe PDF/X namespace.</summary>
+    public string? PdfXVersion => GetValue("http://www.npes.org/pdfx/ns/id/", "GTS_PDFXVersion") is { Length: > 0 } identifier
+        ? identifier
+        : GetValue(PdfXNamespace, "GTS_PDFXVersion");
 
     /// <summary>Builds a property key.</summary>
     /// <param name="namespaceUri">The namespace URI.</param>
@@ -171,7 +174,7 @@ public sealed record XmpMetadata(byte[] RawPacket, ReadOnlyDictionary<string, st
     /// <param name="localName">The property's local name.</param>
     /// <param name="values">Receives the values.</param>
     /// <returns><see langword="true"/> when the property exists.</returns>
-    private bool TryGetProperty(string namespaceUri, string localName, out string[] values)
+    private bool TryGetProperty(string namespaceUri, string localName, [NotNullWhen(true)] out string[]? values)
     {
         var length = namespaceUri.Length + localName.Length + KeyDelimiters;
         if (length <= StackKeyChars && Properties is XmpPropertyDictionary parsed
@@ -182,10 +185,10 @@ public sealed record XmpMetadata(byte[] RawPacket, ReadOnlyDictionary<string, st
             namespaceUri.CopyTo(key[1..]);
             key[namespaceUri.Length + 1] = '}';
             localName.CopyTo(key[(namespaceUri.Length + KeyDelimiters)..]);
-            return lookup.TryGetValue(key, out values!);
+            return lookup.TryGetValue(key, out values);
         }
 
-        return Properties.TryGetValue(Key(namespaceUri, localName), out values!);
+        return Properties.TryGetValue(Key(namespaceUri, localName), out values);
     }
 
     /// <summary>Reads an integer property.</summary>

@@ -47,6 +47,6 @@ internal static class FormEncoding
         }
 
         var code = FontEncodings.GetCode(FontEncoding.WinAnsi, name);
-        return code is >= 0 and <= byte.MaxValue ? (byte)code : Replacement;
+        return code >= 0 ? (byte)code : Replacement;
     }
 }

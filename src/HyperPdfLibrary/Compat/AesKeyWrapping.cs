@@ -44,7 +44,8 @@ internal static class AesKeyWrapping
 #if NET11_0_OR_GREATER
         try
         {
-            return kek.TryDecryptKeyWrap(wrapped, key, out var written) && written == key.Length;
+            // RFC 3394 has no padding. The length check above makes the output exactly one block shorter.
+            return kek.TryDecryptKeyWrap(wrapped, key, out _);
         }
         catch (CryptographicException)
         {

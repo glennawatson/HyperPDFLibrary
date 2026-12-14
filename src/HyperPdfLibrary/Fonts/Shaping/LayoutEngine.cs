@@ -116,6 +116,14 @@ internal sealed class LayoutEngine
     /// <summary>Gets the lookup flags of the lookup being applied.</summary>
     internal int LookupFlags => _flags;
 
+    /// <summary>Chooses the next lookup position without skipping the glyph that replaced a deleted glyph.</summary>
+    /// <param name="index">The position just processed.</param>
+    /// <param name="next">The position returned by the lookup.</param>
+    /// <param name="before">The glyph count before the lookup.</param>
+    /// <param name="after">The glyph count after the lookup.</param>
+    /// <returns>The next position that makes progress through the buffer.</returns>
+    internal static int ContinueAt(int index, int next, int before, int after) => next > index || after < before ? next : index + 1;
+
     /// <summary>Points the engine at a table for a new run, so one engine serves many runs.</summary>
     /// <param name="layout">The GSUB or GPOS table.</param>
     /// <param name="gdef">The font's glyph definitions.</param>
@@ -271,7 +279,7 @@ internal sealed class LayoutEngine
             if ((Buffer.Items[i].Mask & entry.Mask) != 0 && !IsSkipped(i) && TryApply(offset, i, out var next))
             {
                 // A lookup that removed a glyph has made progress even when it asks to continue at the same index.
-                i = next > i || Buffer.Count < before ? next : i + 1;
+                i = ContinueAt(i, next, before, Buffer.Count);
                 continue;
             }
 

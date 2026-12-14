@@ -55,7 +55,7 @@ internal static class PdfAMetadataStreams
     /// <param name="found">The streams found.</param>
     /// <param name="seen">The streams already found.</param>
     /// <param name="depth">The nesting depth.</param>
-    private static void Visit(PdfObjectStore store, PdfValue value, int number, List<PdfAMetadataStream> found, HashSet<PdfStream> seen, int depth)
+    internal static void Visit(PdfObjectStore store, PdfValue value, int number, List<PdfAMetadataStream> found, HashSet<PdfStream> seen, int depth)
     {
         if (depth >= PdfLimits.MaxNesting)
         {

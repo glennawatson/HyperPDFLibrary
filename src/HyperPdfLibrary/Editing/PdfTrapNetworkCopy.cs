@@ -61,7 +61,7 @@ internal static class PdfTrapNetworkCopy
     {
         var raw = prepared.GetRaw(position);
         var entry = raw;
-        if (PdfTrapNetworkFix.Repaired(sink.Source, PdfTrapNetworkReader.Get(sink.Source, prepared, position)!, problems) is { } repaired)
+        if (PdfTrapNetworkFix.Repaired(sink.Source, Required.Value(PdfTrapNetworkReader.Get(sink.Source, prepared, position)), problems) is { } repaired)
         {
             if (raw.IsReference)
             {

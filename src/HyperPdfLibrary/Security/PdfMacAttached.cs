@@ -3,7 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Security.Cryptography;
-using HyperPdf.Cms;
+using HyperPdfLibrary.Cms;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Signatures;
 

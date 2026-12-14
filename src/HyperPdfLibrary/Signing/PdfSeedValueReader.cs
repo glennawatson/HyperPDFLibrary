@@ -76,7 +76,7 @@ internal static class PdfSeedValueReader
         var formats = new PdfSignatureFormat[count];
         for (var i = 0; i < count; i++)
         {
-            formats[i] = names.GetString(array!.GetName(i)) switch
+            formats[i] = names.GetString(Required.Value(array).GetName(i)) switch
             {
                 "adbe.pkcs7.detached" => PdfSignatureFormat.Pkcs7Detached,
                 "ETSI.CAdES.detached" => PdfSignatureFormat.CadesDetached,
@@ -103,7 +103,7 @@ internal static class PdfSeedValueReader
         var texts = new string[count];
         for (var i = 0; i < count; i++)
         {
-            texts[i] = PdfText.Decode(array!.Get(i).AsStringBytes());
+            texts[i] = PdfText.Decode(Required.Value(array).Get(i).AsStringBytes());
         }
 
         return texts;
@@ -118,7 +118,7 @@ internal static class PdfSeedValueReader
         var items = new byte[count][];
         for (var i = 0; i < count; i++)
         {
-            items[i] = array!.Get(i).AsStringBytes().ToArray();
+            items[i] = Required.Value(array).Get(i).AsStringBytes().ToArray();
         }
 
         return items;
@@ -194,7 +194,7 @@ internal static class PdfSeedValueReader
         var sets = new PdfSeedNameAttribute[count][];
         for (var i = 0; i < count; i++)
         {
-            var dictionary = array!.GetDictionary(i);
+            var dictionary = Required.Value(array).GetDictionary(i);
             var attributes = new List<PdfSeedNameAttribute>(dictionary?.Count ?? 0);
             for (var at = 0; dictionary is not null && at < dictionary.Count && at < MaxEntries; at++)
             {

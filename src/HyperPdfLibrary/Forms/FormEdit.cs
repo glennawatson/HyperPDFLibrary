@@ -51,9 +51,9 @@ internal ref struct FormEdit
 
         for (var i = 0; i < _count; i++)
         {
-            if (_ids![i].Number == id.Number)
+            if (Required.Value(_ids)[i].Number == id.Number)
             {
-                return _copies![i];
+                return Required.Value(_copies)[i];
             }
         }
 
@@ -74,7 +74,7 @@ internal ref struct FormEdit
     {
         for (var i = 0; i < _count; i++)
         {
-            StoreEditing.Replace(_store, _ids![i], PdfValue.FromDictionary(_copies![i]), PdfCacheScopes.None);
+            StoreEditing.Replace(_store, Required.Value(_ids)[i], PdfValue.FromDictionary(Required.Value(_copies)[i]), PdfCacheScopes.None);
         }
 
         Dispose();

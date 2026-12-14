@@ -17,7 +17,7 @@ internal sealed class IndexedColorSpace : PdfColorSpace
     internal const int MaxHighValue = 255;
 
     /// <summary>Added before flooring, so that halves round up.</summary>
-    private const float RoundingHalf = 0.5F;
+    private const double RoundingHalf = 0.5;
 
     /// <summary>The base colour space.</summary>
     private readonly PdfColorSpace _base;
@@ -89,7 +89,7 @@ internal sealed class IndexedColorSpace : PdfColorSpace
     private protected override void ToRgbCore(ReadOnlySpan<float> components, Span<float> rgb)
     {
         // ISO 32000-2 8.6.6.3: round to the nearest integer with halves up, then clamp to 0..HiVal. NaN reads as index 0.
-        var index = float.IsNaN(components[0]) ? 0 : (int)Math.Clamp(MathF.Floor(components[0] + RoundingHalf), 0, _highValue);
+        var index = float.IsNaN(components[0]) ? 0 : (int)Math.Clamp(Math.Floor(components[0] + RoundingHalf), 0, _highValue);
         var count = _base.Components;
         var decode = _baseDecode;
         Span<float> values = stackalloc float[MaxComponents];

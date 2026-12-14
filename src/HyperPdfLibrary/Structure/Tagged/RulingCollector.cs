@@ -103,37 +103,18 @@ internal static class RulingCollector
                 return;
             }
 
-            switch (command.Kind)
+            var next = command.Kind == PdfPathCommandKind.Close ? start : Vector2.Transform(new(command.Point.X, command.Point.Y), ctm);
+            if (command.Kind == PdfPathCommandKind.MoveTo)
             {
-                case PdfPathCommandKind.MoveTo:
-                {
-                    current = Vector2.Transform(new(command.Point.X, command.Point.Y), ctm);
-                    start = current;
-                    break;
-                }
-
-                case PdfPathCommandKind.LineTo:
-                {
-                    var next = Vector2.Transform(new(command.Point.X, command.Point.Y), ctm);
-                    AddSegment(current, next, thickness, rulings);
-                    current = next;
-                    break;
-                }
-
-                case PdfPathCommandKind.Close:
-                {
-                    AddSegment(current, start, thickness, rulings);
-                    current = start;
-                    break;
-                }
-
-                default:
-                {
-                    // A curve is no border: leave the point where it ends.
-                    current = Vector2.Transform(new(command.Point.X, command.Point.Y), ctm);
-                    break;
-                }
+                start = next;
             }
+            else if (command.Kind is PdfPathCommandKind.LineTo or PdfPathCommandKind.Close)
+            {
+                AddSegment(current, next, thickness, rulings);
+            }
+
+            // Curves move the point too, but cannot form a straight border.
+            current = next;
         }
     }
 

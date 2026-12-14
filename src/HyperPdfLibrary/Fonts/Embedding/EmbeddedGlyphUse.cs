@@ -91,7 +91,7 @@ internal sealed class EmbeddedGlyphUse
                 throw new InvalidOperationException("The embedded font is finished, so it cannot show a glyph it has not used before.");
             }
 
-            var code = _fixedCodes is null ? _order.Count + 1 : Fixed(glyph);
+            var code = _fixedCodes is null ? _order.Count + 1 : Fixed(_fixedCodes, glyph);
             if (code is <= 0 or > MaxCode)
             {
                 return 0;
@@ -175,7 +175,8 @@ internal sealed class EmbeddedGlyphUse
     }
 
     /// <summary>Gets the fixed code of a glyph.</summary>
+    /// <param name="codes">The font's fixed CIDs.</param>
     /// <param name="glyph">The glyph.</param>
     /// <returns>The code, or zero when the glyph is outside the table.</returns>
-    private int Fixed(int glyph) => _fixedCodes is not null && glyph < _fixedCodes.Length ? _fixedCodes[glyph] : 0;
+    private static int Fixed(int[] codes, int glyph) => glyph < codes.Length ? codes[glyph] : 0;
 }

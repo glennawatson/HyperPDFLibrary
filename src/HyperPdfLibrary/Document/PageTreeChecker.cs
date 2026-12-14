@@ -38,7 +38,7 @@ internal ref struct PageTreeChecker(PdfObjectStore objects, List<PdfDiagnostic> 
         _seenLimit = words * WordBits;
         try
         {
-            _ = CheckNode(root, 0, false, 0);
+            _ = CheckNode(root, default, false, 0);
         }
         finally
         {
@@ -52,13 +52,7 @@ internal ref struct PageTreeChecker(PdfObjectStore objects, List<PdfDiagnostic> 
     /// <returns><see langword="true"/> when the node was not visited before.</returns>
     private readonly bool TryMarkSeen(int number)
     {
-        if ((uint)number >= (uint)_seenLimit)
-        {
-            // A number beyond the table cannot name a stored node; the depth limit still bounds a loop.
-            return true;
-        }
-
-        ref var word = ref _seen![number / WordBits];
+        ref var word = ref Required.Value(_seen)[number / WordBits];
         var bit = 1UL << (number % WordBits);
         if ((word & bit) != 0)
         {
@@ -71,14 +65,14 @@ internal ref struct PageTreeChecker(PdfObjectStore objects, List<PdfDiagnostic> 
 
     /// <summary>Checks a node and the nodes below it.</summary>
     /// <param name="raw">The node, usually a reference.</param>
-    /// <param name="parentNumber">The object number of the node that lists this one, or 0.</param>
+    /// <param name="parent">The identity of the node that lists this one, or the default for the root.</param>
     /// <param name="hasMediaBox">Whether an ancestor gives /MediaBox.</param>
     /// <param name="depth">The depth in the tree.</param>
     /// <returns>The number of pages below the node, counting a page as one.</returns>
-    private int CheckNode(PdfValue raw, int parentNumber, bool hasMediaBox, int depth)
+    private int CheckNode(PdfValue raw, PdfObjectId parent, bool hasMediaBox, int depth)
     {
         var id = raw.IsReference ? raw.AsReference() : default;
-        if (StoreReading.Resolve(objects, raw).AsDictionary() is not { } node)
+        if ((uint)id.Number >= (uint)_seenLimit || StoreReading.Resolve(objects, raw).AsDictionary() is not { } node)
         {
             Add(PdfDiagnosticCode.BadStructure, "A page tree entry is not a dictionary.", id.Number);
             return 0;
@@ -89,7 +83,7 @@ internal ref struct PageTreeChecker(PdfObjectStore objects, List<PdfDiagnostic> 
             return 0;
         }
 
-        CheckParent(node, id.Number, parentNumber);
+        CheckParent(node, id.Number, parent);
         var kids = node.GetArray(KnownName.Kids);
         if (kids is null || node.IsName(KnownName.Type, KnownName.Page))
         {
@@ -97,32 +91,32 @@ internal ref struct PageTreeChecker(PdfObjectStore objects, List<PdfDiagnostic> 
             return 1;
         }
 
-        return CheckInterior(node, kids, id.Number, hasMediaBox || node.ContainsKey(KnownName.MediaBox), depth);
+        return CheckInterior(node, kids, id, hasMediaBox || node.ContainsKey(KnownName.MediaBox), depth);
     }
 
     /// <summary>Checks a node that holds kids.</summary>
     /// <param name="node">The node.</param>
     /// <param name="kids">Its /Kids.</param>
-    /// <param name="number">The node's object number.</param>
+    /// <param name="id">The node's identity.</param>
     /// <param name="hasMediaBox">Whether the node or an ancestor gives /MediaBox.</param>
     /// <param name="depth">The depth of the node.</param>
     /// <returns>The pages below it.</returns>
-    private int CheckInterior(PdfDictionary node, PdfArray kids, int number, bool hasMediaBox, int depth)
+    private int CheckInterior(PdfDictionary node, PdfArray kids, PdfObjectId id, bool hasMediaBox, int depth)
     {
         if (!node.IsName(KnownName.Type, KnownName.Pages))
         {
-            Add(PdfDiagnosticCode.BadStructure, "A page tree node has no /Type /Pages.", number);
+            Add(PdfDiagnosticCode.BadStructure, "A page tree node has no /Type /Pages.", id.Number);
         }
 
         var pages = 0;
         for (var i = 0; i < kids.Count; i++)
         {
-            pages += CheckNode(kids.GetRaw(i), number, hasMediaBox, depth + 1);
+            pages += CheckNode(kids.GetRaw(i), id, hasMediaBox, depth + 1);
         }
 
         if (node.GetInt32(KnownName.Count, -1) != pages)
         {
-            Add(PdfDiagnosticCode.BadStructure, "A page tree node's /Count does not match the pages below it.", number);
+            Add(PdfDiagnosticCode.BadStructure, "A page tree node's /Count does not match the pages below it.", id.Number);
         }
 
         return pages;
@@ -131,16 +125,16 @@ internal ref struct PageTreeChecker(PdfObjectStore objects, List<PdfDiagnostic> 
     /// <summary>Checks a node's /Parent.</summary>
     /// <param name="node">The node.</param>
     /// <param name="number">The node's object number.</param>
-    /// <param name="parentNumber">The object number of the node that lists it, or 0 for the root.</param>
-    private void CheckParent(PdfDictionary node, int number, int parentNumber)
+    /// <param name="expected">The identity of the node that lists it, or the default for the root.</param>
+    private void CheckParent(PdfDictionary node, int number, PdfObjectId expected)
     {
         var parent = node.GetRaw(KnownName.Parent);
-        if (parentNumber == 0)
+        if (!expected.IsValid)
         {
             return;
         }
 
-        if (!parent.IsReference || parent.AsReference().Number != parentNumber)
+        if (!parent.IsReference || parent.AsReference() != expected)
         {
             Add(PdfDiagnosticCode.BadStructure, "A page tree node's /Parent is missing or names another node.", number);
         }

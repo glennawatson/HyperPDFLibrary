@@ -48,11 +48,7 @@ internal sealed class ScratchSlots<T> : ScratchPoolBase
             return false;
         }
 
-        if (_owner.IsClosed)
-        {
-            Trim();
-        }
-
+        TrimIfClosed(_owner);
         return true;
     }
 

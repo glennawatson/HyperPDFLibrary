@@ -16,9 +16,9 @@ using System.Text;
 using System.Text.Json;
 using System.Xml;
 
-return HyperPdf.Scripts.GenerateThirdPartyNotices.Run(args);
+return HyperPdfLibrary.Tools.GenerateThirdPartyNotices.Run(args);
 
-namespace HyperPdf.Scripts
+namespace HyperPdfLibrary.Tools
 {
     /// <summary>Builds the third-party notices file.</summary>
     internal static class GenerateThirdPartyNotices

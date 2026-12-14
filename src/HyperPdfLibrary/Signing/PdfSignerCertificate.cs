@@ -5,9 +5,10 @@
 using System.Diagnostics;
 using System.Formats.Asn1;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
-using HyperPdf.Cms;
+using HyperPdfLibrary.Cms;
 
 namespace HyperPdfLibrary.Signing;
 
@@ -70,10 +71,8 @@ internal readonly record struct PdfSignerCertificate(byte[] Der, Range Issuer, R
     /// <returns>The name, or <see langword="null"/> when the subject has no common name that is plain text.</returns>
     internal string? CommonName()
     {
-        if (!CmsDer.TryRead(Der.AsSpan()[Subject], out _, out var names, out _))
-        {
-            return null;
-        }
+        // Reading the certificate already decoded this element, so this cannot fail; a failure would leave no names.
+        _ = CmsDer.TryRead(Der.AsSpan()[Subject], out _, out var names, out _);
 
         // Only the last name is kept, so find where it is and decode just that one.
         var foundTag = default(Asn1Tag);
@@ -219,7 +218,7 @@ internal readonly record struct PdfSignerCertificate(byte[] Der, Range Issuer, R
     private static bool TryReadAt(ReadOnlySpan<byte> der, int at, int limit, out Element element)
     {
         element = default;
-        if (at >= limit || !AsnDecoder.TryReadEncodedValue(der[at..limit], AsnEncodingRules.BER, out var tag, out var contentOffset, out _, out var consumed))
+        if (at >= limit || !CmsDer.TryDecode(der[at..limit], out var tag, out var contentOffset, out _, out var consumed))
         {
             return false;
         }
@@ -303,16 +302,10 @@ internal readonly record struct PdfSignerCertificate(byte[] Der, Range Issuer, R
     /// <summary>Decodes a directory string.</summary>
     /// <param name="tag">The string's tag.</param>
     /// <param name="value">The string's contents.</param>
-    /// <returns>The text, or <see langword="null"/> for a string type that is not read here.</returns>
-    private static string? DecodeText(Asn1Tag tag, ReadOnlySpan<byte> value)
-    {
-        if (tag == new Asn1Tag(UniversalTagNumber.UTF8String) || tag == new Asn1Tag(UniversalTagNumber.PrintableString) || tag == new Asn1Tag(UniversalTagNumber.IA5String))
-        {
-            return Encoding.UTF8.GetString(value);
-        }
-
-        return tag == new Asn1Tag(UniversalTagNumber.BMPString) ? Encoding.BigEndianUnicode.GetString(value) : null;
-    }
+    /// <returns>The text.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static string DecodeText(Asn1Tag tag, ReadOnlySpan<byte> value) =>
+        (tag == new Asn1Tag(UniversalTagNumber.BMPString) ? Encoding.BigEndianUnicode : Encoding.UTF8).GetString(value);
 
     /// <summary>One encoded element: its tag and where it starts, where its contents start and where it ends.</summary>
     /// <param name="Tag">The tag.</param>

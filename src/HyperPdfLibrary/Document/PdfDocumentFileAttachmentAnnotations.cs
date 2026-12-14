@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using HyperPdfLibrary.Annotations;
 using HyperPdfLibrary.Editing;
 using HyperPdfLibrary.Objects;
 
@@ -110,7 +111,7 @@ public static class PdfDocumentFileAttachmentAnnotations
     private static void ReadPage(PdfDocument document, int pageIndex, List<PdfFileAttachmentAnnotation> result)
     {
         var fileSpec = document.Objects.Names.Intern("FS"u8);
-        var annotations = PdfDocumentPages.GetPage(document, pageIndex).Dictionary.GetArray(KnownName.Annots);
+        var annotations = PdfPageAnnotations.GetArray(document.Objects, PdfDocumentPages.GetPage(document, pageIndex));
         for (var i = 0; annotations is not null && i < annotations.Count; i++)
         {
             if (annotations.GetDictionary(i) is { } annotation && annotation.IsName(KnownName.Subtype, KnownName.FileAttachment))

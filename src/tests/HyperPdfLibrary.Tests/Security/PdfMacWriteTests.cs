@@ -6,12 +6,12 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using HyperPdf.Cms;
-using HyperPdf.TestAssets;
+using HyperPdfLibrary.Cms;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Optimizing;
 using HyperPdfLibrary.Security;
+using HyperPdfLibrary.TestAssets;
 using HyperPdfLibrary.Tests.Signing;
 using HyperPdfLibrary.Writing;
 
@@ -263,6 +263,22 @@ public sealed class PdfMacWriteTests
         await Assert.That(exception!.Error).IsEqualTo(PdfError.Security);
         await Assert.That(exception.Message).Contains(MacWords);
         await Assert.That(PdfCompactWriter.Save(source, reproducible with { RemoveEncryption = true })).IsNotEmpty();
+    }
+
+    /// <summary>A save that a security requirement stops says why in its report, so the caller can tell the user.</summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task StoppedSaveExplainsWhyInTheReport()
+    {
+        using var source = StoreOpening.Open(MacPdf.Create(MacProtection.Standard(false, MacProtection.MacRequired), Sha256, true), AesGcmPdf.UserPassword);
+        var report = new PdfSaveReport();
+        await using var output = new MemoryStream();
+
+        var exception = await Assert.That(() => PdfCompactWriter.Save(source, PdfCompactOptions.Default with { Reproducible = true }, output, report)).Throws<PdfException>();
+
+        await Assert.That(report.Failure).IsEqualTo(exception!.Message);
+        report.Reset();
+        await Assert.That(report.Failure).IsNull();
     }
 
     /// <summary>An ordinary encrypted save is unchanged: no token, no extension, no report.</summary>

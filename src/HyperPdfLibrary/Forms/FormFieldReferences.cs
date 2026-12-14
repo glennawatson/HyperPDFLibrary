@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using HyperPdfLibrary.Annotations;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Editing;
 using HyperPdfLibrary.Objects;
@@ -32,6 +33,9 @@ internal sealed class FormFieldReferences
 
     /// <summary>The objects already visited.</summary>
     private readonly HashSet<int> _visited = [];
+
+    /// <summary>The indirect actions already rewritten, so chains that loop back are walked once.</summary>
+    private readonly HashSet<int> _actions = [];
 
     /// <summary>The place being read, for reports.</summary>
     private string _location = string.Empty;
@@ -95,7 +99,7 @@ internal sealed class FormFieldReferences
         for (var page = 0; page < _document.PageCount; page++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var annotations = PdfDocumentPages.GetPage(_document, page).Dictionary.GetArray(KnownName.Annots);
+            var annotations = PdfPageAnnotations.GetArray(_document.Objects, PdfDocumentPages.GetPage(_document, page));
             for (var i = 0; annotations is not null && i < annotations.Count; i++)
             {
                 VisitHolder(annotations.GetRaw(i).AsReference(), $"page {page + 1}, annotation {i}");
@@ -197,7 +201,9 @@ internal sealed class FormFieldReferences
     /// <returns>The value to store; the same value when nothing changed.</returns>
     private PdfValue RewriteAction(PdfValue raw, int depth)
     {
-        if (depth >= MaxChain || StoreReading.Resolve(_document.Objects, raw).AsDictionary() is not { } action)
+        if (depth >= MaxChain
+            || (raw.IsReference && !_actions.Add(raw.AsReference().Number))
+            || StoreReading.Resolve(_document.Objects, raw).AsDictionary() is not { } action)
         {
             return raw;
         }
@@ -263,20 +269,19 @@ internal sealed class FormFieldReferences
     /// <returns>A copy with the names changed; <see langword="null"/> when nothing changed.</returns>
     private PdfDictionary? RewriteFields(PdfDictionary action)
     {
-        var type = _document.Objects.Names.GetString(action.GetName(KnownName.S));
-        switch (type)
+        switch (action.GetName(KnownName.S).ToKnownName())
         {
-            case "SubmitForm" or "ResetForm" or "ImportData":
+            case KnownName.SubmitForm or KnownName.ResetForm or KnownName.ImportData:
             {
                 return RewriteNameList(action, KnownName.Fields, "lists no field after the change");
             }
 
-            case "Hide":
+            case KnownName.Hide:
             {
                 return RewriteNameList(action, KnownName.T, "hides no field after the change");
             }
 
-            case "JavaScript":
+            case KnownName.JavaScript:
             {
                 CheckScript(action);
                 return null;
@@ -324,7 +329,7 @@ internal sealed class FormFieldReferences
         }
 
         var copy = action.Clone();
-        copy.Set(key, list is null && kept.Count == 1 ? kept[0] : PdfValue.FromArray(new(_document.Objects, kept.ToArray())));
+        copy.Set(key, list is null ? kept[0] : PdfValue.FromArray(new(_document.Objects, kept.ToArray())));
         return copy;
     }
 
@@ -333,10 +338,16 @@ internal sealed class FormFieldReferences
     /// <returns>The new entry; the same one when it is not affected; null when the field it names is gone.</returns>
     private PdfValue RewriteName(PdfValue item)
     {
-        var bytes = item.AsStringBytes();
-        if (item.IsReference || bytes.IsEmpty)
+        if (item.IsReference && _change.RemovedObjects.Contains(item.AsReference().Number))
         {
-            return DropIfRemoved(item);
+            Updated++;
+            return default;
+        }
+
+        var bytes = StoreReading.Resolve(_document.Objects, item).AsStringBytes();
+        if (bytes.IsEmpty)
+        {
+            return item;
         }
 
         var name = PdfText.Decode(bytes);
@@ -353,20 +364,6 @@ internal sealed class FormFieldReferences
 
         Updated++;
         return FormFieldBuilder.Text(_document.Objects, mapped);
-    }
-
-    /// <summary>Drops an entry that is a reference to a removed field.</summary>
-    /// <param name="item">The entry.</param>
-    /// <returns>The entry; null when it refers to a removed field.</returns>
-    private PdfValue DropIfRemoved(PdfValue item)
-    {
-        if (!item.IsReference || !_change.RemovedObjects.Contains(item.AsReference().Number))
-        {
-            return item;
-        }
-
-        Updated++;
-        return default;
     }
 
     /// <summary>Reports a script that mentions a field the change affects.</summary>

@@ -230,7 +230,7 @@ internal static class PageRecorder
     {
         for (var i = 0; i < (annotations?.Count ?? 0); i++)
         {
-            if (annotations!.GetDictionary(i) is not { } annotation)
+            if (Required.Value(annotations).GetDictionary(i) is not { } annotation)
             {
                 continue;
             }

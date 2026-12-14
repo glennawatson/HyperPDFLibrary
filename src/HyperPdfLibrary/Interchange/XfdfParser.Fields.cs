@@ -2,6 +2,8 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using HyperPdfLibrary.Objects;
+
 namespace HyperPdfLibrary.Interchange;
 
 /// <content>The <c>fields</c> element.</content>
@@ -52,7 +54,7 @@ internal sealed partial class XfdfParser
     /// <returns><see langword="true"/> when consumed.</returns>
     private bool ReadFieldChild(string name)
     {
-        var frame = _frame!;
+        var frame = Required.Value(_frame);
         if (string.Equals(name, XfdfNames.Value, StringComparison.OrdinalIgnoreCase))
         {
             frame.Values.Add(_reader.ReadElementContentAsString());

@@ -46,15 +46,14 @@ internal static class RasterReportBuilder
     /// <param name="index">The page index.</param>
     /// <param name="countText">Whether to count the characters of an invisible text layer.</param>
     /// <returns>The page's entry.</returns>
-    private static PdfRasterPage ScanPage(PdfDocument document, RasterPageScanner scanner, int index, bool countText)
+    internal static PdfRasterPage ScanPage(PdfDocument document, RasterPageScanner scanner, int index, bool countText)
     {
         var readable = true;
         try
         {
-            scanner.Scan(PdfDocumentPages.GetPage(document, index));
+            scanner.Scan(index);
         }
-        catch (Exception ex) when (ex is InvalidDataException or PdfException or ArgumentException or InvalidOperationException
-            or IndexOutOfRangeException or NotSupportedException or FormatException or OverflowException)
+        catch (Exception ex) when (IsReadFailure(ex))
         {
             readable = false;
         }
@@ -67,18 +66,23 @@ internal static class RasterReportBuilder
     /// <param name="document">The document.</param>
     /// <param name="index">The page index.</param>
     /// <returns>The count; 0 when the page's text cannot be read.</returns>
-    private static int CountCharacters(PdfDocument document, int index)
+    internal static int CountCharacters(PdfDocument document, int index)
     {
         try
         {
             return PdfDocumentText.GetTextPage(document, index).CharCount;
         }
-        catch (Exception ex) when (ex is InvalidDataException or PdfException or ArgumentException or InvalidOperationException
-            or IndexOutOfRangeException or NotSupportedException or FormatException or OverflowException)
+        catch (Exception ex) when (IsReadFailure(ex))
         {
             return 0;
         }
     }
+
+    /// <summary>Identifies failures from reading page content, not cancellation or unrelated exceptions.</summary>
+    /// <param name="error">The exception raised while reading.</param>
+    /// <returns>Whether the page can be reported as unreadable.</returns>
+    internal static bool IsReadFailure(Exception error) => error is InvalidDataException or PdfException or ArgumentException or InvalidOperationException
+        or IndexOutOfRangeException or NotSupportedException or FormatException or OverflowException;
 
     /// <summary>Adds a page's filters that have not been seen yet.</summary>
     /// <param name="page">The page.</param>

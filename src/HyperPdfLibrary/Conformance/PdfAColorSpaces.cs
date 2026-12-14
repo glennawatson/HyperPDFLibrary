@@ -93,11 +93,6 @@ internal static class PdfAColorSpaces
     private static PdfAColorSpaceKind FromResource(PdfAGraphicsWalk walk, PdfDictionary? resources, PdfName name, bool wasDefault, int depth)
     {
         walk.Context.CancellationToken.ThrowIfCancellationRequested();
-        if (depth > MaxNameChain)
-        {
-            return PdfAColorSpaceKind.Invalid;
-        }
-
         var raw = resources?.GetDictionary(KnownName.ColorSpace)?.GetRaw(name) ?? default;
         return raw.IsNull
             ? FromName(walk, resources, name, wasDefault, depth + 1)

@@ -31,6 +31,9 @@ internal static class PdfPageContentGradientWriter
     /// <summary>The degrees in a half turn.</summary>
     private const float HalfTurn = 180F;
 
+    /// <summary>The period of an axial gradient direction in degrees.</summary>
+    private const float FullTurn = HalfTurn + HalfTurn;
+
     /// <summary>The components of a colour in red, green and blue.</summary>
     private const int Rgb = 3;
 
@@ -97,17 +100,17 @@ internal static class PdfPageContentGradientWriter
         var coords = new PdfArray(objects);
         if (gradient.Shape == PdfGradientShape.Radial)
         {
-            var radius = MathF.Max(MathF.Sqrt((bounds.Width * bounds.Width) + (bounds.Height * bounds.Height)) * Half, float.Epsilon);
+            var radius = MathF.Max(float.Hypot(bounds.Width * Half, bounds.Height * Half), float.Epsilon);
             shading.Set(names.Intern("ShadingType"), PdfValue.FromInteger(RadialShading));
             PdfPageContentGradientWriter.AddAll(coords, centerX, centerY, 0F, centerX, centerY, radius);
         }
         else
         {
             // The line runs through the middle of the box and is as long as the box is across in its direction, so the ends reach the corners.
-            var radians = gradient.AngleDegrees * MathF.PI / HalfTurn;
+            var radians = (gradient.AngleDegrees % FullTurn) * MathF.PI / HalfTurn;
             var dx = MathF.Cos(radians);
             var dy = MathF.Sin(radians);
-            var half = ((MathF.Abs(dx) * bounds.Width) + (MathF.Abs(dy) * bounds.Height)) * Half;
+            var half = (MathF.Abs(dx) * (bounds.Width * Half)) + (MathF.Abs(dy) * (bounds.Height * Half));
             shading.Set(names.Intern("ShadingType"), PdfValue.FromInteger(AxialShading));
             PdfPageContentGradientWriter.AddAll(coords, centerX - (dx * half), centerY - (dy * half), centerX + (dx * half), centerY + (dy * half));
         }

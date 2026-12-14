@@ -54,30 +54,13 @@ internal static class PdfASignatureByteRange
         return range.Get(0).AsInteger() == 0 && range.Get(1).AsInteger() == contents.Start && range.Get(ContentsEndEntry).AsInteger() == contents.End && lastFits;
     }
 
-    /// <summary>Finds where the /Contents value of the signature object starts and ends.</summary>
-    /// <param name="scan">The pass.</param>
-    /// <param name="number">The signature's object number.</param>
-    /// <returns>The span, or <see langword="null"/> when the object or the key cannot be found.</returns>
-    private static PdfASignatureSpan? ContentsSpan(PdfAFileScan scan, int number) =>
-        ObjectWindowStart(scan, number) is { } offset ? ReadAt(scan, offset, number, true) : null;
-
-    /// <summary>Gets where an object starts in the file, as the cross-reference table gives it.</summary>
-    /// <param name="scan">The pass.</param>
-    /// <param name="number">The object number.</param>
-    /// <returns>The offset, or <see langword="null"/> for an object in an object stream or a missing one.</returns>
-    private static long? ObjectWindowStart(PdfAFileScan scan, int number)
-    {
-        var xref = scan.Store.XrefState;
-        return xref.GetType(number) == XrefEntryType.InFile ? xref.GetLocation(number) : null;
-    }
-
     /// <summary>Reads the object at an offset: the /Contents entry of a dictionary, or a string value of an indirect /Contents.</summary>
     /// <param name="scan">The pass.</param>
     /// <param name="offset">The object's offset.</param>
     /// <param name="number">The object number, for its extent.</param>
     /// <param name="dictionary">Whether the object is the signature dictionary rather than the /Contents value.</param>
     /// <returns>The span, or <see langword="null"/>.</returns>
-    private static PdfASignatureSpan? ReadAt(PdfAFileScan scan, long offset, int number, bool dictionary)
+    internal static PdfASignatureSpan? ReadAt(PdfAFileScan scan, long offset, int number, bool dictionary)
     {
         var source = scan.Source;
         var length = StoreExtents.TryGetExtent(scan.Store, number, out _, out var extent) ? extent + TrailingBytes : source.Length - offset;
@@ -98,6 +81,79 @@ internal static class PdfASignatureByteRange
 
         reader.Next();
         return reader.Kind == PdfASyntaxToken.DictionaryStart ? FindContents(scan, ref reader, offset) : null;
+    }
+
+    /// <summary>Finds the end of the revision that starts its search at an offset.</summary>
+    /// <param name="scan">The pass.</param>
+    /// <param name="from">The offset.</param>
+    /// <returns>The end.</returns>
+    internal static PdfARevisionEnd RevisionEnd(PdfAFileScan scan, long from)
+    {
+        var source = scan.Source;
+        if (from < 0 || from >= source.Length)
+        {
+            return new(source.Length, 0, true);
+        }
+
+        using var window = source.Lease(from, (int)Math.Min(source.Length - from, int.MaxValue));
+        var data = window.Span;
+        var marker = FindMarker(data);
+        return marker < 0 ? new(source.Length, 0, true) : LineEndAfter(data, from, marker + EndMarker.Length);
+    }
+
+    /// <summary>
+    /// Finds the first <c>%%EOF</c> outside a stream that only a line end, spaces and one other byte precede, as veraPDF
+    /// scans for it: it steps over <c>stream</c> to the next <c>endstream</c>.
+    /// </summary>
+    /// <param name="data">The bytes from the start of the search.</param>
+    /// <returns>The marker's offset in the data, or -1.</returns>
+    internal static int FindMarker(ReadOnlySpan<byte> data)
+    {
+        var inStream = false;
+        var marker = 0;
+        var candidate = true;
+        var next = 1;
+        var result = -1;
+        var scanning = true;
+        while (scanning)
+        {
+            if (!inStream && candidate && IsMarker(data, marker))
+            {
+                result = marker;
+                scanning = false;
+            }
+            else if (StepsOverKeyword(data, ref next, ref inStream))
+            {
+                candidate = false;
+                scanning = next < data.Length;
+            }
+            else
+            {
+                marker = next;
+                candidate = true;
+                next++;
+                scanning = marker + EndMarker.Length < data.Length || IsMarker(data, marker);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Finds where the /Contents value of the signature object starts and ends.</summary>
+    /// <param name="scan">The pass.</param>
+    /// <param name="number">The signature's object number.</param>
+    /// <returns>The span, or <see langword="null"/> when the object or the key cannot be found.</returns>
+    private static PdfASignatureSpan? ContentsSpan(PdfAFileScan scan, int number) =>
+        ObjectWindowStart(scan, number) is { } offset ? ReadAt(scan, offset, number, true) : null;
+
+    /// <summary>Gets where an object starts in the file, as the cross-reference table gives it.</summary>
+    /// <param name="scan">The pass.</param>
+    /// <param name="number">The object number.</param>
+    /// <returns>The offset, or <see langword="null"/> for an object in an object stream or a missing one.</returns>
+    private static long? ObjectWindowStart(PdfAFileScan scan, int number)
+    {
+        var xref = scan.Store.XrefState;
+        return xref.GetType(number) == XrefEntryType.InFile ? xref.GetLocation(number) : null;
     }
 
     /// <summary>Finds the /Contents entry among a dictionary's entries.</summary>
@@ -171,62 +227,6 @@ internal static class PdfASignatureByteRange
         return next == long.MaxValue ? after : next;
     }
 
-    /// <summary>Finds the end of the revision that starts its search at an offset.</summary>
-    /// <param name="scan">The pass.</param>
-    /// <param name="from">The offset.</param>
-    /// <returns>The end.</returns>
-    private static PdfARevisionEnd RevisionEnd(PdfAFileScan scan, long from)
-    {
-        var source = scan.Source;
-        if (from < 0 || from >= source.Length)
-        {
-            return new(source.Length, 0, true);
-        }
-
-        using var window = source.Lease(from, (int)Math.Min(source.Length - from, int.MaxValue));
-        var data = window.Span;
-        var marker = FindMarker(data);
-        return marker < 0 ? new(source.Length, 0, true) : LineEndAfter(data, from, marker + EndMarker.Length);
-    }
-
-    /// <summary>
-    /// Finds the first <c>%%EOF</c> outside a stream that only a line end, spaces and one other byte precede, as veraPDF
-    /// scans for it: it steps over <c>stream</c> to the next <c>endstream</c>.
-    /// </summary>
-    /// <param name="data">The bytes from the start of the search.</param>
-    /// <returns>The marker's offset in the data, or -1.</returns>
-    private static int FindMarker(ReadOnlySpan<byte> data)
-    {
-        var inStream = false;
-        var marker = 0;
-        var candidate = true;
-        var next = 1;
-        var result = -1;
-        var scanning = true;
-        while (scanning)
-        {
-            if (!inStream && candidate && IsMarker(data, marker))
-            {
-                result = marker;
-                scanning = false;
-            }
-            else if (StepsOverKeyword(data, ref next, ref inStream))
-            {
-                candidate = false;
-                scanning = next < data.Length;
-            }
-            else
-            {
-                marker = next;
-                candidate = true;
-                next++;
-                scanning = marker + EndMarker.Length < data.Length || IsMarker(data, marker);
-            }
-        }
-
-        return result;
-    }
-
     /// <summary>Steps over <c>stream</c>, or <c>endstream</c> inside a stream, when it starts at an offset.</summary>
     /// <param name="data">The bytes.</param>
     /// <param name="next">The offset; moved past the keyword when it matches.</param>
@@ -286,7 +286,7 @@ internal static class PdfASignatureByteRange
             end++;
         }
 
-        if (end < data.Length && data[end] == PdfASyntaxCharacters.LineFeed && (end == after || data[end - 1] == PdfASyntaxCharacters.CarriageReturn))
+        if (end < data.Length && data[end] == PdfASyntaxCharacters.LineFeed)
         {
             end++;
         }

@@ -4,7 +4,7 @@
 
 using System.Diagnostics;
 using System.Globalization;
-using HyperPdf.TestAssets;
+using HyperPdfLibrary.TestAssets;
 
 namespace HyperPdfLibrary.Tests.Tagged;
 

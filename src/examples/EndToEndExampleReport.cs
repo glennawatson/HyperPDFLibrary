@@ -4,7 +4,7 @@
 
 using System.Diagnostics;
 
-namespace HyperPdf.Examples;
+namespace HyperPdfLibrary.Examples;
 
 /// <summary>Holds the output produced by <see cref="EndToEndExample.RunAsync"/>.</summary>
 /// <param name="PdfBytes">The saved PDF document bytes.</param>

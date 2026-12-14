@@ -68,6 +68,25 @@ internal sealed class PdfAConversionGlyphPlan
         return plan;
     }
 
+    /// <summary>Records the text of a code's glyph name, unless it holds a character ToUnicode may not map to.</summary>
+    /// <param name="plan">The plan.</param>
+    /// <param name="code">The code.</param>
+    /// <param name="name">The glyph name.</param>
+    internal static void AddText(PdfAConversionGlyphPlan plan, int code, ReadOnlySpan<byte> name)
+    {
+        Span<char> text = stackalloc char[MaxText];
+        if (!GlyphList.TryGetUnicode(name, text, out var length))
+        {
+            return;
+        }
+
+        var value = text[..length];
+        if (value.IndexOfAny('\0', '￾', '\uFEFF') < 0)
+        {
+            plan.Texts[code] = value.ToString();
+        }
+    }
+
     /// <summary>Maps a code to the program's glyph for its name when the glyph exists and keeps the font's width.</summary>
     /// <param name="plan">The plan.</param>
     /// <param name="code">The code.</param>
@@ -110,24 +129,5 @@ internal sealed class PdfAConversionGlyphPlan
         }
 
         return StandardFonts.TryGetWidth(standard, name, out var width) ? width : null;
-    }
-
-    /// <summary>Records the text of a code's glyph name, unless it holds a character ToUnicode may not map to.</summary>
-    /// <param name="plan">The plan.</param>
-    /// <param name="code">The code.</param>
-    /// <param name="name">The glyph name.</param>
-    private static void AddText(PdfAConversionGlyphPlan plan, int code, ReadOnlySpan<byte> name)
-    {
-        Span<char> text = stackalloc char[MaxText];
-        if (!GlyphList.TryGetUnicode(name, text, out var length) || length == 0)
-        {
-            return;
-        }
-
-        var value = text[..length];
-        if (value.IndexOfAny('\0', '￾', '\uFEFF') < 0)
-        {
-            plan.Texts[code] = value.ToString();
-        }
     }
 }

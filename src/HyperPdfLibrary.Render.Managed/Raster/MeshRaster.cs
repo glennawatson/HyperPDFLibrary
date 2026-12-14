@@ -144,7 +144,7 @@ internal static class MeshRaster
                 OrderedDither.High => ramp.HighRamp,
                 _ => ramp.Ramp,
             };
-            return table.Length == 0 ? 0 : table[(int)(Math.Clamp(value.X, 0F, 1F) * (table.Length - 1))];
+            return table.Length == 0 || !float.IsFinite(value.X) ? 0 : table[(int)(Math.Clamp(value.X, 0F, 1F) * (table.Length - 1))];
         }
 
         var bytes = Vector4.Clamp(value, Vector4.Zero, Vector4.One) * Full;

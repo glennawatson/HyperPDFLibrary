@@ -71,7 +71,7 @@ internal ref struct PdfAJpxCursor
     {
         if (length > 0)
         {
-            Position = (int)Math.Min(_data.Length, Position + length);
+            Position += (int)Math.Min(_data.Length - Position, length);
         }
     }
 }

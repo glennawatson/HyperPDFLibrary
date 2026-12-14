@@ -322,7 +322,9 @@ internal static class LayoutAlignedTables
         }
 
         var plain = bands.Length >= MinPlainColumns || numericColumns > 0 || framed;
-        return plain && (measured == 0 || fill / measured <= MaxFill);
+
+        // Each band was built from a text piece. With two or more bands at least the leftmost contributes a measurement.
+        return plain && fill / measured <= MaxFill;
     }
 
     /// <summary>Counts the pieces that start in a column, how many are numbers, and how much of the way to the next column they reach.</summary>
@@ -340,7 +342,7 @@ internal static class LayoutAlignedTables
         var hasNext = band + 1 < bands.Length;
         foreach (var line in span)
         {
-            if (line.Kind != LayoutLineKind.Text || LayoutColumnBands.First(bands, line.Bounds) != band)
+            if (LayoutColumnBands.First(bands, line.Bounds) != band)
             {
                 continue;
             }
@@ -379,11 +381,6 @@ internal static class LayoutAlignedTables
         {
             for (var i = rowStarts[row]; i < rowStarts[row + 1]; i++)
             {
-                if (lines[i].Kind != LayoutLineKind.Text)
-                {
-                    continue;
-                }
-
                 PlacePiece(lines[i], items, bands, (row - first) * columns, anchors, placed);
             }
         }

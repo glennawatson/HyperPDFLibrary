@@ -5,6 +5,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Text;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Media.U3d;
 
@@ -293,7 +294,7 @@ internal ref struct U3dBitReader(ReadOnlySpan<byte> data, U3dContextSet? context
     {
         U3dContexts.Plain => ByteValues,
         >= U3dContexts.StaticBase => context - U3dContexts.StaticBase,
-        _ => _contexts!.For(context).Total,
+        _ => Required.Value(_contexts).For(context).Total,
     };
 
     /// <summary>Counts a symbol in an adaptive context.</summary>
@@ -303,7 +304,7 @@ internal ref struct U3dBitReader(ReadOnlySpan<byte> data, U3dContextSet? context
     {
         if (context is > U3dContexts.Plain and < U3dContexts.StaticBase)
         {
-            _contexts!.For(context).Add(symbol);
+            Required.Value(_contexts).For(context).Add(symbol);
         }
     }
 
@@ -333,7 +334,7 @@ internal ref struct U3dBitReader(ReadOnlySpan<byte> data, U3dContextSet? context
         }
         else
         {
-            var histogram = _contexts!.For(context);
+            var histogram = Required.Value(_contexts).For(context);
             symbol = histogram.SymbolAt(point);
             below = histogram.CountBelow(symbol);
             count = histogram.CountOf(symbol);

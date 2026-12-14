@@ -20,7 +20,8 @@ internal static class PdfProtectionAuthority
             return new(false, false, null, 0, PdfAccessPermissions.All, true, PdfSecurityRole.Owner, true);
         }
 
-        var publicKey = PdfSecurityHandler.IsPublicKey(document.Objects.Trailer.GetDictionary(KnownName.Encrypt) ?? new PdfDictionary(null));
+        // A document has a security handler only when its trailer names an /Encrypt dictionary.
+        var publicKey = PdfSecurityHandler.IsPublicKey(Required.Value(document.Objects.Trailer.GetDictionary(KnownName.Encrypt)));
         return new(
             true,
             publicKey,
@@ -44,8 +45,8 @@ internal static class PdfProtectionAuthority
         }
 
         // A public-key file has no owner password; its owner is a recipient with the right to change the encryption.
-        var encrypt = document.Objects.Trailer.GetDictionary(KnownName.Encrypt);
-        if (ownerPassword is null || encrypt is null || PdfSecurityHandler.IsPublicKey(encrypt))
+        var encrypt = Required.Value(document.Objects.Trailer.GetDictionary(KnownName.Encrypt));
+        if (ownerPassword is null || PdfSecurityHandler.IsPublicKey(encrypt))
         {
             return false;
         }
@@ -54,7 +55,7 @@ internal static class PdfProtectionAuthority
         var result = PdfSecurityHandler.TryCreate(encrypt, firstId, ownerPassword, out var handler);
         using (handler)
         {
-            return result == PdfSecurityResult.Success && handler!.Role == PdfSecurityRole.Owner;
+            return result == PdfSecurityResult.Success && Required.Value(handler).Role == PdfSecurityRole.Owner;
         }
     }
 

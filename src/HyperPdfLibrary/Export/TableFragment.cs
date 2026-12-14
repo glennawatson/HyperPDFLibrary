@@ -17,14 +17,15 @@ internal sealed class TableFragment
     /// <param name="pageIndex">The page.</param>
     /// <param name="first">Whether the table is the first content on its page.</param>
     /// <param name="last">Whether the table is the last content on its page.</param>
-    internal TableFragment(PdfSemanticNode node, int pageIndex, bool first, bool last)
+    /// <param name="maximumColumns">The most columns the table is read as having.</param>
+    internal TableFragment(PdfSemanticNode node, int pageIndex, bool first, bool last, int maximumColumns)
     {
         Node = node;
         PageIndex = pageIndex;
         IsFirstOnPage = first;
         IsLastOnPage = last;
         Table = new(node);
-        Positions = PlaceCells(Table, out var columns);
+        Positions = PlaceCells(Table, maximumColumns, out var columns);
         ColumnCount = columns;
         ColumnEdges = FindEdges(Table, Positions, columns);
     }
@@ -62,17 +63,36 @@ internal sealed class TableFragment
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static string CellText(PdfSemanticNode cell) => SemanticInline.PlainText(cell).Trim();
 
-    /// <summary>Gets the text of a row's cells, for comparing repeated headers.</summary>
+    /// <summary>Compares the cells individually so text inside one cell cannot stand in for a cell boundary.</summary>
+    /// <param name="other">The fragment to compare.</param>
     /// <param name="row">The row.</param>
-    /// <returns>The texts joined with a separator no cell holds.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal string RowKey(int row) => string.Join('\u001F', Table.Rows[row].ConvertAll(CellText));
+    /// <returns>Whether both rows have the same sequence of cell texts.</returns>
+    internal bool HasSameRow(TableFragment other, int row)
+    {
+        var cells = Table.Rows[row];
+        var compare = other.Table.Rows[row];
+        if (cells.Count != compare.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < cells.Count; i++)
+        {
+            if (CellText(cells[i]) != CellText(compare[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>Gives each cell its row and column: the reader's when it set them, else counted along the row.</summary>
     /// <param name="table">The table.</param>
+    /// <param name="maximumColumns">The most columns.</param>
     /// <param name="columns">The number of columns.</param>
     /// <returns>The positions.</returns>
-    private static Dictionary<PdfSemanticNode, (int Row, int Column)> PlaceCells(SemanticTable table, out int columns)
+    private static Dictionary<PdfSemanticNode, (int Row, int Column)> PlaceCells(SemanticTable table, int maximumColumns, out int columns)
     {
         var positions = new Dictionary<PdfSemanticNode, (int Row, int Column)>();
         columns = 0;
@@ -81,9 +101,10 @@ internal sealed class TableFragment
             var next = 0;
             foreach (var cell in table.Rows[r])
             {
-                var column = cell.Column >= 0 ? cell.Column : next;
+                // A file may claim spans of billions, and the columns size arrays, so cells past the limit share the last one.
+                var column = Math.Min(cell.Column >= 0 ? cell.Column : next, maximumColumns - 1);
                 positions[cell] = (r, column);
-                next = column + Math.Max(cell.ColumnSpan, 1);
+                next = column + Math.Clamp(cell.ColumnSpan, 1, maximumColumns - column);
                 columns = Math.Max(columns, next);
             }
         }

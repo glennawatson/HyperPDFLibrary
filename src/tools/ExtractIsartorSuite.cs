@@ -7,7 +7,7 @@
 
 using System.IO.Compression;
 
-namespace HyperPdf.Scripts;
+namespace HyperPdfLibrary.Tools;
 
 /// <summary>
 /// Extracts the Isartor PDF/A-1b test suite from the PDF Association (a zip you obtained under its terms of use) into a

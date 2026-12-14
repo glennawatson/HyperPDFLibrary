@@ -97,6 +97,10 @@ internal sealed class WritePlan : IDisposable
     /// <param name="action">The action.</param>
     internal void SetUnmetUaClaim(PdfUaUnmetClaimAction action) => _save.UnmetUaClaim = action;
 
+    /// <summary>Records a PDF/A claim settled before the write.</summary>
+    /// <param name="claim">The check, or <see langword="null"/>.</param>
+    internal void SetClaim(PdfAClaimCheck? claim) => _save.Claim = claim;
+
     /// <summary>Writes the file.</summary>
     /// <param name="destination">The destination.</param>
     /// <param name="cancellationToken">Stops the write.</param>
@@ -127,10 +131,11 @@ internal sealed class WritePlan : IDisposable
         var buffer = ArrayPool<byte>.Shared.Rent(CopyChunk);
         try
         {
-            for (long offset = 0; offset < _original!.Length;)
+            var original = Required.Value(_original);
+            for (long offset = 0; offset < original.Length;)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var read = _original.Read(offset, buffer.AsSpan(0, CopyChunk));
+                var read = original.Read(offset, buffer.AsSpan(0, CopyChunk));
                 if (read <= 0)
                 {
                     break;
@@ -208,6 +213,21 @@ internal sealed class WritePlan : IDisposable
     /// <returns><see langword="true"/> when it does.</returns>
     private static bool IsClaimed(PdfObjectStore store) => PdfAClaimGuard.IsClaimed(store) || PdfUaClaimGuard.IsClaimed(store);
 
+    /// <summary>Opens a written file to check it, when that needs no password or certificate.</summary>
+    /// <param name="file">The written file.</param>
+    /// <returns>The document, which the caller disposes, or <see langword="null"/> when it is locked.</returns>
+    private static PdfDocument? TryOpen(byte[] file)
+    {
+        try
+        {
+            return PdfDocumentReader.Open(file, null);
+        }
+        catch (PdfException exception) when (PdfAClaimRepairs.IsLocked(exception))
+        {
+            return null;
+        }
+    }
+
     /// <summary>Prepares empty temporary storage for validating the rewritten file.</summary>
     /// <returns>The stream, which the write disposes after validation.</returns>
     private PooledWriteStream PrepareBuffer()
@@ -235,8 +255,8 @@ internal sealed class WritePlan : IDisposable
     private byte[] CheckRewrite(byte[] file, CancellationToken cancellationToken)
     {
         var kept = KeepUaClaim(file, out var opened, cancellationToken);
-        using var written = opened ?? PdfDocumentReader.Open(kept, null);
-        return Settle(written, kept, PdfAClaimGuard.CheckOutput(written, kept, cancellationToken));
+        using var written = opened ?? TryOpen(kept);
+        return written is null ? kept : Settle(written, kept, PdfAClaimGuard.CheckOutput(written, kept, cancellationToken));
     }
 
     /// <summary>Checks a rewritten file against the PDF/A level it claims, downloading font data a repair needs.</summary>
@@ -246,7 +266,12 @@ internal sealed class WritePlan : IDisposable
     private async Task<byte[]> CheckRewriteAsync(byte[] file, CancellationToken cancellationToken)
     {
         var kept = KeepUaClaim(file, out var opened, cancellationToken);
-        using var written = opened ?? PdfDocumentReader.Open(kept, null);
+        using var written = opened ?? TryOpen(kept);
+        if (written is null)
+        {
+            return kept;
+        }
+
         var outcome = await PdfAClaimGuard.CheckOutputAsync(written, kept, cancellationToken).ConfigureAwait(false);
         return Settle(written, kept, outcome);
     }
@@ -268,17 +293,13 @@ internal sealed class WritePlan : IDisposable
     private byte[] KeepUaClaim(byte[] file, out PdfDocument? unchanged, CancellationToken cancellationToken)
     {
         unchanged = null;
-        if (!PdfUaClaimGuard.IsClaimed(_writer!.Store))
+        if (!PdfUaClaimGuard.IsClaimed(Required.Value(_writer).Store))
         {
             return file;
         }
 
-        PdfDocument written;
-        try
-        {
-            written = PdfDocumentReader.Open(file, null);
-        }
-        catch (PdfException exception) when (exception.Error == PdfError.Password)
+        var written = TryOpen(file);
+        if (written is null)
         {
             return file;
         }
@@ -328,9 +349,10 @@ internal sealed class WritePlan : IDisposable
         var buffer = ArrayPool<byte>.Shared.Rent(CopyChunk);
         try
         {
-            for (long offset = 0; offset < _original!.Length;)
+            var original = Required.Value(_original);
+            for (long offset = 0; offset < original.Length;)
             {
-                var read = _original.Read(offset, buffer.AsSpan(0, CopyChunk));
+                var read = original.Read(offset, buffer.AsSpan(0, CopyChunk));
                 if (read <= 0)
                 {
                     break;

@@ -147,7 +147,7 @@ internal static class PdfSignatureDetailsReader
 
         var own = field.GetRaw(KnownName.V);
         return certification.IsReference
-            ? own.IsReference && own.AsReference().Number == certification.AsReference().Number
+            ? own.IsReference && own.AsReference() == certification.AsReference()
             : ReferenceEquals(certification.AsDictionary(), value);
     }
 }

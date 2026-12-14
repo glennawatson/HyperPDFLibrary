@@ -8,6 +8,7 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Drawing;
 using HyperPdfLibrary.Graphics;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Render.Managed.Raster;
 
@@ -117,6 +118,33 @@ internal sealed class RasterCanvas : IDisposable
         ReturnRows();
     }
 
+    /// <summary>Tells whether the edges gathered are a rectangle whose sides are on pixel borders.</summary>
+    /// <param name="edges">The non-horizontal edges collected for the clip.</param>
+    /// <param name="rectangle">Receives the rectangle.</param>
+    /// <returns><see langword="true"/> when they are.</returns>
+    internal static bool TryGetPixelRectangle(EdgeList edges, out PixelRect rectangle)
+    {
+        rectangle = default;
+        var values = edges.Values;
+        if (edges.Count != RectangleEdges || !IsUpright(values[..EdgeList.Stride]) || !IsUpright(values[EdgeList.Stride..]))
+        {
+            return false;
+        }
+
+        // Two upright sides of the same height are a rectangle: level edges cover nothing and were left out.
+        var left = Math.Min(values[0], values[EdgeList.Stride]);
+        var right = Math.Max(values[0], values[EdgeList.Stride]);
+        var sameHeight = MathF.Abs(values[1] - values[(EdgeList.Stride * RectangleEdges) - 1]) < PixelSnap
+            && MathF.Abs(values[EdgeList.Stride - 1] - values[EdgeList.Stride + 1]) < PixelSnap;
+        if (!sameHeight || !IsOnPixel(left) || !IsOnPixel(right) || !IsOnPixel(edges.Top) || !IsOnPixel(edges.Bottom))
+        {
+            return false;
+        }
+
+        rectangle = new((int)MathF.Round(left), (int)MathF.Round(edges.Top), (int)MathF.Round(right), (int)MathF.Round(edges.Bottom));
+        return true;
+    }
+
     /// <summary>Starts drawing into a rectangle of pixels with nothing clipped.</summary>
     /// <param name="target">The pixels.</param>
     internal void Begin(RasterLayer target)
@@ -221,7 +249,7 @@ internal sealed class RasterCanvas : IDisposable
     {
         foreach (var chunk in chunks)
         {
-            MeshRaster.Draw(_target!, _clip, chunk, job);
+            MeshRaster.Draw(Required.Value(_target), _clip, chunk, job);
         }
     }
 
@@ -260,7 +288,7 @@ internal sealed class RasterCanvas : IDisposable
     /// <param name="replaces">Whether the layer replaces what is under it where it painted, rather than mixing with it.</param>
     internal void BeginLayer(float alpha, bool withBackdrop, PdfBlendMode blend, bool replaces)
     {
-        var parent = _target!;
+        var parent = Required.Value(_target);
         var layer = _spare.Count > 0 ? _spare[^1] : new();
         if (_spare.Count > 0)
         {
@@ -291,7 +319,7 @@ internal sealed class RasterCanvas : IDisposable
 
         var frame = _frames[^1];
         _frames.RemoveAt(_frames.Count - 1);
-        var layer = _target!;
+        var layer = Required.Value(_target);
         _target = frame.Parent;
         var bounds = frame.Bounds;
         if (bounds.IsEmpty)
@@ -331,7 +359,7 @@ internal sealed class RasterCanvas : IDisposable
     /// <param name="backdrop">The premultiplied colour the mask starts as.</param>
     internal void BeginMask(uint backdrop)
     {
-        var parent = _target!;
+        var parent = Required.Value(_target);
         var layer = _spare.Count > 0 ? _spare[^1] : new();
         if (_spare.Count > 0)
         {
@@ -356,7 +384,7 @@ internal sealed class RasterCanvas : IDisposable
 
         var frame = _frames[^1];
         _frames.RemoveAt(_frames.Count - 1);
-        var mask = _target!;
+        var mask = Required.Value(_target);
         _target = frame.Parent;
         var bounds = frame.Bounds;
         if (bounds.IsEmpty)
@@ -431,7 +459,7 @@ internal sealed class RasterCanvas : IDisposable
     /// <param name="evenOdd">Whether to use the even-odd rule.</param>
     private void ClipEdges(bool evenOdd)
     {
-        if (TryGetPixelRectangle(out var rectangle))
+        if (TryGetPixelRectangle(_edges, out var rectangle))
         {
             // A rectangle on pixel borders needs no mask, which is the common case of a page or a text block clip.
             _clip.IntersectRect(rectangle);
@@ -462,7 +490,7 @@ internal sealed class RasterCanvas : IDisposable
             return;
         }
 
-        var target = _target!;
+        var target = Required.Value(_target);
         _coverage.Begin(bounds.Left, bounds.Top, bounds.Width, bounds.Height);
         _coverage.Add(_edges);
         var coverage = _coverageRow.AsSpan(0, bounds.Width);
@@ -595,7 +623,7 @@ internal sealed class RasterCanvas : IDisposable
             return;
         }
 
-        var target = _target!;
+        var target = Required.Value(_target);
         if (paint.Shader == RasterShaderKind.None && paint.Blend == PdfBlendMode.Normal && !_clip.HasMask)
         {
             // Nearly every glyph is one colour drawn straight onto the page, so its lines skip the choices the other paints need.
@@ -644,7 +672,7 @@ internal sealed class RasterCanvas : IDisposable
             return;
         }
 
-        var target = _target!;
+        var target = Required.Value(_target);
         var width = bounds.Width * LcdBlender.Stripes;
         if (_stripeRow.Length < width)
         {
@@ -738,30 +766,6 @@ internal sealed class RasterCanvas : IDisposable
     /// <returns>The pixels, empty when the shape is outside the clip or has no edges.</returns>
     private PixelRect ShapeBounds() =>
         _edges.Count == 0 ? default : PixelRect.Around(_edges.Left, _edges.Top, _edges.Right, _edges.Bottom).Intersect(_clip.Bounds);
-
-    /// <summary>Tells whether the edges gathered are a rectangle whose sides are on pixel borders.</summary>
-    /// <param name="rectangle">Receives the rectangle.</param>
-    /// <returns><see langword="true"/> when they are.</returns>
-    private bool TryGetPixelRectangle(out PixelRect rectangle)
-    {
-        rectangle = default;
-        var values = _edges.Values;
-        if (_edges.Count != RectangleEdges || !IsUpright(values[..EdgeList.Stride]) || !IsUpright(values[EdgeList.Stride..]))
-        {
-            return false;
-        }
-
-        // Two upright sides of the same height are a rectangle: level edges cover nothing and were left out.
-        var sameHeight = MathF.Abs(MathF.Min(values[1], values[EdgeList.Stride - 1]) - _edges.Top) < PixelSnap
-            && MathF.Abs(MathF.Max(values[EdgeList.Stride + 1], values[EdgeList.Stride + EdgeList.Stride - 1]) - _edges.Bottom) < PixelSnap;
-        if (!sameHeight || !IsOnPixel(_edges.Left) || !IsOnPixel(_edges.Right) || !IsOnPixel(_edges.Top) || !IsOnPixel(_edges.Bottom))
-        {
-            return false;
-        }
-
-        rectangle = new((int)MathF.Round(_edges.Left), (int)MathF.Round(_edges.Top), (int)MathF.Round(_edges.Right), (int)MathF.Round(_edges.Bottom));
-        return true;
-    }
 
     /// <summary>Gives the line buffers back to the pool.</summary>
     private void ReturnRows()

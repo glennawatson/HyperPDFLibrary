@@ -27,13 +27,13 @@ internal static class PdfSigningFields
     /// <returns>The field, or <see langword="null"/> when there is no signature field of that name.</returns>
     internal static PdfSigningField? Find(PdfObjectStore store, string name)
     {
-        if (!HasFields(store))
+        if (FieldsOf(store) is not { } fields)
         {
             return null;
         }
 
         HashSet<string> names = [with(StringComparer.Ordinal)];
-        foreach (var field in Read(store, names))
+        foreach (var field in Read(fields, names))
         {
             if (string.Equals(field.Name, name, StringComparison.Ordinal))
             {
@@ -56,13 +56,13 @@ internal static class PdfSigningFields
     /// <returns>The name, such as <c>DocTimeStamp1</c>.</returns>
     internal static string NextName(PdfObjectStore store, string prefix)
     {
-        if (!HasFields(store))
+        if (FieldsOf(store) is not { } fields)
         {
             return string.Equals(prefix, NamePrefix, StringComparison.Ordinal) ? FirstSignatureName : string.Create(CultureInfo.InvariantCulture, $"{prefix}{1}");
         }
 
         HashSet<string> names = [with(StringComparer.Ordinal)];
-        _ = Read(store, names);
+        _ = Read(fields, names);
 
         // With n names taken, at least one of the numbers 1 to n + 1 is free.
         for (var number = 1; number <= names.Count; number++)
@@ -83,13 +83,13 @@ internal static class PdfSigningFields
     /// <returns><see langword="true"/> when a field has it.</returns>
     internal static bool IsUsed(PdfObjectStore store, string name)
     {
-        if (!HasFields(store))
+        if (FieldsOf(store) is not { } fields)
         {
             return false;
         }
 
         HashSet<string> names = [with(StringComparer.Ordinal)];
-        _ = Read(store, names);
+        _ = Read(fields, names);
         return names.Contains(name);
     }
 
@@ -112,24 +112,20 @@ internal static class PdfSigningFields
         return -1;
     }
 
-    /// <summary>Determines whether the document has an interactive form with a list of fields.</summary>
+    /// <summary>Gets the field list of the document's interactive form.</summary>
     /// <param name="store">The document's objects.</param>
-    /// <returns><see langword="true"/> when there is a /Fields array to walk.</returns>
-    private static bool HasFields(PdfObjectStore store) => store.Catalog.GetDictionary(KnownName.AcroForm)?.GetArray(KnownName.Fields) is not null;
+    /// <returns>The /Fields array, or <see langword="null"/> when there is none.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static PdfArray? FieldsOf(PdfObjectStore store) => store.Catalog.GetDictionary(KnownName.AcroForm)?.GetArray(KnownName.Fields);
 
     /// <summary>Walks the form's fields, collecting every name and the signature fields.</summary>
-    /// <param name="store">The document's objects.</param>
+    /// <param name="fields">The form's field list.</param>
     /// <param name="names">Receives every field's fully qualified name.</param>
     /// <returns>The signature fields.</returns>
-    private static List<PdfSigningField> Read(PdfObjectStore store, HashSet<string> names)
+    private static List<PdfSigningField> Read(PdfArray fields, HashSet<string> names)
     {
         var signatures = new List<PdfSigningField>();
-        if (store.Catalog.GetDictionary(KnownName.AcroForm)?.GetArray(KnownName.Fields) is { } fields)
-        {
-            var state = new WalkState(names, signatures);
-            Walk(fields, string.Empty, default, state, 0);
-        }
-
+        Walk(fields, string.Empty, default, new(names, signatures), 0);
         return signatures;
     }
 

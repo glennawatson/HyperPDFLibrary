@@ -4,7 +4,7 @@
 
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
-using HyperPdf.Cms;
+using HyperPdfLibrary.Cms;
 using HyperPdfLibrary.IO;
 
 namespace HyperPdfLibrary.Security;
@@ -17,6 +17,13 @@ internal static class PdfMacDigest
 
     /// <summary>The numbers per range: offset and length.</summary>
     private const int Pair = 2;
+
+    /// <summary>Determines whether ISO/TS 32004 Table 8 permits the digest.</summary>
+    /// <param name="digest">The proposed digest.</param>
+    /// <returns>Whether the algorithm is permitted, independently of platform support.</returns>
+    internal static bool IsAllowed(CmsDigestAlgorithm digest) =>
+        digest is CmsDigestAlgorithm.Sha256 or CmsDigestAlgorithm.Sha384 or CmsDigestAlgorithm.Sha512
+            or CmsDigestAlgorithm.Sha3_256 or CmsDigestAlgorithm.Sha3_384 or CmsDigestAlgorithm.Sha3_512;
 
     /// <summary>Digests the ranges of a file in order.</summary>
     /// <param name="file">The file.</param>

@@ -82,7 +82,7 @@ internal static class PdfSignatureDictionaries
         var digestMethod = names.Intern(DigestMethodKey);
         for (var i = 0; i < count; i++)
         {
-            var reference = references!.GetDictionary(i);
+            var reference = Required.Value(references).GetDictionary(i);
 
             // ISO/TS 32001 errata (issue 236) removed its SHA-3 names for references, but they are still read leniently.
             result.DigestMethods[i] = reference is null ? PdfDigestMethod.Unknown : PdfDigestMethods.FromName(reference.GetName(digestMethod), names);
@@ -92,7 +92,7 @@ internal static class PdfSignatureDictionaries
                 continue;
             }
 
-            result = Apply(result, reference!.GetName(KnownName.TransformMethod), parameters, names);
+            result = Apply(result, Required.Value(reference).GetName(KnownName.TransformMethod), parameters, names);
         }
 
         return result;
@@ -142,7 +142,7 @@ internal static class PdfSignatureDictionaries
         var list = new string[fields?.Count ?? 0];
         for (var i = 0; i < list.Length; i++)
         {
-            list[i] = PdfText.Decode(fields!.Get(i).AsStringBytes());
+            list[i] = PdfText.Decode(Required.Value(fields).Get(i).AsStringBytes());
         }
 
         var permission = dictionary.ContainsKey(KnownName.P) ? ReadPermission(dictionary, 0) : PdfMdpPermission.None;

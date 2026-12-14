@@ -290,17 +290,23 @@ public static class PdfFormActions
         var wanted = defaultValue.Kind switch
         {
             PdfKind.Name => defaultValue.AsName(),
-            PdfKind.String when !defaultValue.AsStringBytes().IsEmpty => names.Intern(FieldAttributes.ReadState(defaultValue, names)),
+            PdfKind.String when !defaultValue.AsStringBytes().IsEmpty => names.Intern(defaultValue.AsStringBytes()),
             _ => default,
         };
-        wanted = wanted.IsNone ? names.Intern("Off"u8) : wanted;
+        var active = names.Intern("Off"u8);
         var controls = FormControls.Read(widget.Field, widget.FieldId);
         try
         {
             for (var i = 0; i < controls.Count; i++)
             {
                 var on = FieldAttributes.GetOnStateName(controls[i].Dictionary, names);
-                PdfFormEditing.SetControl(form, ref edit, widget, controls[i], !on.IsNone && on.Equals(wanted));
+                var matches = !on.IsNone && on.Equals(wanted);
+                if (matches)
+                {
+                    active = on;
+                }
+
+                PdfFormEditing.SetControl(form, ref edit, widget, controls[i], matches);
             }
         }
         finally
@@ -308,7 +314,7 @@ public static class PdfFormActions
             controls.Dispose();
         }
 
-        field.Set(KnownName.V, PdfValue.FromName(wanted));
+        field.Set(KnownName.V, PdfValue.FromName(active));
     }
 
     /// <summary>Shows or hides the named annotations on one page.</summary>

@@ -8,7 +8,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using HyperPdf.Cms;
+using HyperPdfLibrary.Cms;
 
 namespace HyperPdfLibrary.Tests.Signatures;
 

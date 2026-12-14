@@ -87,7 +87,7 @@ internal static class Pdf20ConversionGraphicsFixes
         }
 
         // TR2 takes precedence over TR when both are present (Table 57).
-        if (!IsIdentity(second.IsNull ? first : second))
+        if (!IsIdentity(second.IsNull ? first : second, tally.Names.Default))
         {
             tally.ColourTransfers++;
             return;
@@ -100,12 +100,13 @@ internal static class Pdf20ConversionGraphicsFixes
 
     /// <summary>Determines whether a transfer function value changes nothing: a name (Identity or Default), or an array of names.</summary>
     /// <param name="value">The value.</param>
+    /// <param name="defaultName">The name of the default transfer function in this document.</param>
     /// <returns><see langword="true"/> when it changes no colour.</returns>
-    private static bool IsIdentity(PdfValue value)
+    private static bool IsIdentity(PdfValue value, PdfName defaultName)
     {
         if (value.Kind == PdfKind.Name)
         {
-            return true;
+            return IsIdentityName(value.AsName(), defaultName);
         }
 
         if (value.AsArray() is not { } functions)
@@ -115,7 +116,7 @@ internal static class Pdf20ConversionGraphicsFixes
 
         for (var i = 0; i < functions.Count; i++)
         {
-            if (functions.Get(i).Kind != PdfKind.Name)
+            if (!IsIdentityName(functions.GetName(i), defaultName))
             {
                 return false;
             }
@@ -123,4 +124,11 @@ internal static class Pdf20ConversionGraphicsFixes
 
         return true;
     }
+
+    /// <summary>Recognizes the names whose transfer behaviour can be kept without a function.</summary>
+    /// <param name="name">The transfer function name.</param>
+    /// <param name="defaultName">The document's interned Default name.</param>
+    /// <returns>Whether the name is Identity or Default.</returns>
+    private static bool IsIdentityName(PdfName name, PdfName defaultName) =>
+        name == KnownName.Identity || name == defaultName;
 }

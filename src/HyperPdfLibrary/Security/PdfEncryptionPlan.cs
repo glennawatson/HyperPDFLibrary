@@ -97,7 +97,7 @@ internal sealed class PdfEncryptionPlan : IDisposable
         var entries = StandardEncryptionWriter.Create(revision, encryption.UserPassword, encryption.OwnerPassword, permissions, encryption.EncryptMetadata, firstId, fill);
         var dictionary = PdfEncryptionDictionaries.Standard(names, algorithm, entries, encryption.EncryptMetadata);
         var method = MethodOf(algorithm);
-        var handler = PdfSecurityHandler.CreateNew(entries.FileKey, revision, new(method, method), permissions, encryption.EncryptMetadata, dictionary.GetDictionary(KnownName.CF)!);
+        var handler = PdfSecurityHandler.CreateNew(entries.FileKey, revision, new(method, method), permissions, encryption.EncryptMetadata, dictionary.RequireDictionary(KnownName.CF));
         return new(handler, dictionary, idTrailer, MinimumVersionOf(algorithm));
     }
 
@@ -111,10 +111,10 @@ internal sealed class PdfEncryptionPlan : IDisposable
     private static PdfEncryptionPlan CreatePublicKey(PdfNameTable names, PdfEncryptionOptions encryption, PdfDictionary idTrailer, FillBytes fill)
     {
         var algorithm = encryption.Algorithm;
-        var entries = PublicKeyEncryptionWriter.Create(encryption.Recipients!, algorithm, encryption.EncryptMetadata, fill);
+        var entries = PublicKeyEncryptionWriter.Create(Required.Value(encryption.Recipients), algorithm, encryption.EncryptMetadata, fill);
         var dictionary = PdfEncryptionDictionaries.PublicKey(names, algorithm, entries, encryption.EncryptMetadata);
         var method = MethodOf(algorithm);
-        var filters = dictionary.GetDictionary(KnownName.CF)!;
+        var filters = dictionary.RequireDictionary(KnownName.CF);
         var version = PdfEncryptionDictionaries.VersionOf(algorithm);
         var handler = PdfSecurityHandler.CreateNew(entries.FileKey, version, new(method, method), entries.Permissions, encryption.EncryptMetadata, filters);
         return new(handler, dictionary, idTrailer, MinimumVersionOf(algorithm));

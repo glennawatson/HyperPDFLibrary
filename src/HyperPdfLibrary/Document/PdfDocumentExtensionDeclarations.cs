@@ -74,7 +74,10 @@ public static class PdfDocumentExtensionDeclarations
     {
         if (extension is not null)
         {
-            result.Add(new(prefix, extension.NameText("BaseVersion") ?? extension.Text("BaseVersion") ?? string.Empty, extension.Int("ExtensionLevel", 0), extension.Text("URL")));
+            result.Add(new(prefix, extension.NameText("BaseVersion") ?? extension.Text("BaseVersion") ?? string.Empty, extension.Int("ExtensionLevel", 0), extension.Text("URL"))
+            {
+                Revision = extension.Text("ExtensionRevision"),
+            });
         }
     }
 }

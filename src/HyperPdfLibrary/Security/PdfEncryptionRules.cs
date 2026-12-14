@@ -57,11 +57,7 @@ internal static class PdfEncryptionRules
             throw new ArgumentException("The encryption algorithm is not one this library writes.", nameof(encryption));
         }
 
-        if (encryption.Algorithm == PdfEncryptionAlgorithm.Aes256Gcm && !AesGcmCipher.IsSupported)
-        {
-            throw new PdfException(PdfError.Security, "AES-GCM encryption (ISO/TS 32003) is not available in this computer's cryptography library. Choose AES-256 instead.");
-        }
-
+        CheckCipherAvailable(encryption.Algorithm, AesGcmCipher.IsSupported);
         if (encryption.Recipients is null)
         {
             CheckPasswords(encryption);
@@ -69,6 +65,18 @@ internal static class PdfEncryptionRules
         }
 
         CheckRecipients(encryption);
+    }
+
+    /// <summary>Checks that the platform provides the cipher.</summary>
+    /// <param name="algorithm">The cipher to write with.</param>
+    /// <param name="gcmSupported">Whether the platform provides AES-GCM.</param>
+    /// <exception cref="PdfException">The cipher is AES-GCM and the platform lacks it.</exception>
+    internal static void CheckCipherAvailable(PdfEncryptionAlgorithm algorithm, bool gcmSupported)
+    {
+        if (algorithm == PdfEncryptionAlgorithm.Aes256Gcm && !gcmSupported)
+        {
+            throw new PdfException(PdfError.Security, "AES-GCM encryption (ISO/TS 32003) is not available in this computer's cryptography library. Choose AES-256 instead.");
+        }
     }
 
     /// <summary>Checks a public-key file's options.</summary>

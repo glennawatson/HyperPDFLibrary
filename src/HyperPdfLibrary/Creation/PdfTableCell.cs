@@ -48,7 +48,7 @@ public sealed record PdfTableCell(string Text)
     /// <summary>Gets how content lines up horizontally in this cell, or <see langword="null"/> to use the column's alignment.</summary>
     public PdfTableAlignment? Alignment { get; init; }
 
-    /// <summary>Gets the number of columns this cell spans; the default is 1.</summary>
+    /// <summary>Gets the number of columns this cell spans, which cannot reach past <see cref="PdfFlowTable.MaximumSpannedColumns"/>; the default is 1.</summary>
     public int ColumnSpan { get; init; } = 1;
 
     /// <summary>Gets the number of rows this cell spans; the default is 1.</summary>

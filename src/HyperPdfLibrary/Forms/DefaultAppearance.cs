@@ -30,9 +30,6 @@ internal readonly ref struct DefaultAppearance
     /// <summary>The operand count of the font operator.</summary>
     private const int FontOperands = 2;
 
-    /// <summary>The number of hex digits in a name escape.</summary>
-    private const int HexLength = 2;
-
     /// <summary>The place of the third operand.</summary>
     private const int ThirdOperand = 2;
 
@@ -159,6 +156,21 @@ internal readonly ref struct DefaultAppearance
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static float ReadFontSize(string appearance) => Parse(Encoding.Latin1.GetBytes(appearance)).FontSize;
 
+    /// <summary>Removes the slash of a name token and decodes its escapes.</summary>
+    /// <param name="token">The token.</param>
+    /// <returns>The name; the token's own bytes unless it holds an escape.</returns>
+    internal static ReadOnlySpan<byte> DecodeName(ReadOnlySpan<byte> token)
+    {
+        var name = token.StartsWith("/"u8) ? token[1..] : token;
+        if (!name.Contains((byte)'#'))
+        {
+            return name;
+        }
+
+        var decoded = new byte[name.Length];
+        return decoded.AsSpan(0, PdfStringDecoder.DecodeName(name, decoded));
+    }
+
     /// <summary>Reads a value as the bytes of a string.</summary>
     /// <param name="value">The resolved value.</param>
     /// <returns>The bytes; empty when the value is not a string.</returns>
@@ -211,46 +223,6 @@ internal readonly ref struct DefaultAppearance
 
         return new(kind, values[0], values[1], values[ThirdOperand], values[FourthOperand]);
     }
-
-    /// <summary>Removes the slash of a name token and decodes its escapes.</summary>
-    /// <param name="token">The token.</param>
-    /// <returns>The name; the token's own bytes unless it holds an escape.</returns>
-    private static ReadOnlySpan<byte> DecodeName(ReadOnlySpan<byte> token)
-    {
-        var name = !token.IsEmpty && token[0] == (byte)'/' ? token[1..] : token;
-        if (!name.Contains((byte)'#'))
-        {
-            return name;
-        }
-
-        // The result outlives this parse, so escaped names need owned bytes.
-        var decoded = new byte[name.Length];
-        var written = 0;
-        for (var i = 0; i < name.Length; i++)
-        {
-            if (name[i] == (byte)'#' && i + HexLength < name.Length && TryReadHex(name.Slice(i + 1, HexLength), out var code))
-            {
-                decoded[written] = code;
-                i += HexLength;
-            }
-            else
-            {
-                decoded[written] = name[i];
-            }
-
-            written++;
-        }
-
-        return decoded.AsSpan(0, written);
-    }
-
-    /// <summary>Reads two hex digits.</summary>
-    /// <param name="digits">The digits.</param>
-    /// <param name="value">Receives the byte.</param>
-    /// <returns><see langword="true"/> when both are hex digits.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool TryReadHex(ReadOnlySpan<byte> digits, out byte value) =>
-        byte.TryParse(digits, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out value);
 
     /// <summary>Parses a number, treating anything else as zero.</summary>
     /// <param name="token">The token.</param>

@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Numerics;
-using HyperPdf.TestAssets;
 using HyperPdfLibrary.Content;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Drawing;
@@ -11,6 +10,7 @@ using HyperPdfLibrary.Graphics.Images;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Render.Managed;
 using HyperPdfLibrary.Rendering;
+using HyperPdfLibrary.TestAssets;
 
 namespace HyperPdfLibrary.Tests.Rendering;
 
@@ -104,7 +104,7 @@ public sealed class PagePicturesRecordingStallTests
     }
 
     /// <summary>A backend that holds a page recording until the test lets it go.</summary>
-    private sealed class GateBackend : IPdfRenderBackend
+    internal sealed class GateBackend : IPdfRenderBackend
     {
         /// <summary>The backend everything is passed to.</summary>
         private readonly IPdfRenderBackend _inner;
@@ -129,8 +129,14 @@ public sealed class PagePicturesRecordingStallTests
             _entered = entered;
         }
 
+        /// <summary>Gets an optional drawing session for checking how a renderer handles an unsupported operation.</summary>
+        internal IPdfDrawingSession? Session { get; init; }
+
+        /// <summary>Gets whether this backend accepts decoded images.</summary>
+        internal bool AcceptImages { get; init; } = true;
+
         /// <inheritdoc/>
-        public IPdfDrawingSession GetDrawingSession() => _inner.GetDrawingSession();
+        public IPdfDrawingSession GetDrawingSession() => Session ?? _inner.GetDrawingSession();
 
         /// <inheritdoc/>
         public IPictureDevice CreatePictureDevice(PdfRect bounds)
@@ -145,7 +151,7 @@ public sealed class PagePicturesRecordingStallTests
         }
 
         /// <inheritdoc/>
-        public IPdfRenderImage? CreateImage(PdfImageData data) => _inner.CreateImage(data);
+        public IPdfRenderImage? CreateImage(PdfImageData data) => AcceptImages ? _inner.CreateImage(data) : null;
 
         /// <inheritdoc/>
         public IPdfRenderImage CreateImage(PdfImagePixelLayout layout, ReadOnlySpan<byte> pixels, int rowBytes) => _inner.CreateImage(layout, pixels, rowBytes);

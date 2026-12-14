@@ -68,16 +68,12 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="HyperPdfLibrary.Tests" />
-    <InternalsVisibleTo Include="HyperPdf.Engine" />
-    <InternalsVisibleTo Include="HyperPdf.Engine.Tests" />
-    <InternalsVisibleTo Include="HyperPdf.Benchmarks" />
     <InternalsVisibleTo Include="HyperPdfLibrary.Benchmarks" />
   </ItemGroup>
 
-  <!-- The CMS digest and SHAKE256 checks are shared with HyperPdf.Core's signature verifier, which cannot reference
-       this library, so both compile the same internal source. -->
+  <!-- The pooling helpers are shared with HyperPdfLibrary.Render.Skia as internal source. -->
   <ItemGroup>
-    <Compile Include="..\Shared\Cms\*.cs" LinkBase="Shared\Cms" />
     <Compile Include="..\Shared\Pooling\*.cs" LinkBase="Shared\Pooling" />
+    <Compile Include="..\Shared\Checks\*.cs" LinkBase="Shared\Checks" />
   </ItemGroup>
 </Project>

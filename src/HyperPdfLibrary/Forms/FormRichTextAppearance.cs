@@ -100,7 +100,11 @@ internal static class FormRichTextAppearance
         {
             context.CancellationToken.ThrowIfCancellationRequested();
             var paragraph = text.GetParagraph(p);
-            using var block = Layout(context, ref text, paragraph, fieldFont, target.FieldSize, maxWidth, ref used);
+
+            // Even an empty paragraph takes one line in the field font.
+            var count = Math.Max(1, paragraph.RunCount);
+            using var block = context.Fonts?.RentRichBlock(count) ?? RichBlock.Rent(count, null);
+            Layout(block, target, ref text, paragraph, fieldFont, maxWidth, ref used);
             for (var l = 0; l < block.LineCount; l++)
             {
                 context.CancellationToken.ThrowIfCancellationRequested();
@@ -135,40 +139,28 @@ internal static class FormRichTextAppearance
     }
 
     /// <summary>Resolves the fonts and sizes of a paragraph's runs, encodes them and breaks them into lines.</summary>
-    /// <param name="context">The widget.</param>
+    /// <param name="block">The rented block that receives the lines.</param>
+    /// <param name="target">The widget and its layout settings.</param>
     /// <param name="text">The rich text.</param>
     /// <param name="paragraph">The paragraph.</param>
     /// <param name="fieldFont">The field's own font.</param>
-    /// <param name="fieldSize">The size the field's default appearance sets; 0 for none.</param>
     /// <param name="maxWidth">The widest a line may be.</param>
     /// <param name="used">The fonts chosen so far.</param>
-    /// <returns>The paragraph laid out; dispose it when it has been written.</returns>
-    private static RichBlock Layout(in AppearanceContext context, ref RichText text, RichParagraph paragraph, FormFont fieldFont, float fieldSize, float maxWidth, ref FormFontSet used)
+    private static void Layout(RichBlock block, in RichTarget target, ref RichText text, RichParagraph paragraph, FormFont fieldFont, float maxWidth, ref FormFontSet used)
     {
-        // An empty paragraph still takes a line, as tall as the field's text.
-        var count = Math.Max(1, paragraph.RunCount);
-        var block = context.Fonts?.RentRichBlock(count) ?? RichBlock.Rent(count, null);
-        try
+        var context = target.Context;
+        for (var i = 0; i < block.RunCount; i++)
         {
-            for (var i = 0; i < count; i++)
-            {
-                context.CancellationToken.ThrowIfCancellationRequested();
-                var hasRun = paragraph.RunCount > 0;
-                var run = hasRun ? text.GetRun(paragraph.FirstRun + i) : default;
-                var style = hasRun ? run.Style : RichStyle.None;
-                var font = FormRichFonts.Resolve(context.Store, fieldFont, style, ref used, context.Fonts);
-                block.SetRun(i, font, ChooseSize(style, fieldSize), style, hasRun ? text.GetText(run) : default, context.CancellationToken);
-            }
+            context.CancellationToken.ThrowIfCancellationRequested();
+            var hasRun = paragraph.RunCount > 0;
+            var run = hasRun ? text.GetRun(paragraph.FirstRun + i) : default;
+            var style = hasRun ? run.Style : RichStyle.None;
+            var font = FormRichFonts.Resolve(context.Store, fieldFont, style, ref used, context.Fonts);
+            block.SetRun(i, font, ChooseSize(style, target.FieldSize), style, hasRun ? text.GetText(run) : default, context.CancellationToken);
+        }
 
-            block.Flow();
-            block.Wrap(maxWidth, context.CancellationToken);
-            return block;
-        }
-        catch
-        {
-            block.Dispose();
-            throw;
-        }
+        block.Flow();
+        block.Wrap(maxWidth, context.CancellationToken);
     }
 
     /// <summary>Chooses the size of a run: its own, else the field's, else the default.</summary>

@@ -16,6 +16,9 @@ public static class PdfDocumentPageBoxes
     /// <summary>The largest width or height a box may have when the document claims PDF/A.</summary>
     private const float PdfAMaxExtent = 14_400;
 
+    /// <summary>The edit that stores a boundary, shared by setting and clearing.</summary>
+    private static readonly Action<PdfEditTransaction, BoxEdit> StoreBox = Store;
+
     /// <summary>
     /// Sets one of a page's boundaries. The box is written as four numbers, lower left then upper right, on the page
     /// itself, so it replaces an inherited value. A crop, bleed, trim or art box is clipped to the media box, as readers
@@ -39,8 +42,8 @@ public static class PdfDocumentPageBoxes
             document,
             "Set page box",
             PdfChangeKinds.PageChanges,
-            new BoxEdit(document, page, kind, written),
-            Store);
+            new(document, page, kind, written),
+            StoreBox);
         return written;
     }
 
@@ -63,8 +66,8 @@ public static class PdfDocumentPageBoxes
             document,
             "Clear page box",
             PdfChangeKinds.PageChanges,
-            new BoxEdit(document, page, kind, default),
-            Store);
+            new(document, page, kind, default),
+            StoreBox);
     }
 
     /// <summary>Sets one of a page's boundaries after loading the page's resources with real asynchronous I/O.</summary>
@@ -114,7 +117,7 @@ public static class PdfDocumentPageBoxes
     /// <param name="document">The document.</param>
     /// <param name="box">The box to write.</param>
     /// <exception cref="ArgumentException">The box cannot be written.</exception>
-    private static void Validate(PdfDocument document, in PdfRectangle box)
+    internal static void Validate(PdfDocument document, in PdfRectangle box)
     {
         if (!PdfPage.IsUsableBox(box))
         {

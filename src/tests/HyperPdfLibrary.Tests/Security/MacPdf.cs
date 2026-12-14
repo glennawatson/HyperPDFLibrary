@@ -102,7 +102,15 @@ internal static partial class MacPdf
     /// <param name="digest">The token's digest name.</param>
     /// <param name="includeMac">Whether the trailer has an /AuthCode.</param>
     /// <returns>The file.</returns>
-    internal static byte[] Create(MacProtection protection, string digest, bool includeMac)
+    internal static byte[] Create(MacProtection protection, string digest, bool includeMac) => Create(protection, digest, includeMac, false);
+
+    /// <summary>Builds the first revision, choosing whether a standalone token also claims a signature digest.</summary>
+    /// <param name="protection">How the file is encrypted.</param>
+    /// <param name="digest">The token's digest name.</param>
+    /// <param name="includeMac">Whether the trailer has an /AuthCode.</param>
+    /// <param name="signatureDigest">Whether the token carries a signature digest, which a standalone token must not.</param>
+    /// <returns>The file.</returns>
+    internal static byte[] Create(MacProtection protection, string digest, bool includeMac, bool signatureDigest)
     {
         var pdf = new PdfBytes();
         pdf.Raw("%PDF-2.0\n%âãÏÓ\n");
@@ -117,7 +125,7 @@ internal static partial class MacPdf
             CultureInfo.InvariantCulture,
             $"xref\n0 {FirstSize}\n0000000000 65535 f \n{pdf.Entries(CatalogNumber, LastNumber)}"
             + $"trailer\n<< /Size {FirstSize} /Root 1 0 R /Info 5 0 R /Encrypt 6 0 R /ID [{Id()}] {authCode} >>\nstartxref\n{head.Length}\n%%EOF\n");
-        return includeMac ? SealStandalone(head, Tail, protection, digest) : [.. head, .. Encoding.Latin1.GetBytes(Tail(string.Empty))];
+        return includeMac ? SealStandalone(head, Tail, protection, digest, signatureDigest) : [.. head, .. Encoding.Latin1.GetBytes(Tail(string.Empty))];
     }
 
     /// <summary>Appends an incremental revision that replaces the information dictionary, with a new standalone token.</summary>
@@ -138,7 +146,7 @@ internal static partial class MacPdf
             $"xref\n0 1\n0000000000 65535 f \n{InfoNumber} 1\n{pdf.OffsetOf(InfoNumber):D10} 00000 n \n"
             + $"trailer\n<< /Size {FirstSize} /Root 1 0 R /Info 5 0 R /Encrypt 6 0 R /ID [{Id()}] /Prev {startPrevious} {authCode} >>\nstartxref\n{head.Length}\n%%EOF\n");
         return refreshMac
-            ? SealStandalone(head, Tail, protection, MacToken.Sha256)
+            ? SealStandalone(head, Tail, protection, MacToken.Sha256, false)
             : [.. head, .. Encoding.Latin1.GetBytes(Tail(StandaloneAuthCode().Match(previous).Value))];
     }
 
@@ -148,7 +156,27 @@ internal static partial class MacPdf
     /// <param name="signer">The signer's certificate with its private key.</param>
     /// <param name="attachMac">Whether to attach the token; otherwise the signature is plain and the trailer still says AttachedToSig.</param>
     /// <returns>The file.</returns>
-    internal static byte[] AddSignedRevision(byte[] file, MacProtection protection, X509Certificate2 signer, bool attachMac)
+    internal static byte[] AddSignedRevision(byte[] file, MacProtection protection, X509Certificate2 signer, bool attachMac) =>
+        AddSignedRevision(
+            file,
+            protection,
+            signer,
+            attachMac,
+            (covered, signature) => MacToken.Build(
+                protection.FileKey,
+                MacProtection.Salt,
+                MacToken.Sha256,
+                MacToken.Hash(MacToken.Sha256, covered),
+                MacToken.Hash(MacToken.Sha256, signature)));
+
+    /// <summary>Appends a signed revision whose attached token a test builds.</summary>
+    /// <param name="file">The file so far.</param>
+    /// <param name="protection">How the file is encrypted.</param>
+    /// <param name="signer">The signer's certificate with its private key.</param>
+    /// <param name="attachMac">Whether to attach the token.</param>
+    /// <param name="attach">Builds the token from the covered bytes and the signature value.</param>
+    /// <returns>The file.</returns>
+    internal static byte[] AddSignedRevision(byte[] file, MacProtection protection, X509Certificate2 signer, bool attachMac, Func<byte[], byte[], byte[]> attach)
     {
         var startPrevious = StartXref(Encoding.Latin1.GetString(file));
         var pdf = new PdfBytes(file.Length);
@@ -166,7 +194,7 @@ internal static partial class MacPdf
             $"xref\n0 1\n0000000000 65535 f \n{CatalogNumber} 1\n{pdf.OffsetOf(CatalogNumber):D10} 00000 n \n{SignedRunStart} {SignedRunLength}\n{pdf.Entries(FormNumber, SignatureNumber)}"
             + $"trailer\n<< /Size {SignedSize} /Root 1 0 R /Info 5 0 R /Encrypt 6 0 R /ID [{Id()}] /Prev {startPrevious} "
             + $"/AuthCode << /MACLocation /AttachedToSig /SigObjRef 9 0 R >> >>\nstartxref\n{head.Length}\n%%EOF\n");
-        return Sign([.. head, .. Encoding.Latin1.GetBytes(tail)], protection, signer, attachMac);
+        return Sign([.. head, .. Encoding.Latin1.GetBytes(tail)], signer, attachMac, attach);
     }
 
     /// <summary>Gets the byte range a standalone token covers, read from the last trailer.</summary>
@@ -260,11 +288,13 @@ internal static partial class MacPdf
     /// <param name="tail">Builds the cross-reference section and trailer around an /AuthCode entry.</param>
     /// <param name="protection">How the file is encrypted.</param>
     /// <param name="digest">The token's digest name.</param>
+    /// <param name="signed">Whether the token carries a signature digest.</param>
     /// <returns>The file.</returns>
-    private static byte[] SealStandalone(byte[] head, Func<string, string> tail, MacProtection protection, string digest)
+    private static byte[] SealStandalone(byte[] head, Func<string, string> tail, MacProtection protection, string digest, bool signed)
     {
         var digestLength = MacToken.Hash(digest, []).Length;
-        var tokenLength = MacToken.Build(protection.FileKey, MacProtection.Salt, digest, new byte[digestLength], null).Length;
+        var signature = signed ? new byte[digestLength] : null;
+        var tokenLength = MacToken.Build(protection.FileKey, MacProtection.Salt, digest, new byte[digestLength], signature).Length;
         var zeros = new string('0', tokenLength * DigitsPerByte);
         long first = 0;
         long start = 0;
@@ -289,18 +319,18 @@ internal static partial class MacPdf
         }
 
         byte[] covered = [.. file.AsSpan(0, (int)first), .. file.AsSpan((int)start)];
-        var token = MacToken.Build(protection.FileKey, MacProtection.Salt, digest, MacToken.Hash(digest, covered), null);
+        var token = MacToken.Build(protection.FileKey, MacProtection.Salt, digest, MacToken.Hash(digest, covered), signature);
         Encoding.ASCII.GetBytes(Convert.ToHexString(token)).CopyTo(file, first + 1);
         return file;
     }
 
     /// <summary>Fills in a signature's byte range, signs the covered bytes, optionally attaches the token, and writes the container into /Contents.</summary>
     /// <param name="file">The file with a placeholder signature.</param>
-    /// <param name="protection">How the file is encrypted.</param>
     /// <param name="signer">The signer.</param>
     /// <param name="attachMac">Whether to attach the token.</param>
+    /// <param name="attach">Builds the token from the covered bytes and the signature value.</param>
     /// <returns>The file.</returns>
-    private static byte[] Sign(byte[] file, MacProtection protection, X509Certificate2 signer, bool attachMac)
+    private static byte[] Sign(byte[] file, X509Certificate2 signer, bool attachMac, Func<byte[], byte[], byte[]> attach)
     {
         var text = Encoding.Latin1.GetString(file);
         var contentsStart = text.LastIndexOf(ContentsMarker, StringComparison.Ordinal) + ContentsMarker.Length - 1;
@@ -314,13 +344,8 @@ internal static partial class MacPdf
         cms.ComputeSignature(new(signer) { DigestAlgorithm = new("2.16.840.1.101.3.4.2.1"), IncludeOption = X509IncludeOption.EndCertOnly }, true);
         if (attachMac)
         {
-            var token = MacToken.Build(
-                protection.FileKey,
-                MacProtection.Salt,
-                MacToken.Sha256,
-                MacToken.Hash(MacToken.Sha256, covered),
-                MacToken.Hash(MacToken.Sha256, cms.SignerInfos[0].GetSignature()));
-            AsnEncodedData attribute = new(new Oid(MacToken.MacDataOid), token);
+            var value = attach(covered, cms.SignerInfos[0].GetSignature());
+            AsnEncodedData attribute = new(new Oid(MacToken.MacDataOid), value);
             cms.SignerInfos[0].AddUnsignedAttribute(attribute);
         }
 

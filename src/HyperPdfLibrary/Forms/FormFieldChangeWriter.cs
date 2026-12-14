@@ -138,7 +138,7 @@ internal static class FormFieldChangeWriter
         else if (type is PdfFieldType.CheckBox or PdfFieldType.RadioButton)
         {
             CopyKeys(field, built, [KnownName.Opt]);
-            KeepDefaultState(field, store, change.Spec);
+            KeepDefaultState(field, store, Required.Value(change.Spec.Buttons));
         }
     }
 
@@ -176,10 +176,10 @@ internal static class FormFieldChangeWriter
     /// <summary>Drops a button's default state when the planned states no longer have it.</summary>
     /// <param name="field">The field copy being changed.</param>
     /// <param name="store">The document's objects.</param>
-    /// <param name="spec">The field after the change.</param>
-    private static void KeepDefaultState(PdfDictionary field, PdfObjectStore store, FormFieldSpec spec)
+    /// <param name="buttons">The states of the button field after the change.</param>
+    private static void KeepDefaultState(PdfDictionary field, PdfObjectStore store, FormButtonStates buttons)
     {
-        if (spec.Buttons is not { } buttons || !field.ContainsKey(KnownName.DV))
+        if (!field.ContainsKey(KnownName.DV))
         {
             return;
         }

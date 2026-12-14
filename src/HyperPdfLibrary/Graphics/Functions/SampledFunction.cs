@@ -229,7 +229,7 @@ internal sealed class SampledFunction : PdfFunction
             var index = position / BitsPerByte;
             var bitInByte = (int)(position % BitsPerByte);
             var take = Math.Min(BitsPerByte - bitInByte, remaining);
-            var current = index < data.Length ? data[(int)index] : 0;
+            var current = data[(int)index];
             var chunk = (current >> (BitsPerByte - bitInByte - take)) & ((1 << take) - 1);
             value = (value << take) | (uint)chunk;
             remaining -= take;

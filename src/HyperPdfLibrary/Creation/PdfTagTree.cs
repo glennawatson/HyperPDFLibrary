@@ -426,7 +426,7 @@ public sealed class PdfTagTree
             for (var i = start; i < start + count; i++)
             {
                 nums.Add(PdfValue.FromInteger(_entries[i].Key));
-                nums.Add(PdfValue.FromReference(_entries[i].Page is { } page ? WriteContentArray(page) : _entries[i].Element!.Id));
+                nums.Add(PdfValue.FromReference(_entries[i].Page is { } page ? WriteContentArray(page) : Required.Value(_entries[i].Element).Id));
             }
 
             var leaf = new PdfDictionary(_sink.Owner, ElementEntries);

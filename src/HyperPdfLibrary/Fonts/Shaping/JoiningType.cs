@@ -13,9 +13,6 @@ internal enum JoiningType
     /// <summary>It joins the letter before it only, as alef does (right-joining).</summary>
     Right = 1,
 
-    /// <summary>It joins the letter after it only (left-joining).</summary>
-    Left = 2,
-
     /// <summary>It joins on both sides (dual-joining).</summary>
     Dual = 3,
 

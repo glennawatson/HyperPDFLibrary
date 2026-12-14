@@ -60,11 +60,11 @@ internal static class Pdf20ConversionDictionaryReport
         new(
             static t => t.MovieAnnotations,
             "12.5.6.17",
-            "The document has movie annotations. PDF 2.0 deprecates them, and HyperPDF cannot turn a movie into a form PDF 2.0 keeps, so the copy would lose the movie."),
+            "The document has movie annotations. PDF 2.0 deprecates them, and a movie cannot be turned into a form PDF 2.0 keeps, so the copy would lose the movie."),
         new(
             static t => t.SoundAnnotations,
             "12.5.6.16",
-            "The document has sound annotations. PDF 2.0 deprecates them, and HyperPDF cannot turn a sound into a form PDF 2.0 keeps, so the copy would lose the sound."),
+            "The document has sound annotations. PDF 2.0 deprecates them, and a sound cannot be turned into a form PDF 2.0 keeps, so the copy would lose the sound."),
         new(
             static t => t.MediaActions,
             "12.6.4.9, 12.6.4.10",

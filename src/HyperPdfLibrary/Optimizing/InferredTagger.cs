@@ -175,7 +175,9 @@ internal static class InferredTagger
         {
             StreamRecompressor.Deflate(content, ref compressed, state.ScratchPools);
             var stream = StoreEditing.Add(store, PdfValue.FromStream(new(dictionary, compressed.ToArray())));
-            var copy = (StoreReading.GetObject(store, page.Id).AsDictionary() ?? page.Dictionary).Clone();
+
+            // The caller gives every page an object of its own before tagging.
+            var copy = StoreReading.GetObject(store, page.Id).RequireDictionary().Clone();
             copy.Set(KnownName.Contents, PdfValue.FromReference(stream));
             if (structParents >= 0)
             {

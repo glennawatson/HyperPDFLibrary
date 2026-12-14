@@ -3,11 +3,11 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Text;
-using HyperPdf.TestAssets;
 using HyperPdfLibrary.Annotations;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Editing;
 using HyperPdfLibrary.Objects;
+using HyperPdfLibrary.TestAssets;
 using HyperPdfLibrary.Writing;
 
 namespace HyperPdfLibrary.Tests.Annotations;
@@ -497,7 +497,7 @@ public sealed class TrapNetworkTests
 
         await Assert.That(copy.TrapNetworks).Count().IsEqualTo(1);
         await Assert.That(copy.TrapNetworks[0].Action).IsEqualTo(PdfTrapNetworkAction.LeftOut);
-        await Assert.That(copy.TrapNetworks[0].Message).Contains("did not copy");
+        await Assert.That(copy.TrapNetworks[0].Message).Contains("was not copied");
         await Assert.That(Network(extracted)).IsNull();
     }
 
@@ -672,6 +672,6 @@ public sealed class TrapNetworkTests
         await Assert.That(report.TrapNetworks[0].Action).IsEqualTo(PdfTrapNetworkAction.Removed);
         await Assert.That(report.TrapNetworks[0].PageIndex).IsEqualTo(0);
         await Assert.That(report.TrapNetworks[0].Problems & problem).IsEqualTo(problem);
-        await Assert.That(report.TrapNetworks[0].Message).Contains("removed the trap network");
+        await Assert.That(report.TrapNetworks[0].Message).Contains("trap network on page 1 was removed");
     }
 }

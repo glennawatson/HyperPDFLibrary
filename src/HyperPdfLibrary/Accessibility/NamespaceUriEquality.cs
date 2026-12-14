@@ -86,6 +86,17 @@ internal static class NamespaceUriEquality
     internal static bool HasUnicodeMark(ReadOnlySpan<byte> bytes) =>
         HasUtf16Mark(bytes) || HasUtf8Mark(bytes);
 
+    /// <summary>Decodes an unmarked UTF-8 body into bounded storage, replacing malformed byte sequences.</summary>
+    /// <param name="body">The bytes following the mark.</param>
+    /// <param name="destination">The space for decoded characters.</param>
+    /// <returns>The number of characters written.</returns>
+    /// <exception cref="PdfException">The character buffer is too small.</exception>
+    internal static int DecodeUtf8(ReadOnlySpan<byte> body, Span<char> destination)
+    {
+        var status = Utf8.ToUtf16(body, destination, out _, out var written);
+        return status == OperationStatus.Done ? written : throw new PdfException("The namespace URI could not be decoded within its character bound.");
+    }
+
     /// <summary>Compares replacement-decoded text in stack or leased storage.</summary>
     /// <param name="left">The first encoded URI.</param>
     /// <param name="right">The second encoded URI.</param>
@@ -160,13 +171,7 @@ internal static class NamespaceUriEquality
 
         if (HasUtf8Mark(bytes))
         {
-            var status = Utf8.ToUtf16(bytes[Utf8MarkBytes..], destination, out var consumed, out var written);
-            if (status != OperationStatus.Done || consumed != bytes.Length - Utf8MarkBytes)
-            {
-                throw new PdfException("The namespace URI could not be decoded within its character bound.");
-            }
-
-            return written;
+            return DecodeUtf8(bytes[Utf8MarkBytes..], destination);
         }
 
         return bytes.IndexOfAnyInRange(LowSpecialFirst, LowSpecialLast) < 0 && bytes.IndexOfAnyInRange(HighSpecialFirst, HighSpecialLast) < 0

@@ -175,15 +175,20 @@ internal static class FormChoices
         }
 
         var count = CountIndices(indices);
-        if (count is >= 0 and <= SmallSelection)
+        if (count < 0)
+        {
+            return false;
+        }
+
+        if (count <= SmallSelection)
         {
             Span<bool> consumed = stackalloc bool[count];
             consumed.Clear();
             return MatchSelection(field, value, indices, consumed);
         }
 
-        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-        return TryCountValues(value, indices, counts) && IndicesMatch(field, indices, counts);
+        // A scalar index counts as one, so a large selection can only have an array of indices.
+        return value.AsArray() is { } values && values.Count == count && IndicesMatch(field, indices.RequireArray(), values);
     }
 
     /// <summary>Matches a small selection while retaining duplicate value counts.</summary>
@@ -228,18 +233,19 @@ internal static class FormChoices
     private static bool TryGetOption(PdfArray? options, PdfValue index, out PdfValue option)
     {
         option = default;
-        if (options is null || !index.IsNumber || (uint)index.AsInt32() >= (uint)options.Count)
+        var at = OptionIndex(index);
+        if (options is null || (uint)at >= (uint)options.Count)
         {
             return false;
         }
 
-        option = options.Get(index.AsInt32());
+        option = options.Get(at);
         if (option.AsArray() is { } pair)
         {
             option = pair.Get(ValueSlot);
         }
 
-        return true;
+        return option.Kind == PdfKind.String;
     }
 
     /// <summary>Consumes one equal export value.</summary>
@@ -250,7 +256,7 @@ internal static class FormChoices
     /// <returns>Whether an unmatched value was found.</returns>
     private static bool ConsumeValue(PdfArray? values, PdfValue value, PdfValue option, Span<bool> consumed)
     {
-        var optionBytes = option.Kind == PdfKind.String ? option.AsStringBytes() : default;
+        var optionBytes = option.AsStringBytes();
         for (var i = 0; i < consumed.Length; i++)
         {
             var candidate = values is null ? value : values.Get(i);
@@ -454,56 +460,33 @@ internal static class FormChoices
     /// <returns><see langword="true"/> when listed.</returns>
     private static bool IsSelectedIndex(PdfDictionary field, int index)
     {
+        if (index < 0)
+        {
+            return false;
+        }
+
         var indices = FieldAttributes.Find(field, KnownName.I);
         if (indices.AsArray() is { } array)
         {
             for (var i = 0; i < array.Count; i++)
             {
-                if (array.Get(i).IsNumber && array.GetInt32(i) == index)
+                if (OptionIndex(array.Get(i)) == index)
                 {
                     return true;
                 }
             }
         }
 
-        return indices.IsNumber && indices.AsInt32() == index;
+        return OptionIndex(indices) == index;
     }
 
-    /// <summary>Counts the values <c>/V</c> holds, checking that there are as many as indices.</summary>
-    /// <param name="value">The <c>/V</c> value.</param>
-    /// <param name="indices">The <c>/I</c> value.</param>
-    /// <param name="counts">Receives how many times each value occurs.</param>
-    /// <returns><see langword="false"/> when the counts cannot match.</returns>
-    private static bool TryCountValues(PdfValue value, PdfValue indices, Dictionary<string, int> counts)
+    /// <summary>Reads a whole option index without rounding a fractional value into a different selection.</summary>
+    /// <param name="value">The candidate index.</param>
+    /// <returns>The nonnegative index, or -1 if it is not representable.</returns>
+    private static int OptionIndex(PdfValue value)
     {
-        var indexCount = CountIndices(indices);
-        if (indexCount < 0)
-        {
-            return false;
-        }
-
-        if (value.AsArray() is { } array)
-        {
-            if (array.Count != indexCount)
-            {
-                return false;
-            }
-
-            for (var i = 0; i < array.Count; i++)
-            {
-                Increment(counts, array.Get(i));
-            }
-
-            return true;
-        }
-
-        if (value.Kind == PdfKind.String)
-        {
-            Increment(counts, value);
-            return indexCount == 1;
-        }
-
-        return true;
+        var number = value.AsNumber(-1);
+        return double.IsInteger(number) && number is >= 0 and <= int.MaxValue ? (int)number : -1;
     }
 
     /// <summary>Counts the indices <c>/I</c> holds.</summary>
@@ -536,23 +519,26 @@ internal static class FormChoices
     /// <summary>Checks that each listed index names an option whose value <c>/V</c> also names.</summary>
     /// <param name="field">The field dictionary.</param>
     /// <param name="indices">The <c>/I</c> value.</param>
-    /// <param name="counts">The value counts, which are used up.</param>
+    /// <param name="values">One export value per selected index, in any order.</param>
     /// <returns><see langword="true"/> when both agree exactly.</returns>
-    private static bool IndicesMatch(PdfDictionary field, PdfValue indices, Dictionary<string, int> counts)
+    private static bool IndicesMatch(PdfDictionary field, PdfArray indices, PdfArray values)
     {
-        var optionCount = Count(field);
-        var array = indices.AsArray();
-        var total = array?.Count ?? 1;
-        for (var i = 0; i < total; i++)
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < values.Count; i++)
         {
-            var entry = array is null ? indices : array.Get(i);
-            if (!entry.IsNumber || (uint)entry.AsInt32() >= (uint)optionCount || !Consume(counts, GetValue(field, entry.AsInt32())))
+            Increment(counts, values.Get(i));
+        }
+
+        var options = FieldAttributes.Find(field, KnownName.Opt).AsArray();
+        for (var i = 0; i < indices.Count; i++)
+        {
+            if (!TryGetOption(options, indices.Get(i), out var option) || !Consume(counts, FieldAttributes.ReadText(option)))
             {
                 return false;
             }
         }
 
-        return array is null ? counts.ContainsKey(GetValue(field, indices.AsInt32())) || counts.Count == 0 : counts.Count == 0;
+        return true;
     }
 
     /// <summary>Uses up one occurrence of a value.</summary>

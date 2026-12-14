@@ -12,12 +12,6 @@ internal static class PdfRevisionContainers
     /// <summary>Gets the spelling of the catalog's /Extensions key, which writers update with the /DSS store.</summary>
     internal static ReadOnlySpan<byte> ExtensionsKey => "Extensions"u8;
 
-    /// <summary>Gets the spelling of a page's /Annots key.</summary>
-    internal static ReadOnlySpan<byte> AnnotsKey => "Annots"u8;
-
-    /// <summary>Gets the spelling of the interactive form's /Fields key.</summary>
-    internal static ReadOnlySpan<byte> FieldsKey => "Fields"u8;
-
     /// <summary>Classifies a catalog change by the keys that changed.</summary>
     /// <param name="state">The revisions and operation-local ownership index.</param>
     /// <param name="now">The current catalog, or <see langword="null"/>.</param>
@@ -116,7 +110,7 @@ internal static class PdfRevisionContainers
     /// <returns>The kinds.</returns>
     internal static PdfModificationKinds ClassifyPage(in PdfRevisionComparison state, PdfDictionary now, PdfDictionary before)
     {
-        if (!PdfValueComparer.DictionaryEqual(state.Tables, now, before, AnnotsKey, 0))
+        if (!PdfValueComparer.DictionaryEqual(state.Tables, now, before, [KnownName.Annots], 0))
         {
             return PdfModificationKinds.Pages;
         }
@@ -138,10 +132,12 @@ internal static class PdfRevisionContainers
         }
 
         var kinds = PdfRevisionContainers.ReferenceDifference(state, now.GetArray(KnownName.Fields), before.GetArray(KnownName.Fields));
-        if (!PdfValueComparer.DictionaryEqual(state.Tables, now, before, FieldsKey, 0))
+
+        // Adding a signature can also set /SigFlags, but independent form settings still count as form changes.
+        ReadOnlySpan<KnownName> skip = (kinds & PdfModificationKinds.Signature) != 0 ? [KnownName.Fields, KnownName.SigFlags] : [KnownName.Fields];
+        if (!PdfValueComparer.DictionaryEqual(state.Tables, now, before, skip, 0))
         {
-            // Signing sets /SigFlags; anything else here is form data such as /DR or /NeedAppearances.
-            kinds |= ((kinds & PdfModificationKinds.Signature) == PdfModificationKinds.Signature) ? PdfModificationKinds.None : PdfModificationKinds.FormFill;
+            kinds |= PdfModificationKinds.FormFill;
         }
 
         return kinds == PdfModificationKinds.None ? PdfModificationKinds.FormFill : kinds;

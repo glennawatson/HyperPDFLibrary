@@ -112,6 +112,10 @@ internal static class PdfMacSignature
     /// <param name="contents">The container.</param>
     /// <param name="part">A slice of it.</param>
     /// <returns>The range.</returns>
-    private static Range Locate(ReadOnlySpan<byte> contents, ReadOnlySpan<byte> part) =>
-        contents.Overlaps(part, out var at) ? new Range(at, at + part.Length) : default;
+    private static Range Locate(ReadOnlySpan<byte> contents, ReadOnlySpan<byte> part)
+    {
+        // An empty slice overlaps nothing and leaves the offset at zero, which gives an empty range.
+        _ = contents.Overlaps(part, out var at);
+        return new(at, at + part.Length);
+    }
 }

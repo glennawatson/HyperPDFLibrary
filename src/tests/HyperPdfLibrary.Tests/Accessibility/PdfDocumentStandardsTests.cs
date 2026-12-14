@@ -8,7 +8,7 @@ using HyperPdfLibrary.Tests.Tagged;
 
 namespace HyperPdfLibrary.Tests.Accessibility;
 
-/// <summary>Tests the rule tables and reports that map veraPDF's accessibility profiles to HyperPdf's checks.</summary>
+/// <summary>Tests the rule tables and reports that map veraPDF's accessibility profiles to HyperPdfLibrary's checks.</summary>
 public sealed class PdfDocumentStandardsTests
 {
     /// <summary>The WCAG success criterion for info and relationships.</summary>
@@ -66,7 +66,7 @@ public sealed class PdfDocumentStandardsTests
         await Assert.That(total).IsEqualTo(count);
     }
 
-    /// <summary>A rule HyperPdf does not check is never reported as passing.</summary>
+    /// <summary>A rule HyperPdfLibrary does not check is never reported as passing.</summary>
     /// <returns>A task.</returns>
     [Test]
     public async Task UncheckedRulesAreNotPassed()
@@ -75,7 +75,7 @@ public sealed class PdfDocumentStandardsTests
 
         var report = PdfDocumentStandards.Check(document, PdfStandardsProfile.PdfUa1);
 
-        // Clause 7.2 test 41 asks that table columns have the same row count; HyperPdf does not check it.
+        // Clause 7.2 test 41 asks that table columns have the same row count; HyperPdfLibrary does not check it.
         var result = report.Results.Single(static r => r.Rule.Reference == "7.2:41");
         await Assert.That(result.Status).IsEqualTo(PdfStandardsRuleStatus.NotChecked);
         await Assert.That(report.Count(PdfStandardsRuleStatus.NotChecked)).IsGreaterThan(0);

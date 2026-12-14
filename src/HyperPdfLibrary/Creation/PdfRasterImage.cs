@@ -33,7 +33,7 @@ public sealed record PdfRasterImage(PdfRasterFormat Format, int Width, int Heigh
         PdfRasterFormat.Gray8 => checked(Width * GrayBytes),
         PdfRasterFormat.Rgb24 => checked(Width * RgbBytes),
         PdfRasterFormat.Bgra32 => checked(Width * BgraBytes),
-        PdfRasterFormat.Bilevel1 => (Width + ByteBits - 1) / ByteBits,
+        PdfRasterFormat.Bilevel1 => (int)(((long)Width + ByteBits - 1) / ByteBits),
         _ => throw new ArgumentOutOfRangeException(nameof(Format), Format, "The pixel format is not known."),
     };
 

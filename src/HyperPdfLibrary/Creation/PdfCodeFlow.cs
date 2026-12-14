@@ -56,6 +56,9 @@ internal static class PdfCodeFlow
         ArgumentOutOfRangeException.ThrowIfNegative(block.Padding);
         ArgumentOutOfRangeException.ThrowIfNegative(block.Indent);
         ArgumentOutOfRangeException.ThrowIfNegative(block.TabSpaces);
+
+        // Every tab becomes this many spaces, so an unbounded number would multiply the code until memory ran out.
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(block.TabSpaces, block.MaximumTabSpaces);
         block.TextColor.Validate();
         block.BackgroundColor?.Validate();
     }

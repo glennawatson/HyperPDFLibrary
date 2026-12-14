@@ -20,7 +20,7 @@ internal static class PdfAResources
         var defaultName = PdfAColourSpaceParsing.DefaultFor(state, defaults, name);
         if (!defaultName.IsNone)
         {
-            return PdfAColourSpaceParsing.FromResources(state, defaults!, defaultName, true);
+            return PdfAColourSpaceParsing.FromResources(state, Required.Value(defaults), defaultName, true);
         }
 
         if (scope.Own is { } own && PdfAColourSpaceParsing.FromResources(state, own, name, false) is { } found)

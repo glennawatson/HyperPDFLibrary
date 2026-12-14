@@ -5,7 +5,7 @@
 using System.Formats.Asn1;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
-using HyperPdf.Cms;
+using HyperPdfLibrary.Cms;
 using HyperPdfLibrary.Compat;
 
 namespace HyperPdfLibrary.Security;
@@ -38,8 +38,8 @@ internal static class PdfMacTokenWriter
     /// <exception cref="CryptographicException">The computer's cryptography library cannot make the token.</exception>
     internal static byte[] Create(ReadOnlySpan<byte> fileKey, ReadOnlySpan<byte> salt, CmsDigestAlgorithm digest, ReadOnlySpan<byte> dataDigest, ReadOnlySpan<byte> signatureDigest)
     {
-        var length = CmsDigests.Length(digest);
-        if (salt.Length != PdfMacKeys.SaltLength || length == 0 || dataDigest.Length != length || (!signatureDigest.IsEmpty && signatureDigest.Length != length))
+        var length = DigestLength(digest);
+        if (salt.Length != PdfMacKeys.SaltLength || dataDigest.Length != length || (!signatureDigest.IsEmpty && signatureDigest.Length != length))
         {
             throw new ArgumentException("The salt or a digest has the wrong length.");
         }
@@ -74,11 +74,49 @@ internal static class PdfMacTokenWriter
     /// <exception cref="ArgumentException">The digest is not allowed.</exception>
     internal static int Length(CmsDigestAlgorithm digest, bool withSignatureDigest)
     {
-        var length = CmsDigests.Length(digest);
+        var length = DigestLength(digest);
         Span<byte> data = stackalloc byte[CmsDigests.MaxLength];
         Span<byte> keys = stackalloc byte[PdfMacKeys.SaltLength];
         return Create(keys, keys, keys, digest, data[..length], withSignatureDigest ? data[..length] : default).Length;
     }
+
+    /// <summary>Refuses a digest that produced no bytes, which this computer's cryptography library does not provide.</summary>
+    /// <param name="length">The bytes the digest wrote.</param>
+    /// <returns>The length.</returns>
+    /// <exception cref="CryptographicException">The length is zero.</exception>
+    internal static int RequireDigest(int length) =>
+        length != 0 ? length : throw new CryptographicException("The digest is not available on this computer.");
+
+    /// <summary>Derives the key-encryption key and wraps the MAC key.</summary>
+    /// <param name="fileKey">The file encryption key.</param>
+    /// <param name="salt">The salt.</param>
+    /// <param name="macKey">The MAC key.</param>
+    /// <returns>The wrapped key.</returns>
+    /// <exception cref="CryptographicException">The key could not be wrapped.</exception>
+    internal static byte[] Wrap(ReadOnlySpan<byte> fileKey, ReadOnlySpan<byte> salt, ReadOnlySpan<byte> macKey)
+    {
+        Span<byte> kek = stackalloc byte[PdfMacKeys.KeyEncryptionKeyLength];
+        try
+        {
+            PdfMacKeys.DeriveKeyEncryptionKey(fileKey, salt, kek);
+            using var aes = Aes.Create();
+            aes.SetKey(kek);
+            var wrapped = new byte[macKey.Length + AesKeyWrapping.BlockLength];
+            return AesKeyWrapping.TryWrap(aes, macKey, wrapped) ? wrapped : throw new CryptographicException("The MAC key could not be wrapped.");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(kek);
+        }
+    }
+
+    /// <summary>Looks up the output length only for digests that the PDF MAC profile allows.</summary>
+    /// <param name="digest">The requested digest.</param>
+    /// <returns>The digest size in bytes.</returns>
+    /// <exception cref="ArgumentException">The digest is not allowed for PDF MAC.</exception>
+    private static int DigestLength(CmsDigestAlgorithm digest) => PdfMacDigest.IsAllowed(digest)
+        ? CmsDigests.Length(digest)
+        : throw new ArgumentException("The digest is not allowed for PDF MAC.", nameof(digest));
 
     /// <summary>Creates a token with a chosen MAC key.</summary>
     /// <param name="fileKey">The file encryption key.</param>
@@ -99,12 +137,7 @@ internal static class PdfMacTokenWriter
     {
         var content = WriteIntegrityInfo(dataDigest, signatureDigest);
         Span<byte> hash = stackalloc byte[CmsDigests.MaxLength];
-        var hashLength = CmsDigests.Hash(digest, content, hash);
-        if (hashLength == 0)
-        {
-            throw new CryptographicException("The digest is not available on this computer.");
-        }
-
+        var hashLength = RequireDigest(CmsDigests.Hash(digest, content, hash));
         var wrapped = Wrap(fileKey, salt, macKey);
         var digestOid = CmsDigests.Oid(digest);
         var setOf = WriteAttributes(Asn1Tag.SetOf, digestOid, hash[..hashLength]);
@@ -269,29 +302,6 @@ internal static class PdfMacTokenWriter
                     WriteHmacIdentifier(writer, CmsDer.Constructed2);
                 }
             }
-        }
-    }
-
-    /// <summary>Derives the key-encryption key and wraps the MAC key.</summary>
-    /// <param name="fileKey">The file encryption key.</param>
-    /// <param name="salt">The salt.</param>
-    /// <param name="macKey">The MAC key.</param>
-    /// <returns>The wrapped key.</returns>
-    /// <exception cref="CryptographicException">The key could not be wrapped.</exception>
-    private static byte[] Wrap(ReadOnlySpan<byte> fileKey, ReadOnlySpan<byte> salt, ReadOnlySpan<byte> macKey)
-    {
-        Span<byte> kek = stackalloc byte[PdfMacKeys.KeyEncryptionKeyLength];
-        try
-        {
-            PdfMacKeys.DeriveKeyEncryptionKey(fileKey, salt, kek);
-            using var aes = Aes.Create();
-            aes.SetKey(kek);
-            var wrapped = new byte[macKey.Length + AesKeyWrapping.BlockLength];
-            return AesKeyWrapping.TryWrap(aes, macKey, wrapped) ? wrapped : throw new CryptographicException("The MAC key could not be wrapped.");
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(kek);
         }
     }
 }

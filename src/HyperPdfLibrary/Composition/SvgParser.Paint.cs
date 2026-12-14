@@ -218,6 +218,8 @@ internal sealed partial class SvgParser
     /// <returns>The stop.</returns>
     private SvgStop ReadStop(XElement stop, ref float last)
     {
+        // Gradients that inherit the same stops each read them again.
+        SpendOn(stop);
         var properties = ReadProperties(stop);
         var offset = properties.TryGetValue("offset", out var o) && TryNumberOrPercent(o, out var ov) ? Math.Clamp(ov, 0F, 1F) : 0F;
         last = MathF.Max(last, offset);
@@ -251,7 +253,9 @@ internal sealed partial class SvgParser
         var values = new float[FocusY + 1];
         values[0] = GradientLength(chain, "cx", HalfWay, boundingBox, _viewWidth);
         values[1] = GradientLength(chain, "cy", HalfWay, boundingBox, _viewHeight);
-        values[2] = GradientLength(chain, "r", HalfWay, boundingBox, Diagonal);
+
+        // A negative radius is an error, and PDF cannot say one; none at all paints the last stop's colour.
+        values[2] = MathF.Max(0F, GradientLength(chain, "r", HalfWay, boundingBox, Diagonal));
         values[FocusX] = Inherited(chain, "fx") is null ? values[0] : GradientLength(chain, "fx", HalfWay, boundingBox, _viewWidth);
         values[FocusY] = Inherited(chain, "fy") is null ? values[1] : GradientLength(chain, "fy", HalfWay, boundingBox, _viewHeight);
         return values;
@@ -294,14 +298,18 @@ internal sealed partial class SvgParser
     {
         var all = new List<SvgSegment>();
         var evenOdd = false;
+        SpendOn(clipPath);
         _ = SvgValues.TryReadTransform(clipPath.Attribute("transform")?.Value, out var own);
         foreach (var child in clipPath.Elements())
         {
+            SpendOn(child);
             var shape = new List<SvgSegment>();
             if (!BuildShape(child, child.Name.LocalName, shape))
             {
                 continue;
             }
+
+            Spend(shape.Count);
 
             _ = SvgValues.TryReadTransform(child.Attribute("transform")?.Value, out var local);
             var matrix = local * own * userSpace;

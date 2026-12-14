@@ -113,11 +113,11 @@ internal static class PdfATextNameRules
         var family = space?.Get(0).AsName().ToKnownName();
         if (family == KnownName.Separation)
         {
-            RequireUtf8(context, store, space!.Get(1), "colour space resources");
+            RequireUtf8(context, store, Required.Value(space).Get(1), "colour space resources");
             return;
         }
 
-        var names = family == KnownName.DeviceN ? space!.GetArray(1) : null;
+        var names = family == KnownName.DeviceN ? Required.Value(space).GetArray(1) : null;
         for (var i = 0; names is not null && i < names.Count; i++)
         {
             RequireUtf8(context, store, names.Get(i), "colour space resources");

@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using HyperPdfLibrary.Document;
+using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Rendering;
 using HyperPdfLibrary.Structure.Tagged;
 
@@ -30,8 +31,8 @@ internal static class PixelDiff
         CancellationToken cancellationToken)
     {
         var scale = options.Scale;
-        var first = await RenderAsync(options.BeforeRenderer!, before.Document, before.Index, scale, cancellationToken).ConfigureAwait(false);
-        var second = await RenderAsync(options.AfterRenderer!, after.Document, after.Index, scale, cancellationToken).ConfigureAwait(false);
+        var first = await RenderAsync(Required.Value(options.BeforeRenderer), before.Document, before.Index, scale, cancellationToken).ConfigureAwait(false);
+        var second = await RenderAsync(Required.Value(options.AfterRenderer), after.Document, after.Index, scale, cancellationToken).ConfigureAwait(false);
         if (first.Width != second.Width || first.Height != second.Height)
         {
             var width = Math.Max(first.Width, second.Width) / scale;

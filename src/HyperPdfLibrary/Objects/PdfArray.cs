@@ -118,6 +118,26 @@ public sealed class PdfArray
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public PdfArray? GetArray(int index) => Get(index).AsArray();
 
+    /// <summary>Gets an array that has to be there.</summary>
+    /// <param name="index">The item index.</param>
+    /// <returns>The array.</returns>
+    /// <exception cref="PdfException">The item is not an array.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public PdfArray RequireArray(int index) => Get(index).RequireArray();
+
+    /// <summary>Gets a dictionary, or a stream's dictionary, that has to be there.</summary>
+    /// <param name="index">The item index.</param>
+    /// <returns>The dictionary.</returns>
+    /// <exception cref="PdfException">The item is not a dictionary or a stream.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public PdfDictionary RequireDictionary(int index) => Get(index).RequireDictionary();
+
+    /// <summary>Gets the objects references resolve against, for an array that has to belong to a document.</summary>
+    /// <returns>The objects.</returns>
+    /// <exception cref="PdfException">The array belongs to no document.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public PdfObjectStore RequireOwner() => Required.Value(Owner);
+
     /// <summary>Gets a name.</summary>
     /// <param name="index">The item index.</param>
     /// <returns>The name, or no name.</returns>

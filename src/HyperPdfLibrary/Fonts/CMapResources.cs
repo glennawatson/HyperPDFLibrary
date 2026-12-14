@@ -18,19 +18,21 @@ internal static class CMapResources
     /// <summary>The longest name looked up; longer names are never predefined CMaps.</summary>
     private const int MaxNameLength = 32;
 
-    /// <summary>Reads and decompresses a resource.</summary>
-    /// <param name="name">The table name, such as <c>90ms-RKSJ-H</c> or <c>Adobe-Japan1-UCS2</c>.</param>
-    /// <param name="output">Receives the decompressed bytes after any it holds.</param>
-    /// <returns><see langword="true"/> when the resource exists.</returns>
-    internal static bool TryRead(string name, ref PooledBuffer output)
+    /// <summary>Reads a named map from a selected cache directory.</summary>
+    /// <param name="directory">The cache root.</param>
+    /// <param name="name">The map name without its extension.</param>
+    /// <param name="output">Receives the decompressed bytes.</param>
+    /// <returns>Whether the named map was found.</returns>
+    /// <exception cref="PdfException">The compressed map exceeds the supported buffer length.</exception>
+    internal static bool TryRead(string directory, string name, ref PooledBuffer output)
     {
-        if (name.Length is 0 or > MaxNameLength || FontDataResources.Locate("CMaps", $"{name}.bin") is not { } path)
+        if (name.Length is 0 or > MaxNameLength || FontDataResources.Locate(directory, "CMaps", $"{name}.bin") is not { } path)
         {
             return false;
         }
 
         using var handle = File.OpenHandle(path);
-        var length = (int)RandomAccess.GetLength(handle);
+        var length = PackedLength(RandomAccess.GetLength(handle));
         var packed = ArrayPool<byte>.Shared.Rent(length);
         try
         {
@@ -44,11 +46,17 @@ internal static class CMapResources
         }
     }
 
+    /// <summary>Checks that the length of a cached file fits in a managed byte array.</summary>
+    /// <param name="length">The file length.</param>
+    /// <returns>The length to rent.</returns>
+    /// <exception cref="PdfException">The file is too large.</exception>
+    internal static int PackedLength(long length) => (ulong)length <= (uint)Array.MaxLength ? (int)length : throw new PdfException(PdfError.Format, "The CMap file is too large.");
+
     /// <summary>Fills a buffer from the start of a file.</summary>
     /// <param name="handle">The file.</param>
     /// <param name="buffer">The buffer; the file holds at least this many bytes.</param>
     /// <exception cref="EndOfStreamException">The file ended early.</exception>
-    private static void ReadAll(SafeFileHandle handle, Span<byte> buffer)
+    internal static void ReadAll(SafeFileHandle handle, Span<byte> buffer)
     {
         for (int read = 0, count = 0; read < buffer.Length; read += count)
         {

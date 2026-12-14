@@ -97,7 +97,7 @@ internal sealed class PdfAStreamDecodes
     /// <param name="stream">The stream.</param>
     /// <param name="buffer">The buffer.</param>
     /// <param name="cancellationToken">Cancels decoding.</param>
-    private void AppendPart(PdfStream stream, ref PooledBuffer buffer, CancellationToken cancellationToken)
+    internal void AppendPart(PdfStream stream, ref PooledBuffer buffer, CancellationToken cancellationToken)
     {
         if (TryGet(stream, cancellationToken, out var data))
         {

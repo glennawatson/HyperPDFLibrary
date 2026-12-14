@@ -142,13 +142,10 @@ internal readonly record struct ShapePlan(
     /// <param name="vertices">The <c>/Vertices</c>, or <see langword="null"/>.</param>
     /// <param name="line">Receives the line's ends.</param>
     /// <returns><see langword="true"/> when the shape can be drawn.</returns>
-    private static bool HasGeometry(PdfDictionary annotation, ShapeKind shape, PdfArray? vertices, ref LineEnds line) => shape switch
-    {
-        ShapeKind.None => false,
-        ShapeKind.Polygon or ShapeKind.PolyLine => vertices is { Count: >= FewestPathNumbers },
-        ShapeKind.Line => LineEnds.TryRead(annotation, out line),
-        _ => true,
-    };
+    private static bool HasGeometry(PdfDictionary annotation, ShapeKind shape, PdfArray? vertices, ref LineEnds line) =>
+        shape is ShapeKind.Polygon or ShapeKind.PolyLine
+            ? vertices is { Count: >= FewestPathNumbers }
+            : shape != ShapeKind.None && (shape != ShapeKind.Line || LineEnds.TryRead(annotation, out line));
 
     /// <summary>Gets the rectangle a square or circle is drawn in.</summary>
     /// <param name="annotation">The annotation.</param>
@@ -300,7 +297,7 @@ internal readonly record struct ShapePlan(
     /// <param name="builder">The content.</param>
     private void EmitPath(ref PdfContentBuilder builder)
     {
-        var vertices = Points!;
+        var vertices = Required.Value(Points);
         var closed = Shape == ShapeKind.Polygon;
         if (closed && Cloudy)
         {

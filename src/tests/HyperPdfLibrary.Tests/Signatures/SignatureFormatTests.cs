@@ -3,15 +3,14 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Security.Cryptography.Pkcs;
-using HyperPdf.Cms;
-using HyperPdf.Core.Signatures;
-using HyperPdf.TestAssets;
+using HyperPdfLibrary.Cms;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Signatures;
+using HyperPdfLibrary.TestAssets;
 
 namespace HyperPdfLibrary.Tests.Signatures;
 
-/// <summary>Tests for timestamps, the SHA-1 enveloping format, usage rights, and agreement with the app's own verifier.</summary>
+/// <summary>Tests for timestamps, the SHA-1 enveloping format, usage rights and signed samples.</summary>
 public sealed class SignatureFormatTests
 {
     /// <summary>The unsigned attribute holding a signature's timestamp token.</summary>
@@ -20,7 +19,7 @@ public sealed class SignatureFormatTests
     /// <summary>The detached CMS sub-filter.</summary>
     private const string Detached = "adbe.pkcs7.detached";
 
-    /// <summary>The pages in the app's signed sample.</summary>
+    /// <summary>The pages in the signed sample.</summary>
     private const int Pages = 2;
 
     /// <summary>DocMDP P 1.</summary>
@@ -137,40 +136,17 @@ public sealed class SignatureFormatTests
         await Assert.That(report.PermittedByMdp).IsFalse();
     }
 
-    /// <summary>The app's verifier and the library agree on an intact and a tampered file.</summary>
+    /// <summary>A signed sample is intact, and changing a signed byte makes it fail.</summary>
     /// <returns>A task.</returns>
     [Test]
-    public async Task AgreesWithAppVerifier()
+    public async Task TamperedSignedSampleFails()
     {
         using var certificate = TestSignedPdf.CreateCertificate(TimeProvider.System);
         var intact = TestSignedPdf.Create(Pages, certificate);
         var tampered = SignatureFixtures.Patch(intact, TestPdf.Title, TestPdf.Title.ToUpperInvariant());
 
-        await Assert.That(AppIntegrity(intact, certificate)).IsEqualTo(SignatureIntegrity.Intact);
         await Assert.That(LibraryIntact(intact, certificate)).IsTrue();
-        await Assert.That(AppIntegrity(tampered, certificate)).IsEqualTo(SignatureIntegrity.Invalid);
         await Assert.That(LibraryIntact(tampered, certificate)).IsFalse();
-    }
-
-    /// <summary>Checks a file with the app's verifier.</summary>
-    /// <param name="file">The file.</param>
-    /// <param name="certificate">The trusted signer.</param>
-    /// <returns>The app's integrity result.</returns>
-    private static SignatureIntegrity AppIntegrity(byte[] file, System.Security.Cryptography.X509Certificates.X509Certificate2 certificate)
-    {
-        var path = Path.Combine(Path.GetTempPath(), $"hyperpdf-signature-{Guid.NewGuid():N}.pdf");
-        File.WriteAllBytes(path, file);
-        try
-        {
-            using var document = PdfDocumentReader.Open(file, null);
-            var field = PdfDocumentAttachments.GetSignatures(document)[0];
-            var raw = new RawSignature(field.Index, field.Contents, field.ByteRange, field.SubFilter, field.Reason, field.SigningTime);
-            return SignatureVerifier.Verify(raw, path, [certificate]).Integrity;
-        }
-        finally
-        {
-            File.Delete(path);
-        }
     }
 
     /// <summary>Checks a file with the library.</summary>

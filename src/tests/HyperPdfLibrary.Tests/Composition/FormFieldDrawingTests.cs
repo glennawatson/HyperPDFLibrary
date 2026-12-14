@@ -55,7 +55,7 @@ public sealed class FormFieldDrawingTests
         var format = Format() with { Family = null };
 
         await Assert.That(() => FormFieldDrawing.Print(new(PdfFieldType.Text, "field") { Value = "x" }, new(0F, 0F, Side, Side), format, null, PdfArtifactKind.Layout))
-            .Throws<InvalidOperationException>();
+            .Throws<PdfException>();
     }
 
     /// <summary>Plain text keeps runs, link text, a space for tabs and breaks, images' text and formulas, and leaves out the rest.</summary>

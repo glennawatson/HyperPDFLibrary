@@ -81,13 +81,14 @@ public static class PdfOptimizer
     }
 
     /// <summary>Optimises a private working copy in place, so no second copy is made; the copy is left changed.</summary>
-    /// <param name="snapshot">A private copy from <c>OpenWorkingCopy</c> that nothing else uses.</param>
+    /// <param name="snapshot">A private copy from <see cref="PdfDocumentOptimizing.OpenWorkingCopy"/> that nothing else uses.</param>
     /// <param name="destination">The writable stream that receives the new file.</param>
     /// <param name="options">What may change.</param>
     /// <param name="progress">Receives progress, or <see langword="null"/>.</param>
     /// <param name="cancellationToken">Stops the run; the destination then holds a partial file.</param>
     /// <returns>What was done.</returns>
-    internal static async Task<PdfOptimizeReport> OptimizeSnapshotAsync(
+    /// <exception cref="ArgumentNullException"><paramref name="snapshot"/> or <paramref name="destination"/> is <see langword="null"/>.</exception>
+    public static async Task<PdfOptimizeReport> OptimizeSnapshotAsync(
         PdfDocument snapshot,
         Stream destination,
         PdfOptimizeOptions options,

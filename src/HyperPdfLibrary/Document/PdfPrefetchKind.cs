@@ -5,7 +5,7 @@
 namespace HyperPdfLibrary.Document;
 
 /// <summary>Which objects loading ahead follows from a starting dictionary.</summary>
-internal enum PdfPrefetchKind
+public enum PdfPrefetchKind
 {
     /// <summary>A page: its content, resources, fonts, images and annotations, but not the page tree or other pages.</summary>
     Page = 0,

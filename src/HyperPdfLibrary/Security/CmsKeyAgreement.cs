@@ -51,11 +51,57 @@ internal static class CmsKeyAgreement
         {
             return OpenMatched(new(originator, ukm, keyDerivation, wrapAlgorithm, encryptedKey, encryptedContentInfo), identity.Certificate);
         }
-        catch (Exception ex) when (ex is AsnContentException or CryptographicException or ArgumentException)
+        catch (Exception ex) when (IsDamage(ex))
         {
             // The recipient names this certificate, so a damaged key, point or content is reported, not skipped.
             return CmsRecipientResult.Damaged;
         }
+    }
+
+    /// <summary>Determines whether opening a recipient failed because its data is damaged.</summary>
+    /// <param name="exception">What opening it threw.</param>
+    /// <returns><see langword="true"/> for a damaged encoding, key, point or content.</returns>
+    internal static bool IsDamage(Exception exception) => exception is AsnContentException or CryptographicException or ArgumentException;
+
+    /// <summary>Determines whether a cofactor scheme cannot be used on the curve, because the two shared secrets differ there.</summary>
+    /// <param name="cofactor">Whether the scheme is a cofactor variant.</param>
+    /// <param name="curve">The recipient key's curve.</param>
+    /// <returns><see langword="true"/> when the recipient cannot be opened.</returns>
+    internal static bool IsRefusedCofactor(bool cofactor, ECCurve curve) => cofactor && !CmsAlgorithms.IsCofactorOne(curve);
+
+    /// <summary>Creates the originator's public key on the recipient's curve.</summary>
+    /// <param name="recipient">The recipient key's public parameters.</param>
+    /// <param name="point">The originator's uncompressed point.</param>
+    /// <returns>The key, or <see langword="null"/> when the point does not fit the curve.</returns>
+    internal static ECDiffieHellman? CreatePeer(ECParameters recipient, ReadOnlySpan<byte> point)
+    {
+        var size = recipient.Q.X.AsSpan().Length;
+        if (point.Length != 1 + (size * Coordinates))
+        {
+            return null;
+        }
+
+        var coordinates = new ECPoint { X = point.Slice(1, size).ToArray(), Y = point[(1 + size)..].ToArray() };
+        try
+        {
+            return ECDiffieHellman.Create(new ECParameters { Curve = recipient.Curve, Q = coordinates });
+        }
+        catch (Exception exception) when (IsRejectedPoint(exception, OperatingSystem.IsWindows()))
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Determines whether the provider refused a point that is not on the curve.</summary>
+    /// <param name="exception">What the provider threw.</param>
+    /// <param name="windows">Whether this is Windows.</param>
+    /// <returns><see langword="true"/> when the point was refused.</returns>
+    internal static bool IsRejectedPoint(Exception exception, bool windows)
+    {
+        // Windows (CNG) reports a point that fails validation as PlatformNotSupportedException ("the specified curve or its
+        // parameters are not valid for this platform") instead of CryptographicException. The curve itself is good, because
+        // the recipient's own key was exported on it.
+        return exception is CryptographicException || (windows && exception is PlatformNotSupportedException);
     }
 
     /// <summary>Checks the algorithms of a recipient for the certificate, then decrypts it with the private key.</summary>
@@ -80,7 +126,7 @@ internal static class CmsKeyAgreement
             return CmsRecipientResult.PrivateKeyMissing;
         }
 
-        using var key = PrivateKey(certificate);
+        using var key = CmsPrivateKeys.Usable(certificate, static c => c.GetECDiffieHellmanPrivateKey());
         return key is null ? CmsRecipientResult.Unsupported : Agree(key, recipient, point, scheme);
     }
 
@@ -93,7 +139,7 @@ internal static class CmsKeyAgreement
     private static CmsRecipientResult Agree(ECDiffieHellman key, CmsKeyAgreeRecipient recipient, ReadOnlySpan<byte> point, in CmsKeyAgreementScheme scheme)
     {
         var parameters = key.ExportParameters(false);
-        if (scheme.Cofactor && !CmsAlgorithms.IsCofactorOne(parameters.Curve))
+        if (IsRefusedCofactor(scheme.Cofactor, parameters.Curve))
         {
             return CmsRecipientResult.Unsupported;
         }
@@ -284,47 +330,5 @@ internal static class CmsKeyAgreement
 
         point = bits[1..];
         return true;
-    }
-
-    /// <summary>Creates the originator's public key on the recipient's curve.</summary>
-    /// <param name="recipient">The recipient key's public parameters.</param>
-    /// <param name="point">The originator's uncompressed point.</param>
-    /// <returns>The key, or <see langword="null"/> when the point does not fit the curve.</returns>
-    private static ECDiffieHellman? CreatePeer(ECParameters recipient, ReadOnlySpan<byte> point)
-    {
-        var size = recipient.Q.X?.Length ?? 0;
-        if (size == 0 || point.Length != 1 + (size * Coordinates))
-        {
-            return null;
-        }
-
-        var coordinates = new ECPoint { X = point.Slice(1, size).ToArray(), Y = point[(1 + size)..].ToArray() };
-        try
-        {
-            return ECDiffieHellman.Create(new ECParameters { Curve = recipient.Curve, Q = coordinates });
-        }
-        catch (Exception exception) when (exception is CryptographicException || (OperatingSystem.IsWindows() && exception is PlatformNotSupportedException))
-        {
-            // The point is not on the curve. Windows (CNG) reports a point that fails validation as PlatformNotSupportedException
-            // ("the specified curve or its parameters are not valid for this platform") instead of CryptographicException. The
-            // curve itself is good here, because the recipient's own key was exported on it.
-            return null;
-        }
-    }
-
-    /// <summary>Gets the certificate's ECDH private key.</summary>
-    /// <param name="certificate">The certificate.</param>
-    /// <returns>The key, or <see langword="null"/> when the certificate's key is not an elliptic curve key usable for ECDH.</returns>
-    private static ECDiffieHellman? PrivateKey(X509Certificate2 certificate)
-    {
-        try
-        {
-            return certificate.GetECDiffieHellmanPrivateKey();
-        }
-        catch (CryptographicException)
-        {
-            // The provider holds the key but cannot use it for key agreement.
-            return null;
-        }
     }
 }

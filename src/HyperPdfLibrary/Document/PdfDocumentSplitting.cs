@@ -24,7 +24,8 @@ public static class PdfDocumentSplitting
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pagesPerPart);
-        var parts = new PdfSplitPart[(document.PageCount + pagesPerPart - 1) / pagesPerPart];
+        var partCount = ((long)document.PageCount + pagesPerPart - 1) / pagesPerPart;
+        var parts = new PdfSplitPart[partCount];
         for (var i = 0; i < parts.Length; i++)
         {
             var first = i * pagesPerPart;
@@ -123,7 +124,7 @@ public static class PdfDocumentSplitting
         ArgumentNullException.ThrowIfNull(part);
         ArgumentOutOfRangeException.ThrowIfNegative(part.FirstPage);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(part.PageCount);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(part.FirstPage + part.PageCount, document.PageCount, nameof(part));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(part.PageCount, document.PageCount - part.FirstPage, nameof(part));
         var pages = new int[part.PageCount];
         for (var i = 0; i < pages.Length; i++)
         {

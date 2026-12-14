@@ -77,9 +77,9 @@ internal static class PdfValueEquality
         {
             PdfKind.Reference => left.AsReference().Number == right.AsReference().Number,
             PdfKind.String => left.AsStringBytes().SequenceEqual(right.AsStringBytes()),
-            PdfKind.Array => ArraysEqual(left.AsArray()!, right.AsArray()!, depth),
-            PdfKind.Dictionary => DictionariesEqual(left.AsDictionary()!, right.AsDictionary()!, depth),
-            PdfKind.Stream => StreamsEqual(left.AsStream()!, right.AsStream()!, depth),
+            PdfKind.Array => ArraysEqual(left.RequireArray(), right.RequireArray(), depth),
+            PdfKind.Dictionary => DictionariesEqual(left.RequireDictionary(), right.RequireDictionary(), depth),
+            PdfKind.Stream => StreamsEqual(left.RequireStream(), right.RequireStream(), depth),
             _ => false,
         };
     }
@@ -136,8 +136,7 @@ internal static class PdfValueEquality
     /// <param name="depth">The nesting depth.</param>
     /// <returns><see langword="true"/> when they hold the same content.</returns>
     private static bool StreamsEqual(PdfStream left, PdfStream right, int depth) =>
-        ReferenceEquals(left, right)
-        || (left.IsEncrypted == right.IsEncrypted && RawDataEqual(left, right) && DictionariesEqual(left.Dictionary, right.Dictionary, depth + 1));
+        left.IsEncrypted == right.IsEncrypted && RawDataEqual(left, right) && DictionariesEqual(left.Dictionary, right.Dictionary, depth + 1);
 
     /// <summary>Compares the encoded data of two streams.</summary>
     /// <param name="left">The first stream.</param>

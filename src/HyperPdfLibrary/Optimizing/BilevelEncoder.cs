@@ -68,7 +68,7 @@ internal static class BilevelEncoder
         target[..(stride * height)].Clear();
         for (var y = 0; y < height; y++)
         {
-            PackRow(samples.Slice(y * width, width), target.Slice(y * stride, stride));
+            PackRow(samples.Slice(y * width, width), target.Slice(y * stride, stride), Vector128.IsHardwareAccelerated);
         }
 
         packed.Advance(stride * height);
@@ -85,7 +85,7 @@ internal static class BilevelEncoder
         var target = samples.GetSpan(width * height);
         for (var y = 0; y < height; y++)
         {
-            UnpackRow(rows.Slice(y * stride, stride), target.Slice(y * width, width));
+            UnpackRow(rows.Slice(y * stride, stride), target.Slice(y * width, width), Vector128.IsHardwareAccelerated);
         }
 
         samples.Advance(width * height);
@@ -163,6 +163,55 @@ internal static class BilevelEncoder
         return copy;
     }
 
+    /// <summary>Packs one row. A sample is white when its top bit is set, so the top bits of 16 samples are the mask of 16 pixels once the first eight are put in reverse order.</summary>
+    /// <param name="row">The samples of the row.</param>
+    /// <param name="line">The cleared bytes of the packed row.</param>
+    /// <param name="accelerated">Whether to pack complete groups of pixels with vector operations.</param>
+    internal static void PackRow(ReadOnlySpan<byte> row, Span<byte> line, bool accelerated)
+    {
+        var x = 0;
+        if (accelerated)
+        {
+            for (; x + Vector128<byte>.Count <= row.Length; x += Vector128<byte>.Count)
+            {
+                // Pixel 0 is the top bit of its byte, so each group of eight lanes is reversed before the top bits are gathered.
+                var reversed = Vector128.Shuffle(Vector128.Create(row.Slice(x, Vector128<byte>.Count)), ReverseEachEight);
+                BinaryPrimitives.WriteUInt16LittleEndian(line[(x >> ByteShift)..], (ushort)reversed.ExtractMostSignificantBits());
+            }
+        }
+
+        for (; x < row.Length; x++)
+        {
+            if (row[x] >= WhiteFrom)
+            {
+                line[x >> ByteShift] |= (byte)(1 << (BitMask - (x & BitMask)));
+            }
+        }
+    }
+
+    /// <summary>Unpacks one row, 16 pixels from each pair of bytes: each byte is spread over eight lanes and each lane keeps only its own bit.</summary>
+    /// <param name="line">The packed row.</param>
+    /// <param name="row">Receives one byte a pixel.</param>
+    /// <param name="accelerated">Whether to unpack complete groups of pixels with vector operations.</param>
+    internal static void UnpackRow(ReadOnlySpan<byte> line, Span<byte> row, bool accelerated)
+    {
+        var x = 0;
+        if (accelerated)
+        {
+            for (; x + Vector128<byte>.Count <= row.Length; x += Vector128<byte>.Count)
+            {
+                var pair = Vector128.CreateScalar(BinaryPrimitives.ReadUInt16LittleEndian(line[(x >> ByteShift)..])).AsByte();
+                var bits = Vector128.Shuffle(pair, SpreadTwoBytes) & EachPixelsBit;
+                Vector128.Equals(bits, EachPixelsBit).CopyTo(row[x..]);
+            }
+        }
+
+        for (; x < row.Length; x++)
+        {
+            row[x] = (line[x >> ByteShift] & (1 << (BitMask - (x & BitMask)))) != 0 ? White : (byte)0;
+        }
+    }
+
     /// <summary>Encodes Group 4 and compares it with the Flate size.</summary>
     /// <param name="rows">The packed rows.</param>
     /// <param name="size">The image dimensions.</param>
@@ -228,52 +277,5 @@ internal static class BilevelEncoder
         }
 
         return count;
-    }
-
-    /// <summary>Packs one row. A sample is white when its top bit is set, so the top bits of 16 samples are the mask of 16 pixels once the first eight are put in reverse order.</summary>
-    /// <param name="row">The samples of the row.</param>
-    /// <param name="line">The cleared bytes of the packed row.</param>
-    private static void PackRow(ReadOnlySpan<byte> row, Span<byte> line)
-    {
-        var x = 0;
-        if (Vector128.IsHardwareAccelerated)
-        {
-            for (; x + Vector128<byte>.Count <= row.Length; x += Vector128<byte>.Count)
-            {
-                // Pixel 0 is the top bit of its byte, so each group of eight lanes is reversed before the top bits are gathered.
-                var reversed = Vector128.Shuffle(Vector128.Create(row.Slice(x, Vector128<byte>.Count)), ReverseEachEight);
-                BinaryPrimitives.WriteUInt16LittleEndian(line[(x >> ByteShift)..], (ushort)reversed.ExtractMostSignificantBits());
-            }
-        }
-
-        for (; x < row.Length; x++)
-        {
-            if (row[x] >= WhiteFrom)
-            {
-                line[x >> ByteShift] |= (byte)(1 << (BitMask - (x & BitMask)));
-            }
-        }
-    }
-
-    /// <summary>Unpacks one row, 16 pixels from each pair of bytes: each byte is spread over eight lanes and each lane keeps only its own bit.</summary>
-    /// <param name="line">The packed row.</param>
-    /// <param name="row">Receives one byte a pixel.</param>
-    private static void UnpackRow(ReadOnlySpan<byte> line, Span<byte> row)
-    {
-        var x = 0;
-        if (Vector128.IsHardwareAccelerated)
-        {
-            for (; x + Vector128<byte>.Count <= row.Length; x += Vector128<byte>.Count)
-            {
-                var pair = Vector128.CreateScalar(BinaryPrimitives.ReadUInt16LittleEndian(line[(x >> ByteShift)..])).AsByte();
-                var bits = Vector128.Shuffle(pair, SpreadTwoBytes) & EachPixelsBit;
-                Vector128.Equals(bits, EachPixelsBit).CopyTo(row[x..]);
-            }
-        }
-
-        for (; x < row.Length; x++)
-        {
-            row[x] = (line[x >> ByteShift] & (1 << (BitMask - (x & BitMask)))) != 0 ? White : (byte)0;
-        }
     }
 }

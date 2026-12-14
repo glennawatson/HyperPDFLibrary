@@ -65,6 +65,9 @@ internal sealed class PdfOpenContext(
     {
     }
 
+    /// <summary>Gets the most forms, patterns and Type 3 glyph procedures one run of content draws.</summary>
+    internal int MaximumNestedDraws { get; init; } = PdfLimits.MaxNestedDraws;
+
     /// <summary>Gets a value indicating whether recovery from a damaged structure is allowed.</summary>
     internal bool Recovery => recovery;
 
@@ -101,7 +104,11 @@ internal sealed class PdfOpenContext(
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaxDecompressedBytes);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(options.MaxDecompressedBytes, PdfLimits.MaxDecodedLength);
-        return new(options.Diagnostics, options.DrawingServices, options.Recovery, options.IgnoreXrefStreams, options.MaxDecompressedBytes, cancellationToken);
+        ArgumentOutOfRangeException.ThrowIfNegative(options.MaximumNestedDraws);
+        return new(options.Diagnostics, options.DrawingServices, options.Recovery, options.IgnoreXrefStreams, options.MaxDecompressedBytes, cancellationToken)
+        {
+            MaximumNestedDraws = options.MaximumNestedDraws,
+        };
     }
 
     /// <summary>Throws when the open was cancelled.</summary>
@@ -158,6 +165,14 @@ internal sealed class PdfOpenContext(
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void ThrowIfCancelled() => _cancellationToken.ThrowIfCancellationRequested();
 
+    /// <summary>Creates the log's lock once.</summary>
+    /// <returns>The lock.</returns>
+    internal Lock CreateGate()
+    {
+        var created = new Lock();
+        return Interlocked.CompareExchange(ref _gate, created, null) ?? created;
+    }
+
     /// <summary>Logs a diagnostic when it is new, then passes it to the sink.</summary>
     /// <param name="diagnostic">The diagnostic.</param>
     private void Add(PdfDiagnostic diagnostic)
@@ -180,14 +195,6 @@ internal sealed class PdfOpenContext(
         }
 
         _sink?.Invoke(diagnostic);
-    }
-
-    /// <summary>Creates the log's lock once.</summary>
-    /// <returns>The lock.</returns>
-    private Lock CreateGate()
-    {
-        var created = new Lock();
-        return Interlocked.CompareExchange(ref _gate, created, null) ?? created;
     }
 
     /// <summary>Creates empty drawing services once, for a document opened without any.</summary>

@@ -46,6 +46,28 @@ internal static class AesGcmCipher
     /// <returns><see langword="true"/> when the key may still be used, so this encryption is within <see cref="MaxEncryptions"/>.</returns>
     internal static bool TryCountEncryption(ref long counter) => Interlocked.Increment(ref counter) <= MaxEncryptions;
 
+    /// <summary>Refuses a value too large to encrypt under one IV.</summary>
+    /// <param name="length">The plain text length in bytes.</param>
+    /// <exception cref="PdfException">The value is over <see cref="MaxPlainLength"/>.</exception>
+    internal static void RequireWithinSizeLimit(long length)
+    {
+        if (!IsWithinSizeLimit(length))
+        {
+            throw new PdfException(PdfError.Security, "A string or stream is too large to encrypt with AES-GCM; it must be split into smaller objects.");
+        }
+    }
+
+    /// <summary>Counts one encryption against the key's limit, and refuses it when the key is used up.</summary>
+    /// <param name="counter">The encryptions done so far with the key.</param>
+    /// <exception cref="PdfException">The key has already encrypted <see cref="MaxEncryptions"/> values.</exception>
+    internal static void RequireEncryptionBudget(ref long counter)
+    {
+        if (!TryCountEncryption(ref counter))
+        {
+            throw new PdfException(PdfError.Security, "The AES-GCM key has encrypted as many objects as the standard allows; save the document with a new key.");
+        }
+    }
+
     /// <summary>Authenticates and decrypts a protected value. Nothing is returned for a value that fails authentication.</summary>
     /// <param name="gcm">The cipher keyed with the crypt filter key.</param>
     /// <param name="data">The IV, cipher text and tag.</param>

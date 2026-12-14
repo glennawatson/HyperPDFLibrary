@@ -37,8 +37,10 @@ internal static class PdfWatermarkForms
 
         foreach (var level in (ReadOnlySpan<float>)[style.Red, style.Green, style.Blue])
         {
-            ArgumentOutOfRangeException.ThrowIfNegative(level);
-            ArgumentOutOfRangeException.ThrowIfGreaterThan(level, 1F);
+            if (level is not (>= 0 and <= 1))
+            {
+                throw new ArgumentOutOfRangeException(nameof(style), level, "Colour levels must be between zero and one.");
+            }
         }
     }
 
@@ -47,8 +49,11 @@ internal static class PdfWatermarkForms
     /// <exception cref="ArgumentOutOfRangeException">A number is out of range.</exception>
     internal static void ValidateOptions(PdfWatermarkOptions options)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.Opacity);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(options.Opacity, 1F);
+        if (options.Opacity is not (> 0 and <= 1))
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), options.Opacity, "Opacity must be positive and at most one.");
+        }
+
         ArgumentOutOfRangeException.ThrowIfNegative(options.Margin);
         if (!float.IsFinite(options.RotationDegrees) || !float.IsFinite(options.Margin))
         {

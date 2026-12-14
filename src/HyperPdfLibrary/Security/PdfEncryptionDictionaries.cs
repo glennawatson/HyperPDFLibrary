@@ -57,9 +57,9 @@ internal static class PdfEncryptionDictionaries
         dictionary.Set(KnownName.U, PdfValue.FromString(entries.User));
         if (modern)
         {
-            dictionary.Set(KnownName.OE, PdfValue.FromString(entries.OwnerKey!));
-            dictionary.Set(KnownName.UE, PdfValue.FromString(entries.UserKey!));
-            dictionary.Set(KnownName.Perms, PdfValue.FromString(entries.Perms!));
+            dictionary.Set(KnownName.OE, PdfValue.FromString(Required.Value(entries.OwnerKey)));
+            dictionary.Set(KnownName.UE, PdfValue.FromString(Required.Value(entries.UserKey)));
+            dictionary.Set(KnownName.Perms, PdfValue.FromString(Required.Value(entries.Perms)));
         }
 
         dictionary.Set(KnownName.P, PdfValue.FromInteger(entries.Permissions));

@@ -108,7 +108,7 @@ internal sealed class ImageCache
     /// <exception cref="ObjectDisposedException">The document has been disposed.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal ImageEntry? Acquire<TState>(PdfStream stream, TState state, Func<PdfStream, TState, ImageEntry?> decode) =>
-        Acquire(new(stream, 0), (Decode: decode, State: state), static (key, value) => value.Decode(key.Stream, value.State), CancellationToken.None);
+        Acquire(stream, state, decode, CancellationToken.None);
 
     /// <summary>Gets one resolution of an image, decoding it when needed.</summary>
     /// <typeparam name="TState">The decoder state type.</typeparam>
@@ -253,7 +253,7 @@ internal sealed class ImageCache
     /// <param name="leader">Receives whether the caller must decode the stream and complete the returned decode.</param>
     /// <returns>Null when the stream has a cached result; otherwise the decode in progress, which the caller leads or waits for.</returns>
     /// <exception cref="ObjectDisposedException">The document has been disposed.</exception>
-    private ImageDecode? Begin(in ImageKey key, out ImageEntry? entry, out bool leader)
+    internal ImageDecode? Begin(in ImageKey key, out ImageEntry? entry, out bool leader)
     {
         lock (_gate)
         {
@@ -283,7 +283,7 @@ internal sealed class ImageCache
     /// <param name="decode">Decodes the stream; may return null.</param>
     /// <param name="pending">The decode this caller registered in <see cref="Begin"/>.</param>
     /// <returns>The entry, already acquired; null when the image cannot be decoded.</returns>
-    private ImageEntry? Lead<TState>(in ImageKey key, TState state, Func<ImageKey, TState, ImageEntry?> decode, ImageDecode pending)
+    internal ImageEntry? Lead<TState>(in ImageKey key, TState state, Func<ImageKey, TState, ImageEntry?> decode, ImageDecode pending)
     {
         try
         {
@@ -373,7 +373,7 @@ internal sealed class ImageCache
     {
         if (_map.TryGetValue(key, out entry))
         {
-            if (entry.IsLinked && entry != _newest)
+            if (entry != _newest)
             {
                 Unlink(entry);
                 LinkNewest(entry);
@@ -391,15 +391,12 @@ internal sealed class ImageCache
     /// <param name="keep">An entry that stays even when it alone is over the limit, or null.</param>
     private void EvictLocked(ImageEntry? keep)
     {
-        while (_bytes > _capacity && _oldest is { } entry && entry != keep)
+        while (_bytes > _capacity && _oldest != keep)
         {
+            var entry = Required.Value(_oldest);
             Unlink(entry);
             _bytes -= entry.Bytes;
-            if (entry.Key is { } key)
-            {
-                _ = _map.Remove(key);
-            }
-
+            _ = _map.Remove(entry.Key);
             entry.Evict();
         }
     }
@@ -417,7 +414,6 @@ internal sealed class ImageCache
 
         _newest = entry;
         _oldest ??= entry;
-        entry.IsLinked = true;
     }
 
     /// <summary>Takes an entry out of the list. The caller holds the lock.</summary>
@@ -444,7 +440,6 @@ internal sealed class ImageCache
 
         entry.Newer = null;
         entry.Older = null;
-        entry.IsLinked = false;
     }
 
     /// <summary>The stream decoder and its explicitly supplied state.</summary>

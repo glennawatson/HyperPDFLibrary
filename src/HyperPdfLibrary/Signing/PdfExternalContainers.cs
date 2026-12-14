@@ -23,7 +23,7 @@ internal static class PdfExternalContainers
         {
             var cms = new SignedCms();
             cms.Decode(container);
-            return cms.SignerInfos.Count == 0 ? throw Damaged(null) : cms.SignerInfos[0].GetSignature();
+            return FirstSigner(cms).GetSignature();
         }
         catch (CryptographicException exception)
         {
@@ -42,7 +42,7 @@ internal static class PdfExternalContainers
         {
             var cms = new SignedCms();
             cms.Decode(container);
-            cms.SignerInfos[0].AddUnsignedAttribute(new(TimestampTokenOid, token));
+            FirstSigner(cms).AddUnsignedAttribute(new(TimestampTokenOid, token));
             return cms.Encode();
         }
         catch (CryptographicException exception)
@@ -50,6 +50,12 @@ internal static class PdfExternalContainers
             throw Damaged(exception);
         }
     }
+
+    /// <summary>Reads the signer shared by the signature value and its unsigned timestamp attribute.</summary>
+    /// <param name="cms">The decoded container.</param>
+    /// <returns>Its first signer.</returns>
+    /// <exception cref="PdfException">The container carries certificates but no signers.</exception>
+    private static SignerInfo FirstSigner(SignedCms cms) => cms.SignerInfos.Count == 0 ? throw Damaged(null) : cms.SignerInfos[0];
 
     /// <summary>Makes the exception for a container that cannot be read.</summary>
     /// <param name="inner">The cause, or <see langword="null"/>.</param>

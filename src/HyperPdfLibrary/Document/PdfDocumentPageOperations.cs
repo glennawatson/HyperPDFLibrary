@@ -178,7 +178,7 @@ document,
 "Insert pages",
 PdfChangeKinds.PageChanges,
 new PageEdit(document, sourcePages, index, source, cancellationToken) { Report = report },
-static (transaction, edit) => PdfDocumentPageOperations.InsertCore(edit.Document, transaction, edit.Value, edit.Source!, edit.Pages, edit.Report, edit.CancellationToken));
+static (transaction, edit) => PdfDocumentPageOperations.InsertCore(edit.Document, transaction, edit.Value, Required.Value(edit.Source), edit.Pages, edit.Report, edit.CancellationToken));
     }
 
     /// <summary>Writes some pages as a new document, keeping their content, resources, boxes, rotation and annotations.</summary>
@@ -232,6 +232,38 @@ static (transaction, edit) => PdfDocumentPageOperations.InsertCore(edit.Document
     /// <returns>The copy.</returns>
     internal static PdfDictionary CloneForEdit(PdfEditTransaction transaction, PdfPage page) =>
         page.Id.IsValid ? transaction.CloneDictionary(page.Id) ?? page.Dictionary.Clone() : page.Dictionary.Clone();
+
+    /// <summary>
+    /// Gives every page written directly in the page tree an object of its own, so that it can be changed and referred to.
+    /// The specification asks for this (ISO 32000-2 §7.7.3.2); a file that does otherwise is read, and written correctly.
+    /// </summary>
+    /// <param name="document">The document.</param>
+    internal static void MakePagesIndirect(PdfDocument document)
+    {
+        var slots = PdfDocumentPageOperations.CurrentSlots(document);
+        if (slots.TrueForAll(static slot => slot.Kid.IsReference))
+        {
+            return;
+        }
+
+        PdfDocumentEditing.RunEdit(
+            document,
+            "Number pages",
+            PdfChangeKinds.PageChanges,
+            new NumberingEdit(document, slots),
+            static (transaction, edit) =>
+            {
+                for (var i = 0; i < edit.Slots.Count; i++)
+                {
+                    if (!edit.Slots[i].Kid.IsReference)
+                    {
+                        edit.Slots[i] = edit.Slots[i] with { Kid = PdfValue.FromReference(transaction.Add(edit.Slots[i].Kid)) };
+                    }
+                }
+
+                PdfDocumentPageOperations.WritePages(edit.Document, transaction, CollectionsMarshal.AsSpan(edit.Slots));
+            });
+    }
 
     /// <summary>Stores an edited copy of a page's dictionary; a direct page is kept for <see cref="FinishEdited"/>.</summary>
     /// <param name="document">The document.</param>
@@ -370,7 +402,7 @@ static (transaction, edit) => PdfDocumentPageOperations.InsertCore(edit.Document
         var slots = new List<PdfPageSlot>(entries.Length);
         for (var i = 0; i < entries.Length; i++)
         {
-            slots.Add(new(entries[i].Id.IsValid ? PdfValue.FromReference(entries[i].Id) : PdfValue.FromDictionary(entries[i].Direct!), i));
+            slots.Add(new(entries[i].Id.IsValid ? PdfValue.FromReference(entries[i].Id) : PdfValue.FromDictionary(Required.Value(entries[i].Direct)), i));
         }
 
         return slots;
@@ -404,13 +436,21 @@ static (transaction, edit) => PdfDocumentPageOperations.InsertCore(edit.Document
     private static void CropCore(CropEdit edit, PdfEditTransaction transaction)
     {
         var document = edit.Document;
-        List<PdfPageSlot>? direct = null;
+        var boxes = new Dictionary<PdfPage, PdfRectangle>();
         foreach (var index in PdfDocumentPageOperations.UniquePages(edit.Pages, false))
         {
             var page = PdfDocumentPages.GetPage(document, index);
-            var copy = PdfDocumentPageOperations.CloneForEdit(transaction, page);
-            copy.Set(KnownName.CropBox, PdfValue.FromArray(edit.Margins.ApplyTo(page).ToArray(document.Objects)));
-            PdfDocumentPageOperations.StoreEdited(document, transaction, page, copy, ref direct);
+            var box = edit.Margins.ApplyTo(page);
+            PdfDocumentPageBoxes.Validate(document, box);
+            boxes.Add(page, box);
+        }
+
+        List<PdfPageSlot>? direct = null;
+        foreach (var entry in boxes)
+        {
+            var copy = PdfDocumentPageOperations.CloneForEdit(transaction, entry.Key);
+            copy.Set(KnownName.CropBox, PdfValue.FromArray(entry.Value.ToArray(document.Objects)));
+            PdfDocumentPageOperations.StoreEdited(document, transaction, entry.Key, copy, ref direct);
         }
 
         PdfDocumentPageOperations.FinishEdited(document, transaction, direct);
@@ -492,7 +532,7 @@ static (transaction, edit) => PdfDocumentPageOperations.InsertCore(edit.Document
     /// <summary>
     /// Moves pages by taking each out of its node and putting them all in the node at the destination, changing only those
     /// nodes and the page counts above them. It does not apply when the document has page labels, a page is direct, or a
-    /// node passes attributes down to its kids; the tree is then written again whole.
+    /// node passes attributes down to its kids, or the root has no room; the tree is then written again whole.
     /// </summary>
     /// <param name="document">The document.</param>
     /// <param name="transaction">The transaction.</param>
@@ -508,16 +548,11 @@ static (transaction, edit) => PdfDocumentPageOperations.InsertCore(edit.Document
             return false;
         }
 
+        // A tree that can be moved in place refers to every page, so each moved page has an object of its own.
         var kids = new PdfValue[pages.Length];
         for (var i = 0; i < kids.Length; i++)
         {
-            var id = set.Entries[pages[i]].Id;
-            if (!id.IsValid)
-            {
-                return false;
-            }
-
-            kids[i] = PdfValue.FromReference(id);
+            kids[i] = PdfValue.FromReference(set.Entries[pages[i]].Id);
         }
 
         // Taking the highest page first keeps the lower indexes where the tree has them.
@@ -525,10 +560,8 @@ static (transaction, edit) => PdfDocumentPageOperations.InsertCore(edit.Document
         Array.Sort(order);
         for (var i = order.Length - 1; i >= 0; i--)
         {
-            if (!PdfPageTreeEditor.Remove(transaction, store, order[i]))
-            {
-                return false;
-            }
+            // Every index is a page of the sound tree, so the removal finds it.
+            _ = PdfPageTreeEditor.Remove(transaction, store, order[i]);
         }
 
         // The pages are all still in the set, so a tree that cannot take them in place is written again from the set.
@@ -558,7 +591,7 @@ static (transaction, edit) => PdfDocumentPageOperations.InsertCore(edit.Document
             {
                 var index = order[position];
                 var entry = entries[index];
-                result[position] = new(entry.Id.IsValid ? PdfValue.FromReference(entry.Id) : PdfValue.FromDictionary(entry.Direct!), index);
+                result[position] = new(entry.Id.IsValid ? PdfValue.FromReference(entry.Id) : PdfValue.FromDictionary(Required.Value(entry.Direct)), index);
             }
 
             PdfDocumentPageOperations.WritePages(document, transaction, result);
@@ -611,7 +644,7 @@ static (transaction, edit) => PdfDocumentPageOperations.InsertCore(edit.Document
         for (var i = 0; i < ids.Length; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            annotations[i] = carrier.PrepareAnnotations(pages[i], PdfAnnotationFilter.All, report);
+            annotations[i] = carrier.PrepareAnnotations(pages[i], report);
         }
 
         var structParents = PdfDocumentPageOperations.ImportStructure(document, transaction, importer, source, sourcePages, ids);
@@ -655,7 +688,7 @@ static (transaction, edit) => PdfDocumentPageOperations.InsertCore(edit.Document
         return copy;
     }
 
-    /// <summary>Stores the copied pages and puts them in the page tree: in place when the copies hold what the nodes above them would otherwise pass down.</summary>
+    /// <summary>Stores the copied pages, giving them the node that takes them when the page tree has room in place.</summary>
     /// <param name="document">The document.</param>
     /// <param name="transaction">The transaction.</param>
     /// <param name="set">The document's pages before the insertion.</param>
@@ -665,13 +698,8 @@ static (transaction, edit) => PdfDocumentPageOperations.InsertCore(edit.Document
     /// <returns>The path to the node that takes the copies, which the caller disposes, or <see langword="null"/> when the tree has to be written again.</returns>
     private static PageTreePath? StoreCopies(PdfDocument document, PdfEditTransaction transaction, PdfPageSet set, int index, PdfObjectId[] ids, PdfDictionary[] copies)
     {
-        var located = PdfPageTreeEditor.Locate(document.Objects, set, index, ids.Length);
-        var place = located is not null && PdfPageTreeEditor.KeepsAttributes(located, copies) ? located : null;
-        if (place is null)
-        {
-            located?.Dispose();
-        }
-
+        // Each copy holds every attribute a node can pass down, so it can go under any node.
+        var place = PdfPageTreeEditor.Locate(document.Objects, set, index, ids.Length);
         for (var i = 0; i < ids.Length; i++)
         {
             if (place is not null)

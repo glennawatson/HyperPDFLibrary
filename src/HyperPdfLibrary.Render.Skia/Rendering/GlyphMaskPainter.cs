@@ -96,7 +96,7 @@ internal sealed class GlyphMaskPainter : IDisposable
 
         if (mask is not null)
         {
-            Draw(canvas, deviceInverse, mask, placement, style, edges);
+            Draw(canvas, deviceInverse, mask, placement, style);
         }
 
         return true;
@@ -142,8 +142,7 @@ internal sealed class GlyphMaskPainter : IDisposable
     /// <param name="mask">The mask.</param>
     /// <param name="placement">Where the glyph's origin falls.</param>
     /// <param name="style">The colour and blend.</param>
-    /// <param name="edges">How the mask's edges were made.</param>
-    private void Draw(SKCanvas canvas, SKMatrix deviceInverse, GlyphMask mask, in GlyphMaskPlacement placement, in GlyphMaskStyle style, GlyphMaskEdges edges)
+    private void Draw(SKCanvas canvas, SKMatrix deviceInverse, GlyphMask mask, in GlyphMaskPlacement placement, in GlyphMaskStyle style)
     {
         if (!_matrixKnown || !ReferenceEquals(_matrixCanvas, canvas) || _matrix != deviceInverse)
         {
@@ -153,11 +152,11 @@ internal sealed class GlyphMaskPainter : IDisposable
             _matrixKnown = true;
         }
 
-        var x = placement.OriginX + mask.Left;
-        var y = placement.OriginY + mask.Top;
+        var x = (float)placement.OriginX + mask.Left;
+        var y = (float)placement.OriginY + mask.Top;
         var area = new SKRect(x, y, x + mask.Width, y + mask.Height);
         var sampling = default(SKSamplingOptions);
-        if (edges != GlyphMaskEdges.Lcd || mask.Cut is not { } cut)
+        if (mask.Cut is not { } cut)
         {
             // Only this painter touches its paint, so a run of one colour and blend keeps the paint as it is.
             if (!_paintKnown || _paintColor != style.Color || _paintBlend != style.Blend)

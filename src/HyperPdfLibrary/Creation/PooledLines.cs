@@ -4,6 +4,7 @@
 
 using System.Buffers;
 using System.Diagnostics;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Creation;
 
@@ -34,7 +35,7 @@ internal ref struct PooledLines : ILineSink
         get
         {
             ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)index, (uint)Count);
-            return _items![index];
+            return Required.Value(_items)[index];
         }
     }
 
@@ -46,7 +47,7 @@ internal ref struct PooledLines : ILineSink
             Grow();
         }
 
-        _items![Count] = line;
+        Required.Value(_items)[Count] = line;
         Count++;
     }
 

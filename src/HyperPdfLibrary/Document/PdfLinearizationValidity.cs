@@ -47,7 +47,7 @@ internal static class PdfLinearizationValidity
     /// <param name="store">The opened file.</param>
     /// <param name="offset">The declared /T.</param>
     /// <returns>Whether /T points to the main cross-reference entries.</returns>
-    private static bool HasMainXref(PdfObjectStore store, long offset)
+    internal static bool HasMainXref(PdfObjectStore store, long offset)
     {
         using var entry = store.Source.Lease(offset, (int)Math.Min(store.Source.Length - offset, FreeXrefEntry.Length + MaxXrefWhitespace));
         var bytes = entry.Span;

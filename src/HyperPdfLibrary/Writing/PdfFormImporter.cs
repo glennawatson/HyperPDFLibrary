@@ -254,10 +254,12 @@ internal sealed class PdfFormImporter
     private void CollectFlattened(PdfPage page, PdfAnnotationFilter filter, List<FlattenedAnnotation> output)
     {
         var source = filter == PdfAnnotationFilter.None ? null : page.Dictionary.GetArray(KnownName.Annots);
+        var existing = page.Resources?.GetDictionary(KnownName.XObject);
+        var next = 0;
         for (var i = 0; source is not null && i < source.Count; i++)
         {
             if (source.GetDictionary(i) is { } annotation && PdfPageImporter.Passes(annotation, filter) && IsPrintable(annotation)
-                && TryFlatten(annotation, output.Count, out var flattened))
+                && TryFlatten(annotation, existing, ref next, out var flattened))
             {
                 output.Add(flattened);
             }
@@ -266,10 +268,11 @@ internal sealed class PdfFormImporter
 
     /// <summary>Works out how an annotation's appearance is drawn into its rectangle.</summary>
     /// <param name="annotation">The annotation.</param>
-    /// <param name="index">The annotation's position among those flattened, for its resource name.</param>
+    /// <param name="existing">XObjects the page content already draws.</param>
+    /// <param name="next">The next candidate resource number.</param>
     /// <param name="flattened">The appearance, name and transform.</param>
     /// <returns><see langword="true"/> when the annotation has a usable appearance.</returns>
-    private bool TryFlatten(PdfDictionary annotation, int index, out FlattenedAnnotation flattened)
+    private bool TryFlatten(PdfDictionary annotation, PdfDictionary? existing, ref int next, out FlattenedAnnotation flattened)
     {
         flattened = default;
         if (GetAppearance(annotation, out var raw) is not { } stream
@@ -289,9 +292,25 @@ internal sealed class PdfFormImporter
         var scaleX = rect.Width / bounds.Width;
         var scaleY = rect.Height / bounds.Height;
         var transform = new Matrix3x2(scaleX, 0, 0, scaleY, rect.Left - (bounds.Left * scaleX), rect.Bottom - (bounds.Bottom * scaleY));
-        var name = _sink.TargetNames.Intern(string.Create(CultureInfo.InvariantCulture, $"{AnnotationFormPrefix}{index}"));
-        flattened = new(name, form, transform);
+        flattened = new(NextName(existing, ref next), form, transform);
         return true;
+    }
+
+    /// <summary>Finds a form name that does not replace a resource used by the page itself.</summary>
+    /// <param name="existing">The source page's XObjects.</param>
+    /// <param name="next">The next candidate number, advanced past the chosen name.</param>
+    /// <returns>The resource name in the target's name table.</returns>
+    private PdfName NextName(PdfDictionary? existing, ref int next)
+    {
+        string spelling;
+        do
+        {
+            spelling = string.Create(CultureInfo.InvariantCulture, $"{AnnotationFormPrefix}{next}");
+            next++;
+        }
+        while (existing is not null && existing.ContainsKey(_sink.Source.Names.Intern(spelling)));
+
+        return _sink.TargetNames.Intern(spelling);
     }
 
     /// <summary>Builds a page's resources for its form, with the flattened annotations added to its XObjects.</summary>

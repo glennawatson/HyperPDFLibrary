@@ -11,10 +11,10 @@ namespace HyperPdfLibrary.Signing;
 /// <param name="FileKey">The file encryption key.</param>
 /// <param name="Salt">The 32-byte /KDFSalt of the encryption dictionary.</param>
 [DebuggerDisplay("PdfMacKeyMaterial")]
-internal sealed record PdfMacKeyMaterial(byte[] FileKey, byte[] Salt)
+internal sealed record PdfMacKeyMaterial(byte[] FileKey, byte[] Salt) : IDisposable
 {
     /// <summary>Zeroes the keys, once the last token that needs them is made.</summary>
-    internal void Wipe()
+    public void Dispose()
     {
         CryptographicOperations.ZeroMemory(FileKey);
         CryptographicOperations.ZeroMemory(Salt);

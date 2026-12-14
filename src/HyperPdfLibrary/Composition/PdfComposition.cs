@@ -13,6 +13,15 @@ namespace HyperPdfLibrary.Composition;
 [DebuggerDisplay("PdfComposition: {Sections.Count} sections")]
 public sealed record PdfComposition(PdfStyleSheet Styles, IReadOnlyList<PdfSection> Sections)
 {
+    /// <summary>The default most marks in one tab leader, enough to fill the widest page a PDF viewer shows.</summary>
+    private const int DefaultMaximumLeaderMarks = 10_000;
+
+    /// <summary>
+    /// Gets the most dots or dashes drawn in one tab leader; the default is 10,000. A tab on an enormously wide page, or in tiny
+    /// type, would otherwise ask for more marks than memory holds.
+    /// </summary>
+    public int MaximumLeaderMarks { get; init; } = DefaultMaximumLeaderMarks;
+
     /// <summary>Gets the document's title, which the <see cref="PdfFieldKind.Title"/> field shows.</summary>
     public string? Title { get; init; }
 

@@ -223,8 +223,38 @@ public sealed class CffProgramTests
     /// <summary>Parses the hand-assembled font.</summary>
     /// <returns>The program.</returns>
     /// <exception cref="InvalidOperationException">The font did not parse.</exception>
-    private static CffProgram Parse() =>
+    internal static CffProgram Parse() =>
         CffProgram.TryParse(BuildFont(), out var program) ? program : throw new InvalidOperationException("The test font did not parse.");
+
+    /// <summary>Builds a Top DICT whose offsets are all 32-bit, so its size does not depend on them.</summary>
+    /// <param name="charset">The charset offset.</param>
+    /// <param name="charStrings">The CharStrings offset.</param>
+    /// <param name="privateSize">The Private DICT size.</param>
+    /// <param name="privateOffset">The Private DICT offset.</param>
+    /// <returns>The DICT.</returns>
+    internal static byte[] TopDict(int charset, int charStrings, int privateSize, int privateOffset) =>
+        [.. Int(charset), CharsetOperator, .. Int(charStrings), CharStringsOperator, .. Int(privateSize), .. Int(privateOffset), PrivateOperator];
+
+    /// <summary>Builds an INDEX with one-byte offsets.</summary>
+    /// <param name="items">The objects.</param>
+    /// <returns>The INDEX.</returns>
+    internal static byte[] Index(params byte[][] items)
+    {
+        var output = new List<byte> { (byte)(items.Length >> ByteBits), (byte)items.Length, 1, 1 };
+        var offset = 1;
+        foreach (var item in items)
+        {
+            offset += item.Length;
+            output.Add((byte)offset);
+        }
+
+        foreach (var item in items)
+        {
+            output.AddRange(item);
+        }
+
+        return [.. output];
+    }
 
     /// <summary>Decodes a glyph's outline.</summary>
     /// <param name="program">The program.</param>
@@ -282,15 +312,6 @@ public sealed class CffProgramTests
     private static byte[] PrivateDict(int subrsOffset) =>
         [.. Int(DefaultWidth), DefaultWidthOperator, .. Int(NominalWidth), NominalWidthOperator, .. Int(subrsOffset), SubrsOperator];
 
-    /// <summary>Builds a Top DICT whose offsets are all 32-bit, so its size does not depend on them.</summary>
-    /// <param name="charset">The charset offset.</param>
-    /// <param name="charStrings">The CharStrings offset.</param>
-    /// <param name="privateSize">The Private DICT size.</param>
-    /// <param name="privateOffset">The Private DICT offset.</param>
-    /// <returns>The DICT.</returns>
-    private static byte[] TopDict(int charset, int charStrings, int privateSize, int privateOffset) =>
-        [.. Int(charset), CharsetOperator, .. Int(charStrings), CharStringsOperator, .. Int(privateSize), .. Int(privateOffset), PrivateOperator];
-
     /// <summary>Builds a format 0 charset.</summary>
     /// <param name="sids">The SID of each glyph after .notdef.</param>
     /// <returns>The charset.</returns>
@@ -314,27 +335,6 @@ public sealed class CffProgramTests
         bytes[0] = LongIntPrefix;
         BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(1), value);
         return bytes;
-    }
-
-    /// <summary>Builds an INDEX with one-byte offsets.</summary>
-    /// <param name="items">The objects.</param>
-    /// <returns>The INDEX.</returns>
-    private static byte[] Index(params byte[][] items)
-    {
-        var output = new List<byte> { (byte)(items.Length >> ByteBits), (byte)items.Length, 1, 1 };
-        var offset = 1;
-        foreach (var item in items)
-        {
-            offset += item.Length;
-            output.Add((byte)offset);
-        }
-
-        foreach (var item in items)
-        {
-            output.AddRange(item);
-        }
-
-        return [.. output];
     }
 
     /// <summary>Finds the SID of a standard string.</summary>

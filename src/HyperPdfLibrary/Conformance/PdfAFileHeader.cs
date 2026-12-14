@@ -53,7 +53,7 @@ internal static class PdfAFileHeader
     /// <summary>Checks the header line and the comment after it.</summary>
     /// <param name="context">The validation.</param>
     /// <param name="head">The file's first bytes.</param>
-    private static void CheckHeader(PdfAValidationContext context, ReadOnlySpan<byte> head)
+    internal static void CheckHeader(PdfAValidationContext context, ReadOnlySpan<byte> head)
     {
         var lineStart = FindHeaderLine(head);
         var lineEnd = lineStart < 0 ? 0 : LineEnd(head, lineStart);
@@ -67,6 +67,36 @@ internal static class PdfAFileHeader
         var commentStart = SkipLineEnd(head, lineEnd);
         var comment = head[commentStart..LineEnd(head, commentStart)];
         context.Require(lineStart >= 0 && IsBinaryComment(comment), PdfARule.HeaderBinaryComment, PdfAFileStructureRules.FileContext);
+    }
+
+    /// <summary>
+    /// Counts the bytes after the last <c>%%EOF</c>, less one line end, with veraPDF's arithmetic: the count is a signed
+    /// byte, and a file without the marker counts -1.
+    /// </summary>
+    /// <param name="tail">The file's last bytes.</param>
+    /// <returns>The count.</returns>
+    internal static sbyte DataAfterEnd(ReadOnlySpan<byte> tail)
+    {
+        var marker = LastMarker(tail);
+        if (marker < 0)
+        {
+            return -1;
+        }
+
+        var after = marker + EndMarker.Length;
+        var size = unchecked((sbyte)(tail.Length - marker - EndMarker.Length));
+        if (size <= 0)
+        {
+            return size;
+        }
+
+        if (tail[after] == PdfASyntaxCharacters.CarriageReturn)
+        {
+            var pair = after + 1 < tail.Length && tail[after + 1] == PdfASyntaxCharacters.LineFeed;
+            return unchecked((sbyte)(size - (pair ? PairLength : 1)));
+        }
+
+        return tail[after] == PdfASyntaxCharacters.LineFeed ? unchecked((sbyte)(size - 1)) : size;
     }
 
     /// <summary>
@@ -155,36 +185,6 @@ internal static class PdfAFileHeader
     /// <returns><see langword="true"/> when it is.</returns>
     private static bool IsBinaryComment(ReadOnlySpan<byte> comment) =>
         comment.Length >= CommentLength && comment[0] == '%' && comment[1..CommentLength].IndexOfAnyInRange((byte)0, TextByte) < 0;
-
-    /// <summary>
-    /// Counts the bytes after the last <c>%%EOF</c>, less one line end, with veraPDF's arithmetic: the count is a signed
-    /// byte, and a file without the marker counts -1.
-    /// </summary>
-    /// <param name="tail">The file's last bytes.</param>
-    /// <returns>The count.</returns>
-    private static sbyte DataAfterEnd(ReadOnlySpan<byte> tail)
-    {
-        var marker = LastMarker(tail);
-        if (marker < 0)
-        {
-            return -1;
-        }
-
-        var after = marker + EndMarker.Length;
-        var size = unchecked((sbyte)(tail.Length - marker - EndMarker.Length));
-        if (size <= 0)
-        {
-            return size;
-        }
-
-        if (tail[after] == PdfASyntaxCharacters.CarriageReturn)
-        {
-            var pair = after + 1 < tail.Length && tail[after + 1] == PdfASyntaxCharacters.LineFeed;
-            return unchecked((sbyte)(size - (pair ? PairLength : 1)));
-        }
-
-        return tail[after] == PdfASyntaxCharacters.LineFeed ? unchecked((sbyte)(size - 1)) : size;
-    }
 
     /// <summary>Finds the last end-of-file marker the way veraPDF scans for it, backwards from the end.</summary>
     /// <param name="tail">The file's last bytes.</param>

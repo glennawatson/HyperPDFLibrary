@@ -105,7 +105,7 @@ internal ref struct PdfLinearizationWalk : IDisposable
 
                 case PdfKind.Array:
                     {
-                        foreach (var item in next.AsArray()!.Items)
+                        foreach (var item in next.RequireArray().Items)
                         {
                             _pending.Push(item);
                         }
@@ -115,7 +115,7 @@ internal ref struct PdfLinearizationWalk : IDisposable
 
                 case PdfKind.Dictionary or PdfKind.Stream:
                     {
-                        PushDictionary(next.AsDictionary()!, next.Kind == PdfKind.Stream);
+                        PushDictionary(next.RequireDictionary(), next.Kind == PdfKind.Stream);
                         break;
                     }
 

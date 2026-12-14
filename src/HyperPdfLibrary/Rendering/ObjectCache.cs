@@ -105,7 +105,7 @@ internal sealed class ObjectCache<TKey, TValue>
     /// <returns><see langword="true"/> when the key is cached.</returns>
     private bool TryGet(TKey key, out TValue? value)
     {
-        if (_hasFirst && EqualityComparer<TKey>.Default.Equals(_firstKey!, key))
+        if (_hasFirst && EqualityComparer<TKey>.Default.Equals(_firstKey, key))
         {
             value = _firstValue;
             return true;

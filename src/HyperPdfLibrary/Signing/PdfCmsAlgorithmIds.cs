@@ -2,7 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using HyperPdf.Cms;
+using HyperPdfLibrary.Cms;
 using HyperPdfLibrary.Security;
 
 namespace HyperPdfLibrary.Signing;
@@ -91,12 +91,17 @@ internal static class PdfCmsAlgorithmIds
                 break;
             }
 
-            default:
+            case PdfSignatureAlgorithm.Ecdsa:
             {
                 writer.Begin(DerWriter.SequenceTag);
                 writer.WriteObjectIdentifier(EcdsaOid(digest));
                 writer.End();
                 break;
+            }
+
+            default:
+            {
+                throw new NotSupportedException("This signature algorithm has no object identifier.");
             }
         }
     }

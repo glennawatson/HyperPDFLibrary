@@ -90,13 +90,15 @@ internal static class TextClusters
     {
         var word = index >> WordShift;
         var bits = starts[word] & (uint.MaxValue >> (BitMask - (index & BitMask)));
-        while (bits == 0 && word > 0)
+
+        // Every nonempty text starts a cluster at bit zero.
+        while (bits == 0)
         {
             word--;
             bits = starts[word];
         }
 
-        return bits == 0 ? 0 : (word << WordShift) + BitOperations.Log2(bits);
+        return (word << WordShift) + BitOperations.Log2(bits);
     }
 
     /// <summary>Finds the end of the cluster that holds a character.</summary>

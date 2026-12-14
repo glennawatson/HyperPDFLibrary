@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using HyperPdfLibrary.IO;
 using HyperPdfLibrary.Objects;
 
@@ -125,7 +126,14 @@ public sealed class PdfEditTransaction : IDisposable
     /// <summary>Copies an object's dictionary for editing; nested values are shared, so copy them before changing them too.</summary>
     /// <param name="id">The object id.</param>
     /// <returns>The copy, or <see langword="null"/> when the object is not a dictionary.</returns>
-    public PdfDictionary? CloneDictionary(PdfObjectId id) => StoreReading.GetObject(_store, id) is { Kind: PdfKind.Dictionary } value ? value.AsDictionary()!.Clone() : null;
+    public PdfDictionary? CloneDictionary(PdfObjectId id) => StoreReading.GetObject(_store, id) is { Kind: PdfKind.Dictionary } value ? value.RequireDictionary().Clone() : null;
+
+    /// <summary>Makes an editable copy of a dictionary object that has to be there.</summary>
+    /// <param name="id">The object.</param>
+    /// <returns>The copy.</returns>
+    /// <exception cref="PdfException">The object is not a dictionary.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public PdfDictionary RequireClone(PdfObjectId id) => Required.Value(CloneDictionary(id));
 
     /// <summary>Sets or removes a trailer entry, such as /Info.</summary>
     /// <param name="key">The key.</param>
@@ -244,14 +252,9 @@ public sealed class PdfEditTransaction : IDisposable
     internal bool NeedsRecordLocked(int number) => _state == OpenState && !IsRecorded(number);
 
     /// <summary>Records an object's entry before its first change, while holding the store's lock.</summary>
-    /// <param name="state">The entry.</param>
+    /// <param name="state">The entry; <see cref="NeedsRecordLocked"/> returned true for it.</param>
     internal void RecordLocked(in PdfObjectState state)
     {
-        if (_state != OpenState || IsRecorded(state.Number))
-        {
-            return;
-        }
-
         var entries = PooledArrays.EnsureRoom(ref _before, _beforeCount, clear: true);
         var numbers = PooledArrays.EnsureRoom(ref _beforeNumbers, _beforeCount, clear: false);
         entries[_beforeCount] = state;

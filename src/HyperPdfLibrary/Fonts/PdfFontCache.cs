@@ -59,6 +59,16 @@ internal sealed class PdfFontCache
     /// <param name="factory">The document's font loader.</param>
     internal PdfFontCache(Func<PdfDictionary, PdfFont?>? factory) => _factory = factory;
 
+    /// <summary>Publishes a font or reuses a font with the same resource name published by another caller.</summary>
+    /// <param name="slot">The standard font slot in the document.</param>
+    /// <param name="made">The font built by this caller.</param>
+    /// <returns>The font for the requested name.</returns>
+    internal static FormFont PublishStandardFont(ref FormFont? slot, FormFont made)
+    {
+        var published = Interlocked.CompareExchange(ref slot, made, null);
+        return published is not null && string.Equals(published.Name, made.Name, StringComparison.Ordinal) ? published : made;
+    }
+
     /// <summary>Gets a font.</summary>
     /// <param name="dictionary">The font dictionary.</param>
     /// <returns>The font, or <see langword="null"/> when no factory is set or it cannot load the font.</returns>
@@ -118,8 +128,7 @@ internal sealed class PdfFontCache
         }
 
         var made = FormFont.MakeStandard(store, font, name, isFallback, this);
-        var published = Interlocked.CompareExchange(ref slots[slot], made, null);
-        return published is not null && string.Equals(published.Name, name, StringComparison.Ordinal) ? published : made;
+        return PublishStandardFont(ref slots[slot], made);
     }
 
     /// <summary>Rents encoded-text buffers from this document.</summary>

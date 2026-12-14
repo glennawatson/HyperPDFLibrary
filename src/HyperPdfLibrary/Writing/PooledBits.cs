@@ -5,6 +5,7 @@
 using System.Buffers;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Writing;
 
@@ -54,7 +55,7 @@ internal ref struct PooledBits : IDisposable
     /// <returns><see langword="true"/> when it was not in the set.</returns>
     internal readonly bool Add(int bit)
     {
-        ref var word = ref _words![bit >> WordShift];
+        ref var word = ref Required.Value(_words)[bit >> WordShift];
         var mask = 1UL << (bit & BitMask);
         if ((word & mask) != 0)
         {
@@ -69,7 +70,7 @@ internal ref struct PooledBits : IDisposable
     /// <param name="bit">The number.</param>
     /// <returns><see langword="true"/> when it is.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal readonly bool Contains(int bit) => (_words![bit >> WordShift] & (1UL << (bit & BitMask))) != 0;
+    internal readonly bool Contains(int bit) => (Required.Value(_words)[bit >> WordShift] & (1UL << (bit & BitMask))) != 0;
 
     /// <summary>Empties the set.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

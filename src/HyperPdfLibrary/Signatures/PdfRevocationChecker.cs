@@ -27,6 +27,9 @@ internal static class PdfRevocationChecker
     /// <summary>The extended key usage of an OCSP responder.</summary>
     private const string OcspSigningOid = "1.3.6.1.5.5.7.3.9";
 
+    /// <summary>The response type for a BasicOCSPResponse.</summary>
+    private const string BasicResponseOid = "1.3.6.1.5.5.7.48.1.1";
+
     /// <summary>Gets the revocation status of a certificate from the saved data.</summary>
     /// <param name="certificate">The certificate.</param>
     /// <param name="issuer">Its issuer, or <see langword="null"/> when the chain did not find one.</param>
@@ -53,6 +56,11 @@ internal static class PdfRevocationChecker
         return status;
     }
 
+    /// <summary>Determines whether an exception from reading a list or response means the data is damaged.</summary>
+    /// <param name="exception">The exception.</param>
+    /// <returns><see langword="true"/> for the exceptions the ASN.1 and certificate readers throw on bad input.</returns>
+    internal static bool IsDamaged(Exception exception) => exception is AsnContentException or CryptographicException;
+
     /// <summary>Combines two statuses: revoked wins, then not revoked.</summary>
     /// <param name="left">The first status.</param>
     /// <param name="right">The second status.</param>
@@ -71,7 +79,7 @@ internal static class PdfRevocationChecker
         {
             return ocsp ? CheckOcsp(data, certificate, issuer) : CheckCrl(data, certificate, issuer);
         }
-        catch (Exception ex) when (ex is AsnContentException or CryptographicException)
+        catch (Exception ex) when (IsDamaged(ex))
         {
             return PdfRevocationStatus.Unknown;
         }
@@ -149,8 +157,7 @@ internal static class PdfRevocationChecker
         }
 
         var bytes = outer.ReadSequence(new Asn1Tag(TagClass.ContextSpecific, ResponseBytesTag)).ReadSequence();
-        _ = bytes.ReadObjectIdentifier();
-        return CheckBasic(bytes.ReadOctetString(), certificate, issuer);
+        return bytes.ReadObjectIdentifier() == BasicResponseOid ? CheckBasic(bytes.ReadOctetString(), certificate, issuer) : PdfRevocationStatus.Unknown;
     }
 
     /// <summary>Checks a BasicOCSPResponse.</summary>
@@ -164,7 +171,7 @@ internal static class PdfRevocationChecker
 
         // A store holds a response for each certificate of the chain, so most are about another certificate.
         // Matching the certificate is a hash and a compare and a signature check is far dearer, so only a response about this certificate is checked.
-        var status = StatusOf(signed.Body, certificate);
+        var status = StatusOf(signed.Body, certificate, issuer);
         if (status == PdfRevocationStatus.Unknown)
         {
             return status;
@@ -176,8 +183,9 @@ internal static class PdfRevocationChecker
     /// <summary>Reads the status a response gives a certificate, without checking the response's signature.</summary>
     /// <param name="responseData">The DER ResponseData.</param>
     /// <param name="certificate">The certificate.</param>
+    /// <param name="issuer">The issuer whose name and public key identify the certificate.</param>
     /// <returns>The status the first matching SingleResponse gives; unknown when none is about the certificate.</returns>
-    private static PdfRevocationStatus StatusOf(ReadOnlyMemory<byte> responseData, X509Certificate2 certificate)
+    private static PdfRevocationStatus StatusOf(ReadOnlyMemory<byte> responseData, X509Certificate2 certificate, X509Certificate2 issuer)
     {
         var body = new AsnReader(responseData, AsnEncodingRules.DER).ReadSequence();
         if (body.PeekTag().TagClass == TagClass.ContextSpecific && body.PeekTag().TagValue == 0)
@@ -190,7 +198,7 @@ internal static class PdfRevocationChecker
         var responses = body.ReadSequence();
         while (responses.HasData)
         {
-            var status = CheckSingle(responses.ReadSequence(), certificate);
+            var status = CheckSingle(responses.ReadSequence(), certificate, issuer);
             if (status != PdfRevocationStatus.Unknown)
             {
                 return status;
@@ -203,17 +211,18 @@ internal static class PdfRevocationChecker
     /// <summary>Checks one SingleResponse.</summary>
     /// <param name="single">The SingleResponse contents.</param>
     /// <param name="certificate">The certificate.</param>
+    /// <param name="issuer">The issuing certificate.</param>
     /// <returns>The status when the response is for the certificate; otherwise unknown.</returns>
-    private static PdfRevocationStatus CheckSingle(AsnReader single, X509Certificate2 certificate)
+    private static PdfRevocationStatus CheckSingle(AsnReader single, X509Certificate2 certificate, X509Certificate2 issuer)
     {
         var id = single.ReadSequence();
         var algorithm = id.ReadSequence().ReadObjectIdentifier();
         var nameDigest = id.ReadOctetString();
-        _ = id.ReadOctetString();
+        var keyDigest = id.ReadOctetString();
         var serial = id.ReadIntegerBytes();
-        Span<byte> expected = stackalloc byte[PdfAlgorithms.MaxHashLength];
-        var length = PdfAlgorithms.Hash(algorithm, certificate.IssuerName.RawData, expected);
-        if (length == 0 || !nameDigest.AsSpan().SequenceEqual(expected[..length]) || !serial.Span.SequenceEqual(certificate.SerialNumberBytes.Span))
+        if (!serial.Span.SequenceEqual(certificate.SerialNumberBytes.Span)
+            || !DigestMatches(algorithm, certificate.IssuerName.RawData, nameDigest)
+            || !DigestMatches(algorithm, issuer.PublicKey.EncodedKeyValue.RawData, keyDigest))
         {
             return PdfRevocationStatus.Unknown;
         }
@@ -227,6 +236,18 @@ internal static class PdfRevocationChecker
             RevokedTag => PdfRevocationStatus.Revoked,
             _ => PdfRevocationStatus.Unknown,
         };
+    }
+
+    /// <summary>Checks a name or public-key hash from an OCSP CertID.</summary>
+    /// <param name="algorithm">The digest algorithm identifier.</param>
+    /// <param name="data">The name or public-key bytes.</param>
+    /// <param name="digest">The digest in the response.</param>
+    /// <returns>Whether a supported hash matches the response.</returns>
+    private static bool DigestMatches(string algorithm, ReadOnlySpan<byte> data, ReadOnlySpan<byte> digest)
+    {
+        Span<byte> expected = stackalloc byte[PdfAlgorithms.MaxHashLength];
+        var length = PdfAlgorithms.Hash(algorithm, data, expected);
+        return length > 0 && CryptographicOperations.FixedTimeEquals(digest, expected[..length]);
     }
 
     /// <summary>Determines whether a response is signed by a responder certificate it carries, which the issuer signed for OCSP signing.</summary>

@@ -296,8 +296,7 @@ internal static class XmpParser
         cancellationToken.ThrowIfCancellationRequested();
         var depth = reader.Depth;
         var itemText = default(XmpTextValue);
-        var inItem = false;
-        string? language = null;
+        ItemHeader item = default;
         try
         {
             while (reader.Read() && reader.Depth > depth)
@@ -308,36 +307,33 @@ internal static class XmpParser
                     case XmlNodeType.Element when reader.Depth == depth + ItemDepth && IsRdf(reader, "li"):
                     {
                         XmpTextValues.Release(ref itemText);
-                        var header = ReadItem(reader, ref items, properties, nesting, cancellationToken);
-                        inItem = header.IsText;
-                        language = header.Language;
+                        item = ReadItem(reader, ref items, properties, nesting, cancellationToken);
                         break;
                     }
 
                     case XmlNodeType.Element when IsRdf(reader, "Description"):
                     {
-                        inItem = false;
+                        item = default;
                         ReadAttributes(reader, properties, nesting + 1, cancellationToken);
                         ReadStructure(reader, properties, nesting, cancellationToken);
                         break;
                     }
 
-                    case XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.SignificantWhitespace:
+                    case XmlNodeType.EndElement when reader.Depth == depth + ItemDepth && item.IsText:
                     {
-                        AppendText(reader, depth, inItem, ref direct, ref itemText, cancellationToken);
-                        break;
-                    }
-
-                    case XmlNodeType.EndElement when reader.Depth == depth + ItemDepth && inItem:
-                    {
-                        AddItem(ref items, itemText, language);
+                        AddItem(ref items, itemText, item.Language);
                         XmpTextValues.Release(ref itemText);
-                        inItem = false;
+                        item = default;
                         break;
                     }
 
                     default:
                     {
+                        if (IsPropertyText(reader.NodeType))
+                        {
+                            AppendText(reader, depth, item.IsText, ref direct, ref itemText, cancellationToken);
+                        }
+
                         break;
                     }
                 }
@@ -348,6 +344,11 @@ internal static class XmpParser
             XmpTextValues.Release(ref itemText);
         }
     }
+
+    /// <summary>Distinguishes property text from indentation and markup.</summary>
+    /// <param name="kind">The XML node kind.</param>
+    /// <returns>Whether this node contributes to the property's value.</returns>
+    private static bool IsPropertyText(XmlNodeType kind) => kind is XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.SignificantWhitespace;
 
     /// <summary>Collects text directly in a property or its current array item.</summary>
     /// <param name="reader">The reader on the text.</param>

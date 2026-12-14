@@ -171,7 +171,7 @@ internal sealed class PdfCarryForms
     /// <param name="parentNumber">The registered parent's object number, or 0 for a root.</param>
     private void Register(int number, int parentNumber)
     {
-        var field = StoreReading.GetDictionary(_context.Source, new(number, 0))!;
+        var field = StoreReading.RequireDictionary(_context.Source, new(number, 0));
         _context.Sink.MapObject(new(number, 0), _context.Sink.Reserve());
         if (parentNumber != 0)
         {
@@ -237,9 +237,9 @@ internal sealed class PdfCarryForms
     /// <param name="field">A copy of the field, changed in place.</param>
     private void RenameAppearance(PdfDictionary field)
     {
-        if (field.ContainsKey(KnownName.DA) && _defaults!.Renames.Count > 0)
+        if (field.ContainsKey(KnownName.DA) && Required.Value(_defaults) is { Renames.Count: > 0 } defaults)
         {
-            field.Set(KnownName.DA, PdfValue.FromString(_defaults.RenameFonts(field.GetStringBytes(KnownName.DA))));
+            field.Set(KnownName.DA, PdfValue.FromString(defaults.RenameFonts(field.GetStringBytes(KnownName.DA))));
         }
     }
 
@@ -247,12 +247,13 @@ internal sealed class PdfCarryForms
     /// <param name="field">The root field, changed in place.</param>
     private void SetDefaults(PdfDictionary field)
     {
-        if (_defaults!.Appearance is { } appearance && _defaults.HasTargetForm && !field.ContainsKey(KnownName.DA))
+        var defaults = Required.Value(_defaults);
+        if (defaults.Appearance is { } appearance && defaults.HasTargetForm && !field.ContainsKey(KnownName.DA))
         {
             field.Set(KnownName.DA, PdfValue.FromString(appearance));
         }
 
-        if (_defaults.Quadding is { } quadding && _defaults.HasTargetForm && !field.ContainsKey(KnownName.Q))
+        if (defaults.Quadding is { } quadding && defaults.HasTargetForm && !field.ContainsKey(KnownName.Q))
         {
             field.Set(KnownName.Q, PdfValue.FromInteger(quadding));
         }
@@ -335,7 +336,7 @@ internal sealed class PdfCarryForms
             CopyFormDefaults(form);
         }
 
-        if (_defaults!.SourceForm?.GetBoolean(KnownName.NeedAppearances) == true)
+        if (Required.Value(_defaults).SourceForm?.GetBoolean(KnownName.NeedAppearances) == true)
         {
             form.Set(KnownName.NeedAppearances, PdfValue.FromBoolean(true));
         }
@@ -351,7 +352,7 @@ internal sealed class PdfCarryForms
     /// <param name="form">The target's form, changed in place.</param>
     private void MergeSignatureFlags(PdfDictionary form)
     {
-        var carried = _hasSignature ? (_defaults!.SourceForm?.GetInt32(KnownName.SigFlags) ?? 0) & SignatureFlagsMask : 0;
+        var carried = _hasSignature ? (Required.Value(_defaults).SourceForm?.GetInt32(KnownName.SigFlags) ?? 0) & SignatureFlagsMask : 0;
         if (carried != 0)
         {
             form.Set(KnownName.SigFlags, PdfValue.FromInteger(form.GetInt32(KnownName.SigFlags) | carried));
@@ -365,7 +366,7 @@ internal sealed class PdfCarryForms
     /// <param name="form">The target's form, changed in place.</param>
     private void MergeCalculationOrder(PdfDictionary form)
     {
-        if (_defaults!.SourceForm?.GetArray(KnownName.CO) is not { } order)
+        if (Required.Value(_defaults).SourceForm?.GetArray(KnownName.CO) is not { } order)
         {
             return;
         }
@@ -419,12 +420,13 @@ internal sealed class PdfCarryForms
     /// <param name="form">The new form.</param>
     private void CopyFormDefaults(PdfDictionary form)
     {
-        if (_defaults!.Appearance is { } appearance)
+        var defaults = Required.Value(_defaults);
+        if (defaults.Appearance is { } appearance)
         {
             form.Set(KnownName.DA, PdfValue.FromString(appearance));
         }
 
-        if (_defaults.Quadding is { } quadding)
+        if (defaults.Quadding is { } quadding)
         {
             form.Set(KnownName.Q, PdfValue.FromInteger(quadding));
         }
@@ -434,7 +436,7 @@ internal sealed class PdfCarryForms
     /// <param name="form">The target's form, changed in place.</param>
     private void MergeResources(PdfDictionary form)
     {
-        if (_defaults!.SourceForm?.GetDictionary(KnownName.DR) is not { } sourceResources)
+        if (Required.Value(_defaults).SourceForm?.GetDictionary(KnownName.DR) is not { } sourceResources)
         {
             return;
         }
@@ -466,7 +468,7 @@ internal sealed class PdfCarryForms
     {
         var sink = _context.Sink;
         var merged = existing?.Clone() ?? _context.NewDictionary();
-        var renames = _defaults!.Renames.GetAlternateLookup<ReadOnlySpan<byte>>();
+        var renames = Required.Value(_defaults).Renames.GetAlternateLookup<ReadOnlySpan<byte>>();
         for (var i = 0; i < entries.Count; i++)
         {
             var spelling = _context.Source.Names.GetSpelling(entries.GetKeyAt(i));

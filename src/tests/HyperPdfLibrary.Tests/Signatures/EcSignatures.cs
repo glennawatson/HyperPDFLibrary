@@ -9,7 +9,7 @@ using System.Text;
 namespace HyperPdfLibrary.Tests.Signatures;
 
 /// <summary>
-/// Elliptic-curve and EdDSA signatures made once by OpenSSL 4.0.3, a signer independent of HyperPDF, over the signed bytes
+/// Elliptic-curve and EdDSA signatures made once by OpenSSL 4.0.3, a signer independent of HyperPdfLibrary, over the signed bytes
 /// of <c>sha3-unsigned.pdf</c> (see <see cref="Sha3Signatures"/>), for ISO/TS 32002:2022. Each signer is a self-signed
 /// certificate with a fresh key; the keys were thrown away. The files are in <c>Signatures/EcData</c>, embedded in the
 /// test assembly. <c>signed.bin</c> is the byte range <see cref="Sha3Signatures.Prepare"/> computes. The commands were:

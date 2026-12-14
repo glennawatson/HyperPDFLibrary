@@ -126,7 +126,7 @@ internal static class CidVerticalWidths
     private static void AddVector(PdfArray array, float width, VerticalMetrics metrics, int index)
     {
         array.Add(PdfNumber.ToValue(metrics.Advances[index]));
-        array.Add(PdfNumber.ToValue(MathF.Round(width * Half)));
+        array.Add(PdfNumber.ToValue(width * Half));
         array.Add(PdfNumber.ToValue(metrics.OriginsY[index]));
     }
 

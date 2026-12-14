@@ -19,5 +19,5 @@ namespace HyperPdfLibrary.Annotations;
 internal sealed record PdfTrapNetworkPage(PdfObjectStore Store, int PageIndex, PdfObjectId Id, PdfDictionary Page, PdfArray Annotations, int NetworkIndex, int NetworkCount)
 {
     /// <summary>Gets the trap network annotation the checks read: the last one on the page.</summary>
-    internal PdfDictionary Network => PdfTrapNetworkReader.Get(Store, Annotations, NetworkIndex)!;
+    internal PdfDictionary Network => Required.Value(PdfTrapNetworkReader.Get(Store, Annotations, NetworkIndex));
 }

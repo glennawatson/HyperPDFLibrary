@@ -20,7 +20,7 @@ public sealed class PdfAFileStructureRulesTests
     /// <summary>One byte more than the longest string in PDF/A-2.</summary>
     private const int TooLongString = 32_768;
 
-    /// <summary>HyperPDF's limit on validating nested embedded PDFs.</summary>
+    /// <summary>HyperPdfLibrary's limit on validating nested embedded PDFs.</summary>
     private const int NestingLimit = 32;
 
     /// <summary>The PDF/A-2 rule that an embedded file is a valid PDF/A-1 or PDF/A-2 file.</summary>
@@ -262,7 +262,7 @@ public sealed class PdfAFileStructureRulesTests
     }
 
     /// <summary>
-    /// A valid embedded PDF/A-2b file passes the PDF/A-2 embedded file rule, until the file sits beyond HyperPDF's nesting
+    /// A valid embedded PDF/A-2b file passes the PDF/A-2 embedded file rule, until the file sits beyond HyperPdfLibrary's nesting
     /// limit of 32, where it is no longer checked and so not proven valid.
     /// </summary>
     /// <returns>A task.</returns>

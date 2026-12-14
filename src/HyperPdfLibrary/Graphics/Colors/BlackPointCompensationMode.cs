@@ -7,7 +7,7 @@ namespace HyperPdfLibrary.Graphics.Colors;
 /// <summary>The values of the /UseBlackPtComp graphics state entry (ISO 32000-2 Table 57 and 8.6.5.9).</summary>
 internal enum BlackPointCompensationMode
 {
-    /// <summary>/Default, the initial value: the PDF processor decides. HyperPDF compensates, as <see cref="On"/> does.</summary>
+    /// <summary>/Default, the initial value: the PDF processor decides. HyperPdfLibrary compensates, as <see cref="On"/> does.</summary>
     Default = 0,
 
     /// <summary>/ON: CIE-based conversions compensate for black points as ISO 18619 describes.</summary>

@@ -5,7 +5,7 @@
 namespace HyperPdfLibrary.Conformance;
 
 /// <summary>
-/// A PDF/A rule HyperPdf checks, one for each distinct check in the veraPDF validation profiles. Data/PdfARules.tsv
+/// A PDF/A rule HyperPdfLibrary checks, one for each distinct check in the veraPDF validation profiles. Data/PdfARules.tsv
 /// places each rule in the levels that apply it. The summaries quote the profiles' descriptions (© veraPDF Consortium,
 /// CC BY 4.0). Both files are generated together from the profiles; keep the numbers in step.
 /// </summary>

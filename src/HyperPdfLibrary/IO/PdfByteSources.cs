@@ -85,46 +85,21 @@ public static class PdfByteSources
         }
     }
 
-    /// <summary>Maps a file, or reads it through its handle when it is empty or cannot be mapped.</summary>
-    /// <param name="path">The file path.</param>
-    /// <param name="cacheBytes">The page cache budget for the fallback.</param>
-    /// <param name="pools">The registered host's pools, when available.</param>
-    /// <returns>The source.</returns>
-    private static PdfByteSource OpenAutomatic(string path, long cacheBytes, ScratchPools? pools)
-    {
-        var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        try
-        {
-            var mapped = TryMap(handle);
-            if (mapped is not null)
-            {
-                handle.Dispose();
-                return mapped;
-            }
-
-            return new StreamPdfByteSource(handle, cacheBytes, true, pools);
-        }
-        catch
-        {
-            handle.Dispose();
-            throw;
-        }
-    }
-
     /// <summary>Maps a file when it can be mapped.</summary>
     /// <param name="handle">The file handle.</param>
+    /// <param name="allowMapping">Whether mapped files allow the replacement semantics the reader needs.</param>
+    /// <param name="open">Creates a read-only mapping.</param>
     /// <returns>The source, or <see langword="null"/> on Windows, for an empty file, or on a file system that cannot map it.</returns>
-    private static MappedPdfByteSource? TryMap(SafeFileHandle handle)
+    internal static MappedPdfByteSource? TryMap(SafeFileHandle handle, bool allowMapping, Func<SafeFileHandle, MappedPdfByteSource> open)
     {
-        // Windows will not delete a mapped file, so saving over an open document would leave the old file behind.
-        if (OperatingSystem.IsWindows() || RandomAccess.GetLength(handle) <= 0)
+        if (!allowMapping || RandomAccess.GetLength(handle) <= 0)
         {
             return null;
         }
 
         try
         {
-            return MappedPdfByteSource.Open(handle);
+            return open(handle);
         }
         catch (IOException)
         {
@@ -137,6 +112,33 @@ public static class PdfByteSources
         catch (NotSupportedException)
         {
             return null;
+        }
+    }
+
+    /// <summary>Maps a file, or reads it through its handle when it is empty or cannot be mapped.</summary>
+    /// <param name="path">The file path.</param>
+    /// <param name="cacheBytes">The page cache budget for the fallback.</param>
+    /// <param name="pools">The registered host's pools, when available.</param>
+    /// <returns>The source.</returns>
+    private static PdfByteSource OpenAutomatic(string path, long cacheBytes, ScratchPools? pools)
+    {
+        var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        try
+        {
+            // Windows does not allow a mapped file to be deleted when saving over an open document.
+            var mapped = TryMap(handle, !OperatingSystem.IsWindows(), MappedPdfByteSource.Open);
+            if (mapped is not null)
+            {
+                handle.Dispose();
+                return mapped;
+            }
+
+            return new StreamPdfByteSource(handle, cacheBytes, true, pools);
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
         }
     }
 }

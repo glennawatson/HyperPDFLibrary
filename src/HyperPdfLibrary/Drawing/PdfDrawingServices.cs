@@ -60,11 +60,8 @@ public sealed class PdfDrawingServices
     public IPdfRenderBackend Backend => ConfiguredBackend
         ?? throw new InvalidOperationException("Supply a drawing backend in PdfOpenOptions.DrawingServices before rendering PDF pages.");
 
-    /// <summary>Gets the optional drawing backend for rendering resources.</summary>
-    internal IPdfRenderBackend? ConfiguredBackend { get; }
-
-    /// <summary>Gets reusable default open options bound to these host services.</summary>
-    internal PdfOpenOptions PasswordlessOpenOptions
+    /// <summary>Gets open options for a document without a password that draws with these services, made once and reused for every open.</summary>
+    public PdfOpenOptions PasswordlessOpenOptions
     {
         get
         {
@@ -77,6 +74,9 @@ public sealed class PdfDrawingServices
             return Interlocked.CompareExchange(ref field, created, null) ?? created;
         }
     }
+
+    /// <summary>Gets the optional drawing backend for rendering resources.</summary>
+    internal IPdfRenderBackend? ConfiguredBackend { get; }
 
     /// <summary>Gets the idle content interpreters shared by documents using these host services.</summary>
     internal ReusableSlots<ContentInterpreter> Interpreters

@@ -18,19 +18,13 @@ internal static class PdfAStreams
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     internal static bool TryDecode(PdfStream stream, ref PooledBuffer output, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         try
         {
             _ = stream.Decode(ref output, cancellationToken);
             return true;
         }
-        catch (Exception ex) when (ex is InvalidDataException or
-        PdfException or
-        ArgumentException or
-        InvalidOperationException or
-        IndexOutOfRangeException or
-        NotSupportedException or
-        FormatException or
-        OverflowException)
+        catch (Exception ex) when (PdfAFontStreams.IsReadFailure(ex))
         {
             output.Length = 0;
             return false;

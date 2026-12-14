@@ -119,12 +119,18 @@ internal static class FlateFilter
     private static bool PreferLongerSkippingHeader(ReadOnlySpan<byte> input, int start, bool firstClean, ref PooledBuffer output, ScratchPools? scratchPools, CancellationToken cancellationToken)
     {
         var second = default(PooledBuffer);
-        second.MaximumLength = output.MaximumLength;
+        second.Limit = output.Limit;
         try
         {
             var secondClean = ZLibCodec.Decompress(input[ZLibHeaderLength..], raw: true, ref second, scratchPools, cancellationToken);
             if (second.Length > output.Length - start || (secondClean && second.Length == output.Length - start))
             {
+                // Check before replacing the first attempt so a recoverable overflow leaves those bytes intact.
+                if (second.Length > output.MaximumLength - start)
+                {
+                    output.ThrowSizeLimit();
+                }
+
                 output.Length = start;
                 output.Write(second.WrittenSpan);
                 return secondClean;

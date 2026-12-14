@@ -14,7 +14,7 @@ internal static class FlowOutlineWriter
 {
     /// <summary>Writes the outline and makes the viewer open with it shown.</summary>
     /// <param name="builder">The document.</param>
-    /// <param name="entries">The entries in reading order.</param>
+    /// <param name="entries">The entries in reading order, at least one.</param>
     internal static void Write(PdfDocumentBuilder builder, List<FlowOutlineEntry> entries)
     {
         // The composer's writer looks destinations up by name and page number; each entry gets its own name and page slot.
@@ -30,12 +30,8 @@ internal static class FlowOutlineWriter
             outline.Add(new(entry.Level, entry.Title, name));
         }
 
+        // The caller passes at least one entry and every entry has its destination, so there is always an outline to name.
         var root = OutlineWriter.Write(builder, outline, destinations, pages);
-        if (!root.IsValid)
-        {
-            return;
-        }
-
         builder.CatalogEntries.Set(KnownName.Outlines, PdfValue.FromReference(root));
         builder.CatalogEntries.Set(builder.Names.Intern("PageMode"), PdfValue.FromName(builder.Names.Intern("UseOutlines")));
     }

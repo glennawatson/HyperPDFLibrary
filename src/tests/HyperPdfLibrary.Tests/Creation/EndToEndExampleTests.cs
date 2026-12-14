@@ -2,9 +2,9 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using HyperPdf.Examples;
 using HyperPdfLibrary.Accessibility;
 using HyperPdfLibrary.Document;
+using HyperPdfLibrary.Examples;
 using HyperPdfLibrary.Structure.Tagged;
 
 namespace HyperPdfLibrary.Tests.Creation;
@@ -45,7 +45,7 @@ public sealed class EndToEndExampleTests
         var report = await EndToEndExample.RunAsync(cancellationToken);
 
         await Assert.That(report.PageCount).IsEqualTo(1);
-        await Assert.That(report.ExtractedText).Contains("HyperPDF End-to-End Report");
+        await Assert.That(report.ExtractedText).Contains("HyperPdfLibrary End-to-End Report");
         await Assert.That(report.ExtractedText).Contains("Component Status");
         await Assert.That(report.ExtractedText).Contains("PdfDocumentCreator");
         await Assert.That(report.ExtractedText).Contains("PdfTextFlow");

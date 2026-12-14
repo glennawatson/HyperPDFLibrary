@@ -8,7 +8,7 @@
 // See the LICENSE file in the project root for full license information.
 
 // Usage: dotnet run --file src/tools/KnownNameTableGenerator.cs -- [repository root]
-using HyperPdf.Scripts;
+using HyperPdfLibrary.Tools;
 
 const string InputPath = "src/HyperPdfLibrary/Objects/KnownName.cs";
 

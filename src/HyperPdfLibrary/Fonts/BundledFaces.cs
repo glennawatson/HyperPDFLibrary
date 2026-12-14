@@ -108,6 +108,40 @@ internal static class BundledFaces
         _ => ((int)family * StylesPerFamily) + (bold ? BoldBit : 0) + (italic ? ItalicBit : 0),
     };
 
+    /// <summary>Reads a zlib-packed font program from an assembly resource.</summary>
+    /// <param name="stream">The resource, or <see langword="null"/> when missing.</param>
+    /// <returns>The unpacked font program, or <see langword="null"/> for a missing or damaged resource.</returns>
+    internal static byte[]? DecodeResource(Stream? stream)
+    {
+        if (stream is null)
+        {
+            return null;
+        }
+
+        var length = (int)stream.Length;
+        var packed = ArrayPool<byte>.Shared.Rent(length);
+
+        // The buffer starts near the size of the program, so it is rented once and not grown from the smallest size by doubling.
+        var output = new PooledBuffer(length * UnpackedPerPacked);
+        try
+        {
+            stream.ReadExactly(packed, 0, length);
+            return ZLibCodec.Decompress(packed.AsSpan(0, length), false, ref output) ? output.ToArray() : null;
+        }
+        finally
+        {
+            output.Dispose();
+            ArrayPool<byte>.Shared.Return(packed);
+        }
+    }
+
+    /// <summary>Publishes a complete program without replacing an earlier decoded copy.</summary>
+    /// <param name="slot">The shared program slot.</param>
+    /// <param name="decoded">The decoded resource, or null when unavailable.</param>
+    /// <returns>The shared bytes, or null when the resource was unavailable.</returns>
+    internal static byte[]? PublishDecoded(ref byte[]? slot, byte[]? decoded) =>
+        decoded is null ? null : Interlocked.CompareExchange(ref slot, decoded, null) ?? decoded;
+
     /// <summary>Makes a face from the shared parsed program and publishes it.</summary>
     /// <param name="state">The selected service's face state.</param>
     /// <param name="slot">The slot.</param>
@@ -160,7 +194,7 @@ internal static class BundledFaces
     /// <param name="slot">The slot.</param>
     /// <returns>The program, or <see langword="null"/>.</returns>
     private static byte[]? Program(BundledFaceState state, int slot) =>
-        Volatile.Read(ref state.Decoded[slot]) ?? (Decode(slot) is { } decoded ? Interlocked.CompareExchange(ref state.Decoded[slot], decoded, null) ?? decoded : null);
+        Volatile.Read(ref state.Decoded[slot]) ?? PublishDecoded(ref state.Decoded[slot], Decode(slot));
 
     /// <summary>Decodes a slot's font program from the assembly resource.</summary>
     /// <param name="slot">The slot.</param>
@@ -168,25 +202,6 @@ internal static class BundledFaces
     private static byte[]? Decode(int slot)
     {
         using var stream = typeof(BundledFaces).Assembly.GetManifestResourceStream($"HyperPdfLibrary.Faces.{Names[slot]}.ttf.z");
-        if (stream is null)
-        {
-            return null;
-        }
-
-        var length = (int)stream.Length;
-        var packed = ArrayPool<byte>.Shared.Rent(length);
-
-        // The buffer starts near the size of the program, so it is rented once and not grown from the smallest size by doubling.
-        var output = new PooledBuffer(length * UnpackedPerPacked);
-        try
-        {
-            stream.ReadExactly(packed, 0, length);
-            return ZLibCodec.Decompress(packed.AsSpan(0, length), false, ref output) ? output.ToArray() : null;
-        }
-        finally
-        {
-            output.Dispose();
-            ArrayPool<byte>.Shared.Return(packed);
-        }
+        return DecodeResource(stream);
     }
 }

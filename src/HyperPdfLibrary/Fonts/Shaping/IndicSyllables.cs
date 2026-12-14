@@ -162,11 +162,11 @@ internal static class IndicSyllables
     /// <summary>Determines whether a virama comes straight before a consonant, ignoring joiners.</summary>
     /// <param name="items">The glyphs.</param>
     /// <param name="index">The consonant's index.</param>
-    /// <param name="floor">The first index to look at.</param>
+    /// <param name="floor">The index of the preceding base consonant, which cannot be a virama.</param>
     /// <returns><see langword="true"/> when a virama precedes the consonant.</returns>
     private static bool FollowsHalant(Span<GlyphRecord> items, int index, int floor)
     {
-        for (var i = index - 1; i >= floor; i--)
+        for (var i = index - 1; i > floor; i--)
         {
             if ((items[i].Flags & GlyphFlags.Halant) != 0)
             {

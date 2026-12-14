@@ -25,7 +25,7 @@ internal static class ImageBoxReduction
     /// <param name="levels">The halvings.</param>
     /// <returns>The reduced size, at least one.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static int ReducedSize(int size, int levels) => Math.Max(1, (size + (1 << levels) - 1) >> levels);
+    internal static int ReducedSize(int size, int levels) => (int)Math.Max(1, ((long)size + (1 << levels) - 1) >> levels);
 
     /// <summary>Reduces an image by a number of halvings.</summary>
     /// <param name="source">The decoded image: gray, a stencil mask or premultiplied BGRA.</param>

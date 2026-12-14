@@ -163,13 +163,11 @@ internal static class BilevelRecoder
         {
             var target = rows.GetSpan(length)[..length];
             var raster = new ImageSize(size.Width, size.Height);
-            try
+            var options = CcittDecodeParameters.ForImage(parameters, raster);
+
+            // The decoder pads damaged or short data with white, and recoding that would make the loss permanent.
+            if (CcittFax.DecodePdfRaster(decoded.WrittenSpan, target, options, raster, cancellationToken) < options.Size.Height)
             {
-                _ = CcittFax.DecodePdfRaster(decoded.WrittenSpan, target, CcittDecodeParameters.ForImage(parameters, raster), raster, cancellationToken);
-            }
-            catch (InvalidDataException)
-            {
-                // Recoding a damaged fax image would make its losses permanent, so it is left as it is.
                 return false;
             }
 

@@ -3,7 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Security.Cryptography;
-using HyperPdf.Cms;
+using HyperPdfLibrary.Cms;
 using HyperPdfLibrary.IO;
 using HyperPdfLibrary.Objects;
 
@@ -37,28 +37,73 @@ internal static class PdfMacStandalone
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     internal static PdfMacRevisionResult Check(PdfMacCheckContext context, CancellationToken cancellationToken)
     {
-        var range = ReadRange(context);
+        var range = ReadRange(context.AuthCode.GetRaw(KnownName.ByteRange).AsArray());
         if (range is null || context.AuthCode.ContainsKey(context.Names.SigObjRef))
         {
             return Result(context, PdfMacStatus.Invalid, PdfMacMessages.BadLayout);
         }
 
-        var end = range[SecondStartIndex] + range[SecondLengthIndex];
-        if (end > context.File.Length)
+        if (range[SecondLengthIndex] > context.File.Length - range[SecondStartIndex])
         {
             return Result(context, PdfMacStatus.Invalid, PdfMacMessages.BadLayout);
         }
 
-        if (!context.CoversRevision(end))
+        if (!context.CoversRevision(range[SecondStartIndex] + range[SecondLengthIndex]))
         {
             return Result(context, PdfMacStatus.Invalid, PdfMacMessages.Stale);
         }
 
         // The /MAC entry must be the very bytes in the gap; the gap is what the digest leaves out.
-        var token = ReadToken(context, range[FirstLengthIndex], range[SecondStartIndex]);
+        var token = ReadToken(context.File, range[FirstLengthIndex], range[SecondStartIndex]);
         return token is not null && CryptographicOperations.FixedTimeEquals(context.AuthCode.GetStringBytes(context.Names.Mac), token)
             ? Verify(context, token, range, cancellationToken)
             : Result(context, PdfMacStatus.Invalid, PdfMacMessages.BadLayout);
+    }
+
+    /// <summary>Reads the byte range: four non-negative integers, the first zero, the second start after the first length.</summary>
+    /// <param name="array">The raw byte range array.</param>
+    /// <returns>The four numbers, or <see langword="null"/> when the entry is missing or not as the standard requires.</returns>
+    internal static long[]? ReadRange(PdfArray? array)
+    {
+        if (array is not { Count: RangeNumbers })
+        {
+            return null;
+        }
+
+        var range = new long[RangeNumbers];
+        for (var i = 0; i < range.Length; i++)
+        {
+            var item = array.Get(i);
+            range[i] = item.Kind == PdfKind.Integer ? item.AsInteger() : -1;
+            if (range[i] < 0)
+            {
+                return null;
+            }
+        }
+
+        return range[0] == 0 && range[SecondStartIndex] > range[FirstLengthIndex] ? range : null;
+    }
+
+    /// <summary>
+    /// Reads the token from the gap in the byte range: the hexadecimal string with its brackets, digits only, and no
+    /// white space or padding (ISO/TS 32004 Table 6, the <c>/MAC</c> entry).
+    /// </summary>
+    /// <param name="file">The revision's byte source.</param>
+    /// <param name="start">The gap's first byte.</param>
+    /// <param name="next">The first byte after the gap.</param>
+    /// <returns>The token, or <see langword="null"/> when the gap is not such a string.</returns>
+    internal static byte[]? ReadToken(PdfByteSource file, long start, long next)
+    {
+        var digits = next - start - Brackets;
+        if (digits is <= 0 or > (long)PdfLimits.MaxMacTokenLength * PdfMacHex.DigitsPerByte)
+        {
+            return null;
+        }
+
+        using var lease = file.Lease(start, (int)(next - start));
+        var gap = lease.Span;
+        var token = new byte[digits / PdfMacHex.DigitsPerByte];
+        return gap[0] == '<' && gap[^1] == '>' && PdfMacHex.TryDecode(gap[1..^1], token) ? token : null;
     }
 
     /// <summary>Checks the token and its digest against the covered bytes.</summary>
@@ -86,53 +131,6 @@ internal static class PdfMacStandalone
         return CryptographicOperations.FixedTimeEquals(digest[..length], token.AsSpan(verified.DataDigest))
             ? Result(context, PdfMacStatus.Valid, PdfMacMessages.Matches)
             : Result(context, PdfMacStatus.Invalid, PdfMacMessages.BytesChanged);
-    }
-
-    /// <summary>Reads the byte range: four non-negative integers, the first zero, the second start after the first length.</summary>
-    /// <param name="context">The revision.</param>
-    /// <returns>The four numbers, or <see langword="null"/> when the entry is missing or not as the standard requires.</returns>
-    private static long[]? ReadRange(PdfMacCheckContext context)
-    {
-        var array = context.AuthCode.GetRaw(KnownName.ByteRange).AsArray();
-        if (array is not { Count: RangeNumbers })
-        {
-            return null;
-        }
-
-        var range = new long[RangeNumbers];
-        for (var i = 0; i < range.Length; i++)
-        {
-            var item = array.Get(i);
-            range[i] = item.Kind == PdfKind.Integer ? item.AsInteger() : -1;
-            if (range[i] < 0)
-            {
-                return null;
-            }
-        }
-
-        return range[0] == 0 && range[SecondStartIndex] > range[FirstLengthIndex] ? range : null;
-    }
-
-    /// <summary>
-    /// Reads the token from the gap in the byte range: the hexadecimal string with its brackets, digits only, and no
-    /// white space or padding (ISO/TS 32004 Table 6, the <c>/MAC</c> entry).
-    /// </summary>
-    /// <param name="context">The revision.</param>
-    /// <param name="start">The gap's first byte.</param>
-    /// <param name="next">The first byte after the gap.</param>
-    /// <returns>The token, or <see langword="null"/> when the gap is not such a string.</returns>
-    private static byte[]? ReadToken(PdfMacCheckContext context, long start, long next)
-    {
-        var digits = next - start - Brackets;
-        if (digits is <= 0 or > (long)PdfLimits.MaxMacTokenLength * PdfMacHex.DigitsPerByte)
-        {
-            return null;
-        }
-
-        using var lease = context.File.Lease(start, (int)(next - start));
-        var gap = lease.Span;
-        var token = new byte[digits / PdfMacHex.DigitsPerByte];
-        return gap is [(byte)'<', .., (byte)'>'] && PdfMacHex.TryDecode(gap[1..^1], token) ? token : null;
     }
 
     /// <summary>Creates a result for the revision.</summary>

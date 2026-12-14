@@ -31,6 +31,9 @@ internal static class PdfLimits
     /// <summary>The deepest nesting of form XObjects, patterns and Type 3 glyphs drawn.</summary>
     internal const int MaxDrawDepth = 24;
 
+    /// <summary>The most forms, patterns and Type 3 glyph procedures one run of content draws.</summary>
+    internal const int MaxNestedDraws = 1 << 20;
+
     /// <summary>The most filters applied to one stream.</summary>
     internal const int MaxFilters = 8;
 

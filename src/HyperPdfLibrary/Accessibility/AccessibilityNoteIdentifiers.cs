@@ -26,7 +26,7 @@ internal static class AccessibilityNoteIdentifiers
     /// <param name="state">The walk's exclusively owned state.</param>
     internal static void Check(in AccessibilityStructureState state)
     {
-        var identifiers = state.NoteIdentifiers!;
+        var identifiers = Required.Value(state.NoteIdentifiers);
         var roots = state.Tree.Roots;
         for (var index = 0; index < roots.Count; index++)
         {
@@ -72,7 +72,7 @@ internal static class AccessibilityNoteIdentifiers
         if (element.Type == PdfStructureType.Note)
         {
             var id = element.Dictionary.Get(KnownName.ID);
-            if (id.Kind != PdfKind.String || state.NoteIdentifiers![id] == DuplicateCount)
+            if (id.Kind != PdfKind.String || Required.Value(state.NoteIdentifiers)[id] == DuplicateCount)
             {
                 AccessibilityFindingCollection.Add(state.Findings, PdfAccessibilityCode.NoteIdentifierInvalid, element.PageIndex, element.Id);
             }

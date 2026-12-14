@@ -87,8 +87,9 @@ public static class Pdf3DPresenter
             return initial;
         }
 
-        var index = stream.DefaultViewIndex;
-        return index is >= 0 && index < stream.Views.Length ? stream.Views[index.Value].InternalName : stream.DefaultViewSelector;
+        return stream.DefaultViewIndex is int index && (uint)index < (uint)stream.Views.Length
+            ? stream.Views[index].InternalName
+            : stream.DefaultViewSelector;
     }
 
     /// <summary>Says what the document's activation setting asks for.</summary>

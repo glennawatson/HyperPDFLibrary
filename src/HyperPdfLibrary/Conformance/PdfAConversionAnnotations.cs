@@ -52,7 +52,7 @@ internal static class PdfAConversionAnnotations
     /// <param name="pageId">The page object.</param>
     /// <param name="intentSpace">The output intent's colour space.</param>
     /// <param name="tally">The counts of each kind of change.</param>
-    private static void FixPage(PdfAConversionSession session, PdfObjectId pageId, string? intentSpace, PdfAConversionAnnotationTally tally)
+    internal static void FixPage(PdfAConversionSession session, PdfObjectId pageId, string? intentSpace, PdfAConversionAnnotationTally tally)
     {
         var store = session.Store;
         if (StoreReading.GetObject(store, pageId).AsDictionary() is not { } page)
@@ -100,7 +100,7 @@ internal static class PdfAConversionAnnotations
     /// <param name="intentSpace">The output intent's colour space.</param>
     /// <param name="tally">The counts.</param>
     /// <returns>The annotation, a fixed copy, or <see langword="null"/> when it is removed.</returns>
-    private static PdfDictionary? FixAnnotation(PdfAConversionSession session, PdfDictionary annotation, string? intentSpace, PdfAConversionAnnotationTally tally)
+    internal static PdfDictionary? FixAnnotation(PdfAConversionSession session, PdfDictionary annotation, string? intentSpace, PdfAConversionAnnotationTally tally)
     {
         var subtype = session.Store.Names.GetString(annotation.GetName(KnownName.Subtype));
         if (!PdfAConversionAnnotationTypes.IsAllowed(session.Level, subtype))

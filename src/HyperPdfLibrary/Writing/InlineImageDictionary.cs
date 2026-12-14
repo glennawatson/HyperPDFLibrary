@@ -84,11 +84,9 @@ internal static class InlineImageDictionary
         "<<"u8.CopyTo(text);
         entries.CopyTo(text.AsSpan(OpenLength));
         ">>"u8.CopyTo(text.AsSpan(OpenLength + entries.Length));
-        if (new PdfParser(text, 0, store, store.Names).ParseValue().AsDictionary() is not { } source)
-        {
-            return null;
-        }
 
+        // The opening delimiter above always starts a dictionary at depth zero, even when a child entry is damaged.
+        var source = new PdfParser(text, 0, store, store.Names).ParseValue().RequireDictionary();
         var result = new PdfDictionary(store, source.Count + ExtraEntries);
         result.Set(KnownName.Type, PdfValue.FromName(KnownName.XObject));
         result.Set(KnownName.Subtype, PdfValue.FromName(KnownName.Image));
@@ -135,7 +133,7 @@ internal static class InlineImageDictionary
         PdfValue? expanded = value;
         if (full.Is(KnownName.ColorSpace))
         {
-            expanded = ExpandColorSpace(store, value, resources, 0);
+            expanded = ExpandColorSpace(store, value, resources);
         }
         else if (full.Is(KnownName.Filter))
         {
@@ -177,20 +175,24 @@ internal static class InlineImageDictionary
     /// <param name="store">The document's objects.</param>
     /// <param name="value">The inline colour space.</param>
     /// <param name="resources">The page's resources.</param>
-    /// <param name="depth">The nesting depth, to stop at the base of an Indexed space.</param>
     /// <returns>The colour space for the XObject, or <see langword="null"/> when a named space is not in the resources.</returns>
-    private static PdfValue? ExpandColorSpace(PdfObjectStore store, PdfValue value, PageResourceEdit resources, int depth)
+    private static PdfValue? ExpandColorSpace(PdfObjectStore store, PdfValue value, PageResourceEdit resources)
     {
         if (value.AsArray() is { } array)
         {
-            return ExpandColorSpaceArray(store, array, resources, depth);
+            return ExpandColorSpaceArray(store, array, resources);
         }
 
-        if (value.AsName() is not { IsNone: false } name)
-        {
-            return value;
-        }
+        return value.TryGetName(out var name) ? ExpandNamedColorSpace(store, name, resources) : value;
+    }
 
+    /// <summary>Expands a device abbreviation or resolves a named colour space from the resources.</summary>
+    /// <param name="store">The store holding the names.</param>
+    /// <param name="name">The colour space name.</param>
+    /// <param name="resources">The page resources.</param>
+    /// <returns>The colour space, or null when the named resource is missing.</returns>
+    private static PdfValue? ExpandNamedColorSpace(PdfObjectStore store, PdfName name, PageResourceEdit resources)
+    {
         if (TryExpand(Spaces, store.Names.GetSpelling(name), out var device))
         {
             return PdfValue.FromName(device);
@@ -199,7 +201,7 @@ internal static class InlineImageDictionary
         // The device spaces and Pattern are named as they are; anything else is a name in the page resources.
         if (name.ToKnownName() is KnownName.DeviceGray or KnownName.DeviceRGB or KnownName.DeviceCMYK or KnownName.Pattern)
         {
-            return value;
+            return PdfValue.FromName(name);
         }
 
         var found = resources.GetColorSpace(name);
@@ -210,30 +212,26 @@ internal static class InlineImageDictionary
     /// <param name="store">The document's objects.</param>
     /// <param name="array">The inline array.</param>
     /// <param name="resources">The page's resources.</param>
-    /// <param name="depth">The nesting depth.</param>
     /// <returns>The array, or <see langword="null"/> when the base space cannot be found.</returns>
-    private static PdfValue? ExpandColorSpaceArray(PdfObjectStore store, PdfArray array, PageResourceEdit resources, int depth)
+    private static PdfValue? ExpandColorSpaceArray(PdfObjectStore store, PdfArray array, PageResourceEdit resources)
     {
-        var result = new PdfArray(store, array.Count);
-        for (var i = 0; i < array.Count; i++)
+        var family = array.GetName(FamilyIndex);
+        if (!family.Is(KnownName.Indexed) && !store.Names.NameEquals(family, IndexedShort))
         {
-            var item = array.GetRaw(i);
-            if (i == FamilyIndex && item.AsName() is { IsNone: false } family && store.Names.GetSpelling(family).SequenceEqual(IndexedShort))
-            {
-                item = PdfValue.FromName(KnownName.Indexed);
-            }
-            else if (i == BaseIndex && depth == 0 && item.AsName() is { IsNone: false })
-            {
-                // The base space of an Indexed array may be abbreviated or named in the resources.
-                if (ExpandColorSpace(store, item, resources, depth + 1) is not { } expanded)
-                {
-                    return null;
-                }
+            // In a Separation array, for example, the second entry is a colorant, not a base colour space.
+            return PdfValue.FromArray(array);
+        }
 
-                item = expanded;
+        var result = array.Clone();
+        result.SetAt(FamilyIndex, PdfValue.FromName(KnownName.Indexed));
+        if (array.GetRaw(BaseIndex).TryGetName(out var baseName))
+        {
+            if (ExpandNamedColorSpace(store, baseName, resources) is not { } expanded)
+            {
+                return null;
             }
 
-            result.Add(item);
+            result.SetAt(BaseIndex, expanded);
         }
 
         return PdfValue.FromArray(result);

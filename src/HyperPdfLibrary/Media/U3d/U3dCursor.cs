@@ -68,7 +68,8 @@ internal ref struct U3dCursor(ReadOnlySpan<byte> data)
     /// <summary>Moves past bytes.</summary>
     /// <param name="count">The number of bytes.</param>
     /// <returns><see langword="true"/> when they were all there.</returns>
-    internal bool Skip(long count) => count <= int.MaxValue && Take((int)count);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool Skip(long count) => Take(count);
 
     /// <summary>Moves on to the next multiple of four bytes from the start of the block.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -77,7 +78,7 @@ internal ref struct U3dCursor(ReadOnlySpan<byte> data)
     /// <summary>Takes bytes if they are all there.</summary>
     /// <param name="count">The number of bytes.</param>
     /// <returns><see langword="true"/> when the bytes were there.</returns>
-    private bool Take(int count)
+    private bool Take(long count)
     {
         if (Failed || count < 0 || count > Remaining)
         {
@@ -85,7 +86,7 @@ internal ref struct U3dCursor(ReadOnlySpan<byte> data)
             return false;
         }
 
-        _at += count;
+        _at += (int)count;
         return true;
     }
 }

@@ -62,7 +62,7 @@ public sealed class PdfObjectStore : IDisposable
     private int _parseDepth;
 
     /// <summary>The offsets of the objects in the original file, sorted; made on first use.</summary>
-    private long[]? _sortedOffsets;
+    private StoreExtents.OffsetIndex? _sortedOffsets;
 
     /// <summary>The prefetch marks for dictionaries parsed by this store.</summary>
     private ConditionalWeakTable<PdfDictionary, PdfPrefetchMark>? _prefetchMarks;
@@ -114,10 +114,10 @@ public sealed class PdfObjectStore : IDisposable
     public PdfSecurityHandler? Security { get; internal set; }
 
     /// <summary>Gets the trailer dictionary.</summary>
-    public PdfDictionary Trailer => _xref.Trailer!;
+    public PdfDictionary Trailer => Required.Value(_xref.Trailer);
 
     /// <summary>Gets the document catalog.</summary>
-    public PdfDictionary Catalog { get; internal set; } = null!;
+    public PdfDictionary Catalog { get => Required.Value(field); internal set; }
 
     /// <summary>Gets the header version, for example "1.7".</summary>
     public string Version { get; internal set; } = string.Empty;
@@ -143,6 +143,9 @@ public sealed class PdfObjectStore : IDisposable
     /// <summary>Gets a value indicating whether the store has been disposed.</summary>
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
+    /// <summary>Gets the scratch cache this document decodes into: the one its drawing services share, or the document's own.</summary>
+    public ScratchPools ScratchPools => Context?.ScratchPools ?? (Volatile.Read(ref _scratchPools) ?? CreateScratchPools());
+
     /// <summary>
     /// Gets or sets a value indicating whether the security handler belongs to another store, such as the document a working
     /// copy was made from. A borrowed handler is shared, so disposing this store leaves it open.
@@ -163,9 +166,6 @@ public sealed class PdfObjectStore : IDisposable
 
     /// <summary>Gets the object stream cache, or <see langword="null"/> when no object stream was read yet.</summary>
     internal ObjectStreamCache? ObjectStreamsIfCreated => Volatile.Read(ref _objectStreams);
-
-    /// <summary>Gets the document's decoder scratch cache, or this store's fallback cache.</summary>
-    internal ScratchPools ScratchPools => Context?.ScratchPools ?? (Volatile.Read(ref _scratchPools) ?? CreateScratchPools());
 
     /// <summary>Gets font embedding state shared by sinks for this store.</summary>
     internal PdfFontEmbeddingState FontEmbedding
@@ -230,7 +230,7 @@ public sealed class PdfObjectStore : IDisposable
     internal ref int ParseDepthState => ref _parseDepth;
 
     /// <summary>Gets a reference to the mutable sortedOffsets state to store operations.</summary>
-    internal ref long[]? SortedOffsetsState => ref _sortedOffsets;
+    internal ref StoreExtents.OffsetIndex? SortedOffsetsState => ref _sortedOffsets;
 
     /// <summary>Gets the marks for dictionaries loaded ahead from this store.</summary>
     internal ConditionalWeakTable<PdfDictionary, PdfPrefetchMark> PrefetchMarks => LazyInitializer.EnsureInitialized(ref _prefetchMarks);

@@ -87,12 +87,21 @@ internal static class CmykConverter
     /// <param name="count">The pixel count.</param>
     /// <param name="width">The lane width.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static void ToBgraRow(ReadOnlySpan<byte> cmyk, Span<byte> bgra, int count, CmykLaneWidth width)
+    internal static void ToBgraRow(ReadOnlySpan<byte> cmyk, Span<byte> bgra, int count, CmykLaneWidth width) =>
+        ToBgraRow(cmyk, bgra, count, width, CmykVectorSupport.Current);
+
+    /// <summary>Converts complete vector blocks supported by the selected machine, followed by the scalar tail.</summary>
+    /// <param name="cmyk">The source samples.</param>
+    /// <param name="bgra">The destination pixels.</param>
+    /// <param name="count">The number of pixels.</param>
+    /// <param name="width">The requested lane width.</param>
+    /// <param name="support">The machine capabilities.</param>
+    internal static void ToBgraRow(ReadOnlySpan<byte> cmyk, Span<byte> bgra, int count, CmykLaneWidth width, CmykVectorSupport support)
     {
-        var length = count * CmykComponents;
+        var length = checked(count * CmykComponents);
         ref var source = ref MemoryMarshal.GetReference(cmyk[..length]);
         ref var destination = ref MemoryMarshal.GetReference(bgra[..length]);
-        var done = BitConverter.IsLittleEndian ? ConvertVectors(ref source, ref destination, count, width) : 0;
+        var done = support.LittleEndian ? ConvertVectors(ref source, ref destination, count, width, support) : 0;
         _ = CmykKernel.ConvertBlocks<CmykScalarLanes, float, uint>(ref source, ref destination, done, count);
     }
 
@@ -100,16 +109,24 @@ internal static class CmykConverter
     /// <param name="cmyk">Cyan, magenta, yellow and black bytes per pixel.</param>
     /// <param name="rgb">Red, green and blue bytes per pixel.</param>
     /// <param name="count">The pixel count.</param>
-    internal static void ToRgbRow(ReadOnlySpan<byte> cmyk, Span<byte> rgb, int count)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void ToRgbRow(ReadOnlySpan<byte> cmyk, Span<byte> rgb, int count) => ToRgbRow(cmyk, rgb, count, Vector128.IsHardwareAccelerated);
+
+    /// <summary>Converts CMYK pixels and selects scalar or vector packing for the three-byte output.</summary>
+    /// <param name="cmyk">The source samples.</param>
+    /// <param name="rgb">The destination pixels.</param>
+    /// <param name="count">The number of pixels.</param>
+    /// <param name="useVector">Whether whole RGB blocks can use a vector shuffle.</param>
+    internal static void ToRgbRow(ReadOnlySpan<byte> cmyk, Span<byte> rgb, int count, bool useVector)
     {
-        var source = cmyk[..(count * CmykComponents)];
+        var source = cmyk[..checked(count * CmykComponents)];
         var target = rgb[..(count * RgbBytes)];
         Span<byte> block = stackalloc byte[RgbBlockPixels * CmykKernel.BytesPerPixel];
         for (var start = 0; start < count; start += RgbBlockPixels)
         {
             var pixels = Math.Min(RgbBlockPixels, count - start);
             ToBgraRow(source[(start * CmykComponents)..], block, pixels);
-            BgraToRgb(block, target[(start * RgbBytes)..], pixels);
+            BgraToRgb(block, target[(start * RgbBytes)..], pixels, useVector);
         }
     }
 
@@ -118,21 +135,22 @@ internal static class CmykConverter
     /// <param name="destination">The first BGRA byte.</param>
     /// <param name="count">The pixel count.</param>
     /// <param name="width">The lane width.</param>
+    /// <param name="support">The widths available to process whole blocks.</param>
     /// <returns>The index of the first pixel that was not converted.</returns>
-    private static int ConvertVectors(ref byte source, ref byte destination, int count, CmykLaneWidth width)
+    private static int ConvertVectors(ref byte source, ref byte destination, int count, CmykLaneWidth width, CmykVectorSupport support)
     {
         var done = 0;
-        if (width is CmykLaneWidth.Widest or CmykLaneWidth.Vector512 && Vector512.IsHardwareAccelerated)
+        if (width is CmykLaneWidth.Widest or CmykLaneWidth.Vector512 && support.Wide)
         {
             done = CmykKernel.ConvertBlocks<CmykVector512Lanes, Vector512<float>, Vector512<uint>>(ref source, ref destination, done, count);
         }
 
-        if (width is CmykLaneWidth.Widest or CmykLaneWidth.Vector256 && Vector256.IsHardwareAccelerated)
+        if (width is CmykLaneWidth.Widest or CmykLaneWidth.Vector256 && support.Medium)
         {
             done = CmykKernel.ConvertBlocks<CmykVector256Lanes, Vector256<float>, Vector256<uint>>(ref source, ref destination, done, count);
         }
 
-        if (width is CmykLaneWidth.Widest or CmykLaneWidth.Vector128 && Vector128.IsHardwareAccelerated)
+        if (width is CmykLaneWidth.Widest or CmykLaneWidth.Vector128 && support.Narrow)
         {
             done = CmykKernel.ConvertBlocks<CmykVector128Lanes, Vector128<float>, Vector128<uint>>(ref source, ref destination, done, count);
         }
@@ -144,10 +162,11 @@ internal static class CmykConverter
     /// <param name="bgra">Four bytes per pixel.</param>
     /// <param name="rgb">Three bytes per pixel.</param>
     /// <param name="count">The pixel count.</param>
-    private static void BgraToRgb(ReadOnlySpan<byte> bgra, Span<byte> rgb, int count)
+    /// <param name="useVector">Whether to use the vector shuffle for complete blocks.</param>
+    private static void BgraToRgb(ReadOnlySpan<byte> bgra, Span<byte> rgb, int count, bool useVector)
     {
         var i = 0;
-        if (Vector128.IsHardwareAccelerated)
+        if (useVector)
         {
             ref var source = ref MemoryMarshal.GetReference(bgra);
             ref var target = ref MemoryMarshal.GetReference(rgb);

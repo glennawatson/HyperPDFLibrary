@@ -66,6 +66,20 @@ internal sealed class ConformanceScan
         _lowerCa = document.Objects.Names.Intern("ca");
     }
 
+    /// <summary>Determines whether a font should carry an embedded program but does not. Type 3 fonts draw their own glyphs and are skipped.</summary>
+    /// <param name="font">The font dictionary.</param>
+    /// <returns><see langword="true"/> when the font has no <c>/FontFile</c>, <c>/FontFile2</c> or <c>/FontFile3</c>.</returns>
+    internal static bool IsNotEmbedded(PdfDictionary font)
+    {
+        if (font.IsName(KnownName.Subtype, KnownName.Type3))
+        {
+            return false;
+        }
+
+        var descriptorOwner = font.IsName(KnownName.Subtype, KnownName.Type0) ? font.GetArray(KnownName.DescendantFonts)?.GetDictionary(0) : font;
+        return !FontDescriptor.Read(descriptorOwner?.GetDictionary(KnownName.FontDescriptor)).IsEmbedded;
+    }
+
     /// <summary>Runs the scan and lists what it saw.</summary>
     /// <param name="claim">The PDF/A claim, or null.</param>
     /// <param name="hasOutputIntent">Whether the catalog has an output intent.</param>
@@ -162,20 +176,6 @@ internal sealed class ConformanceScan
     /// <param name="value">The value.</param>
     /// <returns><see langword="true"/> when it is.</returns>
     private static bool IsLzw(PdfValue value) => value.IsName(KnownName.LZWDecode) || value.IsName(KnownName.LZW);
-
-    /// <summary>Determines whether a font should carry an embedded program but does not. Type 3 fonts draw their own glyphs and are skipped.</summary>
-    /// <param name="font">The font dictionary.</param>
-    /// <returns><see langword="true"/> when the font has no <c>/FontFile</c>, <c>/FontFile2</c> or <c>/FontFile3</c>.</returns>
-    private static bool IsNotEmbedded(PdfDictionary font)
-    {
-        if (font.IsName(KnownName.Subtype, KnownName.Type3))
-        {
-            return false;
-        }
-
-        var descriptorOwner = font.IsName(KnownName.Subtype, KnownName.Type0) ? font.GetArray(KnownName.DescendantFonts)?.GetDictionary(0) : font;
-        return !FontDescriptor.Read(descriptorOwner?.GetDictionary(KnownName.FontDescriptor)).IsEmbedded;
-    }
 
     /// <summary>Determines whether a colour space value names a device space.</summary>
     /// <param name="space">The value.</param>

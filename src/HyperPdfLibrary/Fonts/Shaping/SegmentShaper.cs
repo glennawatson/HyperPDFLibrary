@@ -289,10 +289,8 @@ internal static class SegmentShaper
         var positions = buffer.Positions;
         for (var i = 0; i < items.Length; i++)
         {
-            if ((items[i].Flags & GlyphFlags.Hidden) == 0)
-            {
-                positions[i].XAdvance = request.Vertical ? source.GetDesignVerticalAdvance(items[i].Glyph) : source.GetDesignAdvance(items[i].Glyph);
-            }
+            // RemoveVirtual has already removed every hidden glyph from this run.
+            positions[i].XAdvance = request.Vertical ? source.GetDesignVerticalAdvance(items[i].Glyph) : source.GetDesignAdvance(items[i].Glyph);
         }
 
         if (request.Vertical)

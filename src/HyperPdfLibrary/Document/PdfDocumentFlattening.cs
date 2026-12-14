@@ -76,7 +76,7 @@ public static class PdfDocumentFlattening
         Validate(document, pages, options);
         var run = new Run(document, Distinct(pages), options, cancellationToken);
         PdfDocumentEditing.RunEdit(document, "Flatten annotations", Kinds, run, static (transaction, run) => run.Execute(transaction));
-        return run.Report!;
+        return Required.Value(run.Report);
     }
 
     /// <summary>Flattens every page.</summary>

@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
+using System.Text;
 using HyperPdfLibrary.Annotations;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Editing;
@@ -39,11 +40,6 @@ public static class PdfFormDefaultFonts
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(font);
         cancellationToken.ThrowIfCancellationRequested();
-        if (FormFieldFonts.FindInForm(document, $"/{name} 0 Tf") is not null)
-        {
-            throw new ArgumentException($"The form already has a font named '{name}' in its default resources.", nameof(name));
-        }
-
         PdfDocumentEditing.RunEdit(document, "Add form font", PdfChangeKinds.Other, PdfCacheScopes.None, new FontRun(document, name, font), Apply);
     }
 
@@ -64,14 +60,20 @@ public static class PdfFormDefaultFonts
     /// <summary>Adds the font inside the transaction.</summary>
     /// <param name="transaction">The transaction.</param>
     /// <param name="run">The font to add.</param>
+    /// <exception cref="ArgumentException">The form already has a font with the requested resource name.</exception>
     private static void Apply(PdfEditTransaction transaction, FontRun run)
     {
         var store = run.Document.Objects;
         var form = FormAcroForm.Ensure(transaction, store);
-        var id = PdfEmbeddedFonts.AddTrueTypeFont(store, run.Font);
         var resources = form.GetDictionary(KnownName.DR)?.Clone() ?? new PdfDictionary(store);
         var fonts = resources.GetDictionary(KnownName.Font)?.Clone() ?? new PdfDictionary(store);
-        fonts.Set(store.Names.Intern(run.Name), PdfValue.FromReference(id));
+        var key = store.Names.Intern(Encoding.UTF8.GetBytes(run.Name));
+        if (fonts.ContainsKey(key))
+        {
+            throw new ArgumentException($"The form already has a font named '{run.Name}' in its default resources.", "name");
+        }
+
+        fonts.Set(key, PdfValue.FromReference(PdfEmbeddedFonts.AddTrueTypeFont(store, run.Font)));
         resources.Set(KnownName.Font, PdfValue.FromDictionary(fonts));
         var copy = form.Clone();
         copy.Set(KnownName.DR, PdfValue.FromDictionary(resources));

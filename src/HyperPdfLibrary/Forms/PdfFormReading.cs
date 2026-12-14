@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 using System.Runtime.CompilerServices;
+using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Forms;
@@ -108,9 +109,8 @@ public static class PdfFormReading
     /// <param name = "form">The shared form state.</param>
     /// <param name = "pageIndex">The zero based page index.</param>
     /// <returns>The array; <see langword="null"/> when the page does not exist or has none.</returns>
-    internal static PdfArray? GetAnnotations(PdfForm form, int pageIndex) => (uint)pageIndex < (uint)form.Document.PageCount
-        ? HyperPdfLibrary.Document.PdfDocumentPages.GetPage(form.Document, pageIndex).Dictionary.GetArray(KnownName.Annots)
-        : null;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static PdfArray? GetAnnotations(PdfForm form, int pageIndex) => PdfDocumentContent.GetAnnotations(form.Document, pageIndex);
 
     /// <summary>Finds a page's widget and the field it belongs to.</summary>
     /// <param name = "form">The shared form state.</param>
@@ -278,7 +278,8 @@ public static class PdfFormReading
 
         if (length > MaxExportChars)
         {
-            return names.Intern(PdfText.Decode(bytes));
+            // An option is a text string. Its comparison key must not be shortened to the limit for a serialized PDF name.
+            return names.Intern(System.Text.Encoding.UTF8.GetBytes(PdfText.Decode(bytes)));
         }
 
         Span<char> text = stackalloc char[MaxExportChars];

@@ -16,6 +16,9 @@ internal static class PdfTableFlow
     /// <summary>One half, for centring.</summary>
     private const float Half = 0.5F;
 
+    /// <summary>The narrowest width text is wrapped to.</summary>
+    private const float MinContent = 1F;
+
     /// <summary>The fraction of a page the repeated headers may take; taller headers are drawn once.</summary>
     private const float MaxRepeatedFraction = 0.5F;
 
@@ -193,7 +196,9 @@ internal static class PdfTableFlow
             var text = c < row.Cells.Count ? row.Cells[c].Text : string.Empty;
             var font = layout.GetCellFont(row, c, header);
             layout.Starts[c] = layout.Lines.Count;
-            PdfTextWrapper.Wrap(font, layout.Size, text, layout.GetWidth(c) - layout.Inset, ref layout.Lines);
+
+            // A column narrower than its padding still takes text, a cluster to a line, as the rich layout does.
+            PdfTextWrapper.Wrap(font, layout.Size, text, Math.Max(MinContent, layout.GetWidth(c) - layout.Inset), ref layout.Lines);
             layout.Counts[c] = layout.Lines.Count - layout.Starts[c];
             most = Math.Max(most, layout.Counts[c]);
         }

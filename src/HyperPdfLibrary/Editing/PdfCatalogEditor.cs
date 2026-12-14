@@ -73,7 +73,7 @@ internal static class PdfCatalogEditor
         SetName(preferences, "Duplex"u8, change.Duplex);
         if (change.NumCopies is { } copies)
         {
-            preferences.Set(preferences.Owner!.Names.Intern("NumCopies"u8), PdfValue.FromInteger(copies));
+            preferences.Set(preferences.RequireOwner().Names.Intern("NumCopies"u8), PdfValue.FromInteger(copies));
         }
 
         if (change.PrintPageRange is { } ranges)
@@ -102,7 +102,7 @@ internal static class PdfCatalogEditor
         var catalog = edits.Catalog();
         if (layout == PdfPageLayout.SinglePage)
         {
-            _ = catalog.Remove(catalog.Owner!.Names.Intern("PageLayout"u8));
+            _ = catalog.Remove(catalog.RequireOwner().Names.Intern("PageLayout"u8));
             return;
         }
 
@@ -111,7 +111,8 @@ internal static class PdfCatalogEditor
             RaiseVersion(edits, TwoPageVersion);
         }
 
-        catalog.Set(catalog.Owner!.Names.Intern("PageLayout"u8), PdfValue.FromName(catalog.Owner.Names.Intern(layout.ToString())));
+        var names = catalog.RequireOwner().Names;
+        catalog.Set(names.Intern("PageLayout"u8), PdfValue.FromName(names.Intern(layout.ToString())));
     }
 
     /// <summary>Sets the page mode.</summary>
@@ -134,7 +135,7 @@ internal static class PdfCatalogEditor
             RaiseVersion(edits, AttachmentsVersion);
         }
 
-        catalog.Set(KnownName.PageMode, PdfValue.FromName(catalog.Owner!.Names.Intern(mode.ToString())));
+        catalog.Set(KnownName.PageMode, PdfValue.FromName(catalog.RequireOwner().Names.Intern(mode.ToString())));
     }
 
     /// <summary>Sets or removes the action run when the document opens.</summary>
@@ -180,7 +181,7 @@ internal static class PdfCatalogEditor
         ArgumentOutOfRangeException.ThrowIfGreaterThan((int)documentEvent, (int)PdfDocumentActionEvent.DidPrint);
         ArgumentOutOfRangeException.ThrowIfLessThan((int)documentEvent, (int)PdfDocumentActionEvent.WillClose);
         var catalog = edits.Catalog();
-        var key = catalog.Owner!.Names.Intern(EventKey(documentEvent));
+        var key = catalog.RequireOwner().Names.Intern(EventKey(documentEvent));
         if (string.IsNullOrEmpty(script))
         {
             if (catalog.GetDictionary(KnownName.AA) is not null)
@@ -300,7 +301,7 @@ internal static class PdfCatalogEditor
     {
         if (value is { } flag)
         {
-            preferences.Set(preferences.Owner!.Names.Intern(key), PdfValue.FromBoolean(flag));
+            preferences.Set(preferences.RequireOwner().Names.Intern(key), PdfValue.FromBoolean(flag));
         }
     }
 
@@ -315,14 +316,15 @@ internal static class PdfCatalogEditor
             return;
         }
 
-        var name = preferences.Owner!.Names.Intern(key);
+        var names = preferences.RequireOwner().Names;
+        var name = names.Intern(key);
         if (value.Length == 0)
         {
             _ = preferences.Remove(name);
             return;
         }
 
-        preferences.Set(name, PdfValue.FromName(preferences.Owner.Names.Intern(value)));
+        preferences.Set(name, PdfValue.FromName(names.Intern(value)));
     }
 
     /// <summary>Writes the print page range; no numbers remove it.</summary>
@@ -330,7 +332,7 @@ internal static class PdfCatalogEditor
     /// <param name="ranges">The first and last page of each range, counted from 1.</param>
     private static void SetPrintPageRange(PdfDictionary preferences, IReadOnlyList<int> ranges)
     {
-        var key = preferences.Owner!.Names.Intern("PrintPageRange"u8);
+        var key = preferences.RequireOwner().Names.Intern("PrintPageRange"u8);
         if (ranges.Count == 0)
         {
             _ = preferences.Remove(key);

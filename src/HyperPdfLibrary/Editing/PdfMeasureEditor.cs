@@ -15,8 +15,8 @@ namespace HyperPdfLibrary.Editing;
 /// </summary>
 internal static class PdfMeasureEditor
 {
-    /// <summary>The numbers in a viewport box.</summary>
-    private const int BoxNumbers = 4;
+    /// <summary>The coordinates in a point.</summary>
+    private const int Axes = 2;
 
     /// <summary>The first version with viewports and measure dictionaries (12.9.2).</summary>
     private static readonly PdfVersion ViewportVersion = new(1, 6);
@@ -79,18 +79,19 @@ internal static class PdfMeasureEditor
     /// <exception cref="ArgumentException">The viewport has no non-empty box.</exception>
     private static PdfArray BuildBox(PdfObjectStore store, PdfViewport viewport)
     {
-        if (viewport.BoundingBox.Length == BoxNumbers)
+        if (viewport.BoundingBox is [var left, var bottom, var right, var top])
         {
-            var array = new PdfArray(store, BoxNumbers);
-            foreach (var number in viewport.BoundingBox)
+            if (Math.Abs(right - left) is not > 0 || Math.Abs(top - bottom) is not > 0)
             {
-                array.Add(PdfValue.FromReal(number));
+                throw new ArgumentException("A viewport needs a box with an area.", nameof(viewport));
             }
 
-            return array;
+            return Numbers(store, viewport.BoundingBox);
         }
 
-        return viewport.Bounds is { IsEmpty: false } bounds ? bounds.ToArray(store) : throw new ArgumentException("A viewport needs a box with an area.", nameof(viewport));
+        return viewport.Bounds is { IsEmpty: false } bounds && float.IsFinite(bounds.Width) && float.IsFinite(bounds.Height)
+            ? bounds.ToArray(store)
+            : throw new ArgumentException("A viewport needs a finite box with an area.", nameof(viewport));
     }
 
     /// <summary>Builds a rectilinear measure dictionary.</summary>
@@ -120,17 +121,38 @@ internal static class PdfMeasureEditor
         SetFormats(store, result, "A"u8, measure.Area);
         SetFormats(store, result, "T"u8, measure.Angle);
         SetFormats(store, result, "S"u8, measure.Slope);
+        SetAxes(store, result, measure);
+        return result;
+    }
+
+    /// <summary>Writes the optional measurement origin and ratio of the two axes.</summary>
+    /// <param name="store">The document's objects.</param>
+    /// <param name="result">The measure dictionary.</param>
+    /// <param name="measure">The measurement settings.</param>
+    /// <exception cref="ArgumentException">The origin is not a point or the ratio is not finite and positive.</exception>
+    private static void SetAxes(PdfObjectStore store, PdfDictionary result, PdfMeasure measure)
+    {
         if (measure.Origin.Length > 0)
         {
+            if (measure.Origin.Length != Axes)
+            {
+                throw new ArgumentException("A measurement origin needs two coordinates.", nameof(measure));
+            }
+
             result.Set(store.Names.Intern("O"u8), PdfValue.FromArray(Numbers(store, measure.Origin)));
         }
 
-        if (measure.Y.Length > 0)
+        if (measure.Y.Length == 0)
         {
-            result.Set(store.Names.Intern("CYX"u8), PdfValue.FromReal(measure.YToXRatio));
+            return;
         }
 
-        return result;
+        if (measure.YToXRatio is not (> 0 and <= double.MaxValue))
+        {
+            throw new ArgumentException("The ratio of y to x units must be finite and positive.", nameof(measure));
+        }
+
+        result.Set(store.Names.Intern("CYX"u8), PdfValue.FromReal(measure.YToXRatio));
     }
 
     /// <summary>Writes an array of number format dictionaries when there are any.</summary>
@@ -161,7 +183,7 @@ internal static class PdfMeasureEditor
     /// <exception cref="ArgumentException">The unit is empty, the conversion is not positive, or the format letter is unknown.</exception>
     private static PdfDictionary BuildFormat(PdfObjectStore store, PdfNumberFormat format)
     {
-        if (string.IsNullOrEmpty(format.Unit) || !(format.Conversion > 0) || Array.IndexOf(Formats, format.Format) < 0)
+        if (string.IsNullOrEmpty(format.Unit) || format.Conversion is not (> 0 and <= double.MaxValue) || Array.IndexOf(Formats, format.Format) < 0)
         {
             throw new ArgumentException("A number format needs a unit, a conversion above zero and a format of D, F, R or T.", nameof(format));
         }
@@ -192,11 +214,17 @@ internal static class PdfMeasureEditor
     /// <param name="store">The document's objects.</param>
     /// <param name="numbers">The numbers.</param>
     /// <returns>The array.</returns>
+    /// <exception cref="ArgumentException">A coordinate is not finite.</exception>
     private static PdfArray Numbers(PdfObjectStore store, double[] numbers)
     {
         var array = new PdfArray(store, numbers.Length);
         foreach (var number in numbers)
         {
+            if (!double.IsFinite(number))
+            {
+                throw new ArgumentException("A coordinate must be finite.", nameof(numbers));
+            }
+
             array.Add(PdfValue.FromReal(number));
         }
 

@@ -5,7 +5,7 @@
 namespace HyperPdfLibrary.Tests.Rendering;
 
 /// <summary>
-/// Regression checks for cases of the PDF Association differences collection (pdf-association/pdf-differences) that HyperPDF got
+/// Regression checks for cases of the PDF Association differences collection (pdf-association/pdf-differences) that HyperPdfLibrary got
 /// wrong: Type 3 stroke colour, degenerate subpaths and inline image key precedence.
 /// </summary>
 public sealed class PdfDifferencesRenderTests

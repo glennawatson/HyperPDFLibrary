@@ -280,6 +280,23 @@ public sealed partial class PdfSecurityHandler : IDisposable
             Role = PdfSecurityRole.Owner,
         };
 
+    /// <summary>Checks that the platform provides the ciphers the file declares.</summary>
+    /// <param name="declaresGcm">Whether a crypt filter uses AES-GCM.</param>
+    /// <param name="gcmSupported">Whether the platform provides AES-GCM.</param>
+    /// <returns><see cref="PdfSecurityResult.UnsupportedCipher"/> when the file needs a missing cipher, else success.</returns>
+    internal static PdfSecurityResult CheckPlatform(bool declaresGcm, bool gcmSupported) =>
+        declaresGcm && !gcmSupported ? PdfSecurityResult.UnsupportedCipher : PdfSecurityResult.Success;
+
+    /// <summary>Drops the last bytes of data when the final byte is a pad length from 1 to 16 (PKCS#5 padding, ISO 32000-2 7.6.3.2); otherwise the data was padded wrongly and is kept whole.</summary>
+    /// <param name="raw">The decrypted bytes with their padding.</param>
+    /// <returns>The bytes without the pad.</returns>
+    internal static byte[] StripPlausiblePad(byte[] raw)
+    {
+        // The data is at least one whole block, so a pad of up to a block always fits in it.
+        var pad = raw[^1];
+        return pad is >= 1 and <= AesBlock ? raw.AsSpan(0, raw.Length - pad).ToArray() : raw;
+    }
+
     /// <summary>Decrypts a stream's data with a named crypt filter, authenticating AES-GCM data first.</summary>
     /// <param name="id">The stream object.</param>
     /// <param name="data">The encrypted bytes.</param>
@@ -324,6 +341,28 @@ public sealed partial class PdfSecurityHandler : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal CryptMethod MethodOf(PdfName filterName) => FilterMethod(CryptFilters, filterName);
 
+    /// <summary>Puts an AES instance back in a free slot, or disposes it when every slot is full or the handler has been disposed.</summary>
+    /// <param name="aes">The instance.</param>
+    internal void ReturnAes(Aes aes)
+    {
+        var stored = false;
+        for (var i = 0; i < _aesSlots.Length && !stored; i++)
+        {
+            stored = Interlocked.CompareExchange(ref _aesSlots[i], aes, null) is null;
+        }
+
+        if (!stored)
+        {
+            aes.Dispose();
+        }
+
+        // A disposal that ran before the store did not see this instance, so empty the slots again.
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            DisposeAesPool();
+        }
+    }
+
     /// <summary>Reads the string and stream methods from /V and the crypt filters.</summary>
     /// <param name="encrypt">The /Encrypt dictionary.</param>
     /// <param name="version">The /V value.</param>
@@ -337,20 +376,6 @@ public sealed partial class PdfSecurityHandler : IDisposable
 
         var filters = encrypt.GetDictionary(KnownName.CF);
         return new(FilterMethod(filters, encrypt.GetName(KnownName.StrF)), FilterMethod(filters, encrypt.GetName(KnownName.StmF)));
-    }
-
-    /// <summary>Drops the last bytes of data when the final byte is a pad length from 1 to 16 (PKCS#5 padding, ISO 32000-2 7.6.3.2); otherwise the data was padded wrongly and is kept whole.</summary>
-    /// <param name="raw">The decrypted bytes with their padding.</param>
-    /// <returns>The bytes without the pad.</returns>
-    private static byte[] StripPlausiblePad(byte[] raw)
-    {
-        if (raw.Length == 0)
-        {
-            return raw;
-        }
-
-        var pad = raw[^1];
-        return pad is >= 1 and <= AesBlock && pad <= raw.Length ? raw.AsSpan(0, raw.Length - pad).ToArray() : raw;
     }
 
     /// <summary>Reads /P as its low 32 bits, because writers store it as an unsigned number too.</summary>
@@ -429,12 +454,7 @@ public sealed partial class PdfSecurityHandler : IDisposable
         }
 
         var declared = DeclaresGcm(encrypt.GetDictionary(KnownName.CF));
-        if (revision == Revision7 && !declared)
-        {
-            return PdfSecurityResult.Damaged;
-        }
-
-        return declared && !AesGcmCipher.IsSupported ? PdfSecurityResult.UnsupportedCipher : PdfSecurityResult.Success;
+        return revision == Revision7 && !declared ? PdfSecurityResult.Damaged : CheckPlatform(declared, AesGcmCipher.IsSupported);
     }
 
     /// <summary>Determines whether any crypt filter in /CF uses the AESV4 method.</summary>
@@ -462,7 +482,9 @@ public sealed partial class PdfSecurityHandler : IDisposable
         CryptMethod.Rc4 => keyLength is >= Revision2KeyLength and <= Md5.HashLength,
         CryptMethod.Aes128 or CryptMethod.Aes256 => keyLength == AesBlock,
         CryptMethod.AesGcm => false,
-        _ => true,
+
+        // Nothing is encrypted, but the password is still checked with a key cut from a 16-byte hash.
+        _ => keyLength is >= Revision2KeyLength and <= Md5.HashLength,
     };
 
     /// <summary>Checks that a method is allowed with revisions 5 and 6, which use AES-256 only (PDF 2.0 drops RC4 and AES-128).</summary>
@@ -510,7 +532,7 @@ public sealed partial class PdfSecurityHandler : IDisposable
         if (method == CryptMethod.AesGcm)
         {
             return DecryptGcm(data, out var authenticated)
-                ? authenticated!
+                ? Required.Value(authenticated)
                 : throw new PdfException(PdfError.Format, "AES-GCM data is too short or failed authentication, so it was not decrypted.");
         }
 
@@ -595,16 +617,8 @@ public sealed partial class PdfSecurityHandler : IDisposable
     /// <exception cref="PdfException">The data is over the size limit, or the key has reached its encryption limit.</exception>
     private byte[] EncryptGcm(ReadOnlySpan<byte> data)
     {
-        if (!AesGcmCipher.IsWithinSizeLimit(data.Length))
-        {
-            throw new PdfException(PdfError.Security, "A string or stream is too large to encrypt with AES-GCM; it must be split into smaller objects.");
-        }
-
-        if (!AesGcmCipher.TryCountEncryption(ref _gcmEncryptions))
-        {
-            throw new PdfException(PdfError.Security, "The AES-GCM key has encrypted as many objects as the standard allows; save the document with a new key.");
-        }
-
+        AesGcmCipher.RequireWithinSizeLimit(data.Length);
+        AesGcmCipher.RequireEncryptionBudget(ref _gcmEncryptions);
         Span<byte> iv = stackalloc byte[AesGcmCipher.IvLength];
         RandomNumberGenerator.Fill(iv);
         lock (_gate)
@@ -670,28 +684,6 @@ public sealed partial class PdfSecurityHandler : IDisposable
         aes ??= Aes.Create();
         aes.SetKey(key);
         return aes;
-    }
-
-    /// <summary>Puts an AES instance back in a free slot, or disposes it when every slot is full or the handler has been disposed.</summary>
-    /// <param name="aes">The instance.</param>
-    private void ReturnAes(Aes aes)
-    {
-        var stored = false;
-        for (var i = 0; i < _aesSlots.Length && !stored; i++)
-        {
-            stored = Interlocked.CompareExchange(ref _aesSlots[i], aes, null) is null;
-        }
-
-        if (!stored)
-        {
-            aes.Dispose();
-        }
-
-        // A disposal that ran before the store did not see this instance, so empty the slots again.
-        if (Volatile.Read(ref _disposed) != 0)
-        {
-            DisposeAesPool();
-        }
     }
 
     /// <summary>Disposes the idle AES instances.</summary>

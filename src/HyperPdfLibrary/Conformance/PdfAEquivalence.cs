@@ -24,15 +24,16 @@ internal static class PdfAEquivalence
     /// <param name="right">The second value.</param>
     /// <returns><see langword="true"/> when they are.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static bool AreEquivalent(PdfAColourState state, PdfValue left, PdfValue right) => AreEquivalent(state, left, right, 0);
+    internal static bool AreEquivalent(PdfAColourState state, PdfValue left, PdfValue right) => AreEquivalent(state, left, right, 0, []);
 
     /// <summary>Determines whether two values are equivalent.</summary>
     /// <param name="state">The walk.</param>
     /// <param name="left">The first value.</param>
     /// <param name="right">The second value.</param>
     /// <param name="depth">The nesting depth.</param>
+    /// <param name="compared">Pairs already compared at the same depth.</param>
     /// <returns><see langword="true"/> when they are.</returns>
-    private static bool AreEquivalent(PdfAColourState state, PdfValue left, PdfValue right, int depth)
+    private static bool AreEquivalent(PdfAColourState state, PdfValue left, PdfValue right, int depth, HashSet<PdfAComparedValues> compared)
     {
         if (depth >= MaxDepth)
         {
@@ -53,11 +54,17 @@ internal static class PdfAEquivalence
             return false;
         }
 
+        // A second path to the same pair at the same depth has the same result. A mismatch already ends the whole walk.
+        if (!compared.Add(new(left, right, depth)))
+        {
+            return true;
+        }
+
         return left.Kind switch
         {
-            PdfKind.Array => ArraysEquivalent(state, left.AsArray()!, right.AsArray()!, depth),
-            PdfKind.Dictionary => DictionariesEquivalent(state, left.AsDictionary()!, right.AsDictionary()!, depth, false),
-            PdfKind.Stream => StreamsEquivalent(state, left.AsStream()!, right.AsStream()!, depth),
+            PdfKind.Array => ArraysEquivalent(state, left.RequireArray(), right.RequireArray(), depth, compared),
+            PdfKind.Dictionary => DictionariesEquivalent(state, left.RequireDictionary(), right.RequireDictionary(), depth, false, compared),
+            PdfKind.Stream => StreamsEquivalent(state, left.RequireStream(), right.RequireStream(), depth, compared),
             PdfKind.String => left.AsStringBytes().SequenceEqual(right.AsStringBytes()),
             _ => left == right,
         };
@@ -68,8 +75,9 @@ internal static class PdfAEquivalence
     /// <param name="left">The first array.</param>
     /// <param name="right">The second array.</param>
     /// <param name="depth">The nesting depth.</param>
+    /// <param name="compared">Pairs already compared at the same depth.</param>
     /// <returns><see langword="true"/> when they are equivalent.</returns>
-    private static bool ArraysEquivalent(PdfAColourState state, PdfArray left, PdfArray right, int depth)
+    private static bool ArraysEquivalent(PdfAColourState state, PdfArray left, PdfArray right, int depth, HashSet<PdfAComparedValues> compared)
     {
         if (left.Count != right.Count)
         {
@@ -78,7 +86,7 @@ internal static class PdfAEquivalence
 
         for (var i = 0; i < left.Count; i++)
         {
-            if (!AreEquivalent(state, left.GetRaw(i), right.GetRaw(i), depth + 1))
+            if (!AreEquivalent(state, left.GetRaw(i), right.GetRaw(i), depth + 1, compared))
             {
                 return false;
             }
@@ -93,9 +101,10 @@ internal static class PdfAEquivalence
     /// <param name="right">The second dictionary.</param>
     /// <param name="depth">The nesting depth.</param>
     /// <param name="isStream">Whether they are stream dictionaries, whose length and filter entries are ignored.</param>
+    /// <param name="compared">Pairs already compared at the same depth.</param>
     /// <returns><see langword="true"/> when they are equivalent.</returns>
-    private static bool DictionariesEquivalent(PdfAColourState state, PdfDictionary left, PdfDictionary right, int depth, bool isStream) =>
-        CoveredBy(state, left, right, depth, isStream) && CoveredBy(state, right, left, depth, isStream);
+    private static bool DictionariesEquivalent(PdfAColourState state, PdfDictionary left, PdfDictionary right, int depth, bool isStream, HashSet<PdfAComparedValues> compared) =>
+        CoveredBy(state, left, right, depth, isStream, compared) && CoveredBy(state, right, left, depth, isStream, compared);
 
     /// <summary>Checks that every entry of one dictionary has an equivalent entry in another.</summary>
     /// <param name="state">The walk.</param>
@@ -103,8 +112,9 @@ internal static class PdfAEquivalence
     /// <param name="other">The dictionary they are looked up in.</param>
     /// <param name="depth">The nesting depth.</param>
     /// <param name="isStream">Whether they are stream dictionaries.</param>
+    /// <param name="compared">Pairs already compared at the same depth.</param>
     /// <returns><see langword="true"/> when every entry matches.</returns>
-    private static bool CoveredBy(PdfAColourState state, PdfDictionary source, PdfDictionary other, int depth, bool isStream)
+    private static bool CoveredBy(PdfAColourState state, PdfDictionary source, PdfDictionary other, int depth, bool isStream, HashSet<PdfAComparedValues> compared)
     {
         for (var i = 0; i < source.Count; i++)
         {
@@ -120,7 +130,7 @@ internal static class PdfAEquivalence
                 continue;
             }
 
-            if (!AreEquivalent(state, value, other.GetRaw(key), depth + 1))
+            if (!AreEquivalent(state, value, other.GetRaw(key), depth + 1, compared))
             {
                 return false;
             }
@@ -134,12 +144,19 @@ internal static class PdfAEquivalence
     /// <param name="left">The first stream.</param>
     /// <param name="right">The second stream.</param>
     /// <param name="depth">The nesting depth.</param>
+    /// <param name="compared">Pairs already compared at the same depth.</param>
     /// <returns><see langword="true"/> when they are equivalent.</returns>
-    private static bool StreamsEquivalent(PdfAColourState state, PdfStream left, PdfStream right, int depth)
+    private static bool StreamsEquivalent(PdfAColourState state, PdfStream left, PdfStream right, int depth, HashSet<PdfAComparedValues> compared)
     {
         if (ReferenceEquals(left, right))
         {
             return true;
+        }
+
+        // The document reader passes an unknown filter's bytes through. Those are not decoded data and cannot establish equivalence.
+        if (PdfStreamDecoder.HasUnknownFilter(left.Dictionary.Get(KnownName.Filter)) || PdfStreamDecoder.HasUnknownFilter(right.Dictionary.Get(KnownName.Filter)))
+        {
+            return false;
         }
 
         var first = default(PooledBuffer);
@@ -150,7 +167,7 @@ internal static class PdfAEquivalence
             var leftDecoded = PdfAStreams.TryDecode(left, ref first, token);
             var rightDecoded = PdfAStreams.TryDecode(right, ref second, token);
             return leftDecoded && rightDecoded && first.WrittenSpan.SequenceEqual(second.WrittenSpan)
-                && DictionariesEquivalent(state, left.Dictionary, right.Dictionary, depth, true);
+                && DictionariesEquivalent(state, left.Dictionary, right.Dictionary, depth, true, compared);
         }
         finally
         {

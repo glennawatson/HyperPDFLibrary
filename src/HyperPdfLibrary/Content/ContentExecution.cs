@@ -185,10 +185,16 @@ internal static class ContentExecution
             self.ColorLocked = true;
         }
 
+        if (!self.Nesting.TryEnter(pattern))
+        {
+            return;
+        }
+
         self.Resources.Add(pattern.Dictionary.GetDictionary(KnownName.Resources));
         ContentExecution.RunStreamBody(self, pattern);
         ContentExecution.Unwind(self);
         self.Resources.Clear();
+        self.Nesting.Leave();
     }
 
     /// <summary>Determines whether an exception from a damaged object should only skip the operator that hit it.</summary>

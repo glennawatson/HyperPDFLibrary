@@ -26,7 +26,7 @@ internal static class StandardsRuleCatalog
     private static readonly string[] HumanTags = ["human", "contrast"];
 
     /// <summary>The rules of each profile, indexed by <see cref="PdfStandardsProfile"/>; filled once and never changed.</summary>
-    private static readonly PdfStandardsRule[][] ByProfile = Load();
+    private static readonly PdfStandardsRule[][] ByProfile = Load(typeof(StandardsRuleCatalog).Assembly.GetManifestResourceStream(ResourceName));
 
     /// <summary>Gets the rules of a profile, in table order.</summary>
     /// <param name="profile">The profile.</param>
@@ -39,14 +39,13 @@ internal static class StandardsRuleCatalog
         return ByProfile[(int)profile];
     }
 
-    /// <summary>Reads the embedded table.</summary>
+    /// <summary>Reads and closes the standards rule table.</summary>
+    /// <param name="resource">The embedded table stream, or null if the resource was missing.</param>
     /// <returns>The rules of each profile.</returns>
     /// <exception cref="InvalidDataException">The table is missing or malformed.</exception>
-    private static PdfStandardsRule[][] Load()
+    internal static PdfStandardsRule[][] Load(Stream? resource)
     {
-        using var stream = typeof(StandardsRuleCatalog).Assembly.GetManifestResourceStream(ResourceName)
-            ?? throw new InvalidDataException("The standards rule table is missing from the library.");
-        using var reader = new StreamReader(stream);
+        using var reader = new StreamReader(resource ?? throw new InvalidDataException("The standards rule table is missing from the library."));
         var lists = new List<PdfStandardsRule>[ProfileCount];
         for (var index = 0; index < lists.Length; index++)
         {

@@ -206,7 +206,7 @@ internal static class PdfAXrefSections
     private static PdfASyntaxToken Classify(PdfAFileScan scan, long offset)
     {
         var source = scan.Source;
-        if (offset < 0 || offset >= source.Length)
+        if (offset >= source.Length)
         {
             return PdfASyntaxToken.None;
         }

@@ -185,8 +185,13 @@ internal static class U3dTextureDecoder
                     builder.Problem($"The texture {pieces.Name} is not the size its declaration gives; the picture's size is used.");
                 }
             }
+            else if (image.Width != width || image.Height != height)
+            {
+                builder.Problem("The pictures of one texture differ in size, so one was left out.");
+                continue;
+            }
 
-            Place(rgba, image, pieces.Images[i].Channels, builder);
+            Place(rgba, image, pieces.Images[i].Channels);
         }
 
         return new(pieces.Name, width, height, rgba);
@@ -242,15 +247,8 @@ internal static class U3dTextureDecoder
     /// <param name="rgba">The texture's pixels.</param>
     /// <param name="image">The decoded picture.</param>
     /// <param name="channels">The channels the picture supplies.</param>
-    /// <param name="builder">Receives a problem when the picture's size differs from the first picture's.</param>
-    private static void Place(byte[] rgba, PdfRasterImage image, byte channels, U3dModelBuilder builder)
+    private static void Place(byte[] rgba, PdfRasterImage image, byte channels)
     {
-        if ((long)image.Width * image.Height * PixelBytes != rgba.Length)
-        {
-            builder.Problem("The pictures of one texture differ in size, so one was left out.");
-            return;
-        }
-
         var pixels = image.Pixels.Span;
         for (var i = 0; i < image.Width * image.Height; i++)
         {

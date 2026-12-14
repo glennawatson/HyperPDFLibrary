@@ -93,7 +93,7 @@ internal sealed class GeneratedAppearanceCache
         {
             if (_resources?.TryGetValue(key, out var existing) == true)
             {
-                return existing!;
+                return Required.Value(existing);
             }
 
             // Opacity applies to both stroking (/CA) and other painting (/ca) operations (ISO 32000-2 11.3.7.2).

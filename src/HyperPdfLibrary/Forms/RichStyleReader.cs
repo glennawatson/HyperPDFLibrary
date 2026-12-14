@@ -114,7 +114,8 @@ internal static class RichStyleReader
     internal static bool TryReadSize(ReadOnlySpan<char> value, out float size)
     {
         var pixels = value.EndsWith("px", StringComparison.OrdinalIgnoreCase);
-        var number = value.TrimEnd("ptx").Trim();
+        var hasUnit = pixels || value.EndsWith("pt", StringComparison.OrdinalIgnoreCase);
+        var number = hasUnit ? value[..^"pt".Length].Trim() : value;
         var parsed = float.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out size) && size > 0 && float.IsFinite(size);
         size = pixels ? size * PointsPerPixel : size;
         return parsed;
@@ -165,26 +166,22 @@ internal static class RichStyleReader
         var comma = value.IndexOf(',');
         var first = comma < 0 ? value : value[..comma];
         var name = first.Trim().Trim("'\"");
-        return name.IsEmpty ? RichFamily.Inherit : Classify(name, false, false, false);
+        return name.IsEmpty ? RichFamily.Inherit : Classify(ContainsAny(name, MonoWords), ContainsAny(name, SerifWords), name.Contains("sans", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Finds the standard family closest to a CSS family name.</summary>
-    /// <param name="family">The family name; may be empty.</param>
     /// <param name="mono">Whether an earlier word of the name was a fixed width family.</param>
     /// <param name="serif">Whether an earlier word of the name was a serif family.</param>
     /// <param name="sans">Whether an earlier word of the name was a sans serif family.</param>
-    /// <returns>The family; <see cref="RichFamily.Inherit"/> when the name and the earlier words are empty.</returns>
-    private static RichFamily Classify(ReadOnlySpan<char> family, bool mono, bool serif, bool sans)
+    /// <returns>The closest standard font family.</returns>
+    private static RichFamily Classify(bool mono, bool serif, bool sans)
     {
-        var isMono = mono || ContainsAny(family, MonoWords);
-        var isSerif = serif || ContainsAny(family, SerifWords);
-        var isSans = sans || family.Contains("sans", StringComparison.OrdinalIgnoreCase);
-        if (isMono)
+        if (mono)
         {
             return RichFamily.Mono;
         }
 
-        return isSerif && !isSans ? RichFamily.Serif : RichFamily.Sans;
+        return serif && !sans ? RichFamily.Serif : RichFamily.Sans;
     }
 
     /// <summary>Determines whether a name contains any of some words, ignoring case.</summary>
@@ -208,7 +205,7 @@ internal static class RichStyleReader
     /// <param name="value">The value.</param>
     /// <returns><see langword="true"/> for <c>bold</c>, <c>bolder</c> or a weight of 600 or more.</returns>
     private static bool IsBold(ReadOnlySpan<char> value) =>
-        value.StartsWith("bold", StringComparison.OrdinalIgnoreCase)
+        value.Equals("bold", StringComparison.OrdinalIgnoreCase) || value.Equals("bolder", StringComparison.OrdinalIgnoreCase)
         || (int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var weight) && weight >= BoldWeight);
 
     /// <summary>Determines whether a font style is slanted.</summary>
@@ -242,7 +239,7 @@ internal static class RichStyleReader
     /// <returns>The style with what was found.</returns>
     private static RichStyle ReadShorthand(RichStyle style, ReadOnlySpan<char> value)
     {
-        var result = style;
+        var result = style with { Bold = false, Italic = false };
         var named = false;
         var mono = false;
         var serif = false;
@@ -255,7 +252,7 @@ internal static class RichStyleReader
                 continue;
             }
 
-            if (word.Equals("bold", StringComparison.OrdinalIgnoreCase))
+            if (IsBold(word))
             {
                 result = result with { Bold = true };
             }
@@ -277,7 +274,7 @@ internal static class RichStyleReader
             }
         }
 
-        return named ? result with { Family = Classify(default, mono, serif, sans) } : result;
+        return named ? result with { Family = Classify(mono, serif, sans) } : result;
     }
 
     /// <summary>Reads the digits of a hex colour.</summary>

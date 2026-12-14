@@ -20,7 +20,7 @@ namespace HyperPdfLibrary.Optimizing;
 /// stream. An encrypted document keeps its security handler and the first part of its /ID, so every string and stream is
 /// encrypted again for its new number with the same key.
 /// </summary>
-[DebuggerDisplay("OptimizedFileWriter: object {_next} of {_graph.Count}")]
+[DebuggerDisplay("OptimizedFileWriter: object {_next} of {Graph.Count}")]
 internal sealed class OptimizedFileWriter
 {
     /// <summary>The most objects packed into one object stream.</summary>
@@ -45,16 +45,16 @@ internal sealed class OptimizedFileWriter
     private readonly ReusableSlots<OptimizedFileWriter> _idle;
 
     /// <summary>The objects to write.</summary>
-    private OptimizerGraph _graph = null!;
+    private OptimizerGraph? _graph;
 
     /// <summary>The store they come from.</summary>
-    private PdfObjectStore _store = null!;
+    private PdfObjectStore? _store;
 
     /// <summary>The layout.</summary>
     private WriteSettings _settings;
 
     /// <summary>Changes objects as they are written.</summary>
-    private IObjectTransformer _transformer = null!;
+    private IObjectTransformer? _transformer;
 
     /// <summary>The cross-reference entries, filled in as objects are written; rented from the pool.</summary>
     private XrefRow[]? _rowArray;
@@ -90,14 +90,17 @@ internal sealed class OptimizedFileWriter
     /// <param name="idle">The owning service's writer pool.</param>
     private OptimizedFileWriter(ReusableSlots<OptimizedFileWriter> idle) => _idle = idle;
 
-    /// <summary>Gets the bytes handed out so far.</summary>
-    internal long Position => _position;
-
     /// <summary>Gets the store the objects come from.</summary>
-    internal PdfObjectStore Store => _store;
+    internal PdfObjectStore Store => Required.Value(_store);
 
     /// <summary>Gets the registered service's reusable state.</summary>
-    internal OptimizerResources Resources => _graph.Resources;
+    internal OptimizerResources Resources => Graph.Resources;
+
+    /// <summary>Gets the objects to write.</summary>
+    private OptimizerGraph Graph => Required.Value(_graph);
+
+    /// <summary>Gets what changes objects as they are written.</summary>
+    private IObjectTransformer Transformer => Required.Value(_transformer);
 
     /// <summary>Takes an idle writer, or makes one, and points it at the objects to write.</summary>
     /// <param name="graph">The objects to write.</param>
@@ -117,7 +120,7 @@ internal sealed class OptimizedFileWriter
         catch
         {
             // The caller still owns the graph when renting the writer fails.
-            writer._graph = null!;
+            writer._graph = null;
             writer.Return();
             throw;
         }
@@ -146,9 +149,9 @@ internal sealed class OptimizedFileWriter
         }
 
         _graph?.Return();
-        _graph = null!;
-        _store = null!;
-        _transformer = null!;
+        _graph = null;
+        _store = null;
+        _transformer = null;
         _settings = default;
         _ = _idle.Offer(this);
     }
@@ -215,7 +218,7 @@ internal sealed class OptimizedFileWriter
 
         if (_finished)
         {
-            _transformer.Progress(_graph.Count, _graph.Count, _position);
+            Transformer.Progress(Graph.Count, Graph.Count, _position);
             length = 0;
             return null;
         }
@@ -246,10 +249,10 @@ internal sealed class OptimizedFileWriter
     private static void Xref(OptimizedFileWriter self, ref PdfObjectWriter writer)
     {
         var rows = self._rowArray.AsSpan(0, self._rowCount);
-        var source = self._store.Trailer;
+        var source = self.Store.Trailer;
         var keep = self._settings.KeepEncryption;
         var size = rows.Length;
-        using var trailerScratch = PdfTrailerScratch.Rent(self._store);
+        using var trailerScratch = PdfTrailerScratch.Rent(self.Store);
         var trailer = trailerScratch.Dictionary;
         PdfXrefWriter.FillTrailer(trailer, source, size, -1, keep);
         var sectionOffset = self._position;
@@ -259,7 +262,7 @@ internal sealed class OptimizedFileWriter
         first[..Math.Min(first.Length, IdSizeOffset)].CopyTo(seed);
         BinaryPrimitives.WriteInt64LittleEndian(seed[IdSizeOffset..], sectionOffset);
         BinaryPrimitives.WriteInt64LittleEndian(seed[IdCountOffset..], size);
-        PdfXrefWriter.SetFileId(trailer, source, seed, keep && self._store.Security is not null);
+        PdfXrefWriter.SetFileId(trailer, source, seed, keep && self.Store.Security is not null);
         if (self._settings.ObjectStreams)
         {
             rows[^1] = new(size - 1, XrefEntryType.InFile, sectionOffset, 0);
@@ -277,8 +280,8 @@ internal sealed class OptimizedFileWriter
     private static void PlainObject(OptimizedFileWriter self, ref PdfObjectWriter writer)
     {
         var number = self._next - 1;
-        var oldNumber = self._graph.GetOldNumber(number);
-        var value = self._transformer.Transform(oldNumber, self._graph.GetValue(number));
+        var oldNumber = self.Graph.GetOldNumber(number);
+        var value = self.Transformer.Transform(oldNumber, self.Graph.GetValue(number));
         writer.WriteIndirectObject(new(number, 0), value, oldNumber != self._encryptNumber);
     }
 
@@ -287,15 +290,15 @@ internal sealed class OptimizedFileWriter
     /// <param name="writer">The output.</param>
     private static void ObjectStream(OptimizedFileWriter self, ref PdfObjectWriter writer)
     {
-        var body = new PdfObjectWriter(self._store.Names);
+        var body = new PdfObjectWriter(self.Store.Names);
         var packer = default(ObjectStreamPacker);
         try
         {
-            body.SetRenumbering(self._graph.Map);
+            body.SetRenumbering(self.Graph.Map);
             for (var i = 0; i < self._groupCount; i++)
             {
-                var number = self._group![i];
-                packer.Add(ref body, number, self._transformer.Transform(self._graph.GetOldNumber(number), self._graph.GetValue(number)));
+                var number = Required.Value(self._group)[i];
+                packer.Add(ref body, number, self.Transformer.Transform(self.Graph.GetOldNumber(number), self.Graph.GetValue(number)));
             }
 
             packer.Flush(ref body, ref writer, new(self._streamNumber, 0));
@@ -312,19 +315,19 @@ internal sealed class OptimizedFileWriter
     /// <returns>The chunk, or <see langword="null"/> when every object has been written.</returns>
     private byte[]? NextObjects(out int length)
     {
-        while (_next <= _graph.Count)
+        while (_next <= Graph.Count)
         {
             var number = _next;
             _next++;
             ReportProgress(number);
             if (!IsPackable(number))
             {
-                _rowArray![number] = new(number, XrefEntryType.InFile, _position, 0);
+                Required.Value(_rowArray)[number] = new(number, XrefEntryType.InFile, _position, 0);
                 return Produce(ChunkKind.Plain, out length);
             }
 
-            _rowArray![number] = new(number, XrefEntryType.Compressed, _streamNumber, _groupCount);
-            _group![_groupCount] = number;
+            Required.Value(_rowArray)[number] = new(number, XrefEntryType.Compressed, _streamNumber, _groupCount);
+            Required.Value(_group)[_groupCount] = number;
             _groupCount++;
             if (_groupCount >= ObjectsPerStream)
             {
@@ -346,7 +349,7 @@ internal sealed class OptimizedFileWriter
     /// <returns>The chunk.</returns>
     private byte[] FlushGroup(out int length)
     {
-        _rowArray![_streamNumber] = new(_streamNumber, XrefEntryType.InFile, _position, 0);
+        Required.Value(_rowArray)[_streamNumber] = new(_streamNumber, XrefEntryType.InFile, _position, 0);
         var chunk = Produce(ChunkKind.ObjectStream, out length);
         _groupCount = 0;
         _streamNumber++;
@@ -359,10 +362,10 @@ internal sealed class OptimizedFileWriter
     /// <returns>The pooled array holding them.</returns>
     private byte[] Produce(ChunkKind step, out int length)
     {
-        var writer = new PdfObjectWriter(_store.Names, _settings.KeepEncryption ? _store.Security : null);
+        var writer = new PdfObjectWriter(Store.Names, _settings.KeepEncryption ? Store.Security : null);
         try
         {
-            writer.SetRenumbering(_graph.Map);
+            writer.SetRenumbering(Graph.Map);
             switch (step)
             {
                 case ChunkKind.Header:
@@ -390,7 +393,8 @@ internal sealed class OptimizedFileWriter
                 }
             }
 
-            var chunk = writer.Detach(out length) ?? ArrayPool<byte>.Shared.Rent(1);
+            // Every step writes bytes, so there is always a buffer to take.
+            var chunk = Required.Value(writer.Detach(out length));
             _position += length;
             return chunk;
         }
@@ -406,7 +410,7 @@ internal sealed class OptimizedFileWriter
     {
         if (number % ProgressStep == 0)
         {
-            _transformer.Progress(number, _graph.Count, _position);
+            Transformer.Progress(number, Graph.Count, _position);
         }
     }
 
@@ -439,14 +443,14 @@ internal sealed class OptimizedFileWriter
     /// <param name="number">The new number.</param>
     /// <returns><see langword="true"/> when object streams are on and the object is not the catalog, a stream or /Encrypt.</returns>
     private bool IsPackable(int number) =>
-        _settings.ObjectStreams && number != CatalogNumber && _graph.GetValue(number).Kind != PdfKind.Stream && _graph.GetOldNumber(number) != _encryptNumber;
+        _settings.ObjectStreams && number != CatalogNumber && Graph.GetValue(number).Kind != PdfKind.Stream && Graph.GetOldNumber(number) != _encryptNumber;
 
     /// <summary>Counts the object streams needed.</summary>
     /// <returns>The number of object streams.</returns>
     private int PackedStreamCount()
     {
         var packed = 0;
-        for (var number = 1; number <= _graph.Count; number++)
+        for (var number = 1; number <= Graph.Count; number++)
         {
             packed += IsPackable(number) ? 1 : 0;
         }

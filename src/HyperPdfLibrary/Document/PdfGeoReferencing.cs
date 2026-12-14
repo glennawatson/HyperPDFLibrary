@@ -54,12 +54,9 @@ public static class PdfGeoReferencing
         }
 
         var bounds = geo.Bounds.Length == 0 ? UnitSquare : geo.Bounds;
-        if (!IsPointArray(geo.GeoPoints) || geo.LocalPoints.Length != geo.GeoPoints.Length || !IsPointArray(geo.LocalPoints) || !IsPointArray(bounds))
-        {
-            return null;
-        }
-
-        return TryFit(geo.LocalPoints, geo.GeoPoints, out var unitToWorld) ? new(Compose(unitToWorld, pageToUnit), pageToUnit, bounds) : null;
+        return IsPointArray(geo.GeoPoints) && geo.LocalPoints.Length == geo.GeoPoints.Length && AllFinite(geo.LocalPoints) && IsPointArray(bounds)
+            ? FitTransform(geo, pageToUnit, bounds)
+            : null;
     }
 
     /// <summary>Converts a page point to its world coordinate.</summary>
@@ -87,6 +84,24 @@ public static class PdfGeoReferencing
         return Contains(transform.Bounds, unit.First, unit.Second);
     }
 
+    /// <summary>Returns a fitted mapping when its coefficients can be represented in page coordinates.</summary>
+    /// <param name="geo">The validated point pairs.</param>
+    /// <param name="pageToUnit">The mapping to local coordinates.</param>
+    /// <param name="bounds">The polygon where the mapping applies.</param>
+    /// <returns>The transform, or null for a singular or unrepresentable fit.</returns>
+    private static PdfGeoTransform? FitTransform(PdfGeospatial geo, in PdfGeoAffine pageToUnit, double[] bounds)
+    {
+        if (!TryFit(geo.LocalPoints, geo.GeoPoints, out var unitToWorld))
+        {
+            return null;
+        }
+
+        var pageToWorld = Compose(unitToWorld, pageToUnit);
+        return AllFinite([pageToWorld.A, pageToWorld.B, pageToWorld.C, pageToWorld.D, pageToWorld.E, pageToWorld.F])
+            ? new(pageToWorld, pageToUnit, (double[])bounds.Clone())
+            : null;
+    }
+
     /// <summary>Applies an affine mapping to a point.</summary>
     /// <param name="affine">The mapping.</param>
     /// <param name="x">The x coordinate.</param>
@@ -102,27 +117,68 @@ public static class PdfGeoReferencing
     private static bool TryUnitSquare(double[] box, out PdfGeoAffine pageToUnit)
     {
         pageToUnit = default;
-        if (box.Length != BoxNumbers || !Array.TrueForAll(box, double.IsFinite))
+        if (box.Length != BoxNumbers || !AllFinite(box))
         {
             return false;
         }
 
-        var width = box[BoxRight] - box[0];
-        var height = box[BoxTop] - box[1];
-        if (width == 0 || height == 0)
+        var horizontal = ReciprocalExtent(box[0], box[BoxRight]);
+        var vertical = ReciprocalExtent(box[1], box[BoxTop]);
+        if (!double.IsFinite(horizontal) || !double.IsFinite(vertical))
         {
             return false;
         }
 
-        pageToUnit = new(1 / width, 0, -box[0] / width, 0, 1 / height, -box[1] / height);
+        pageToUnit = new(horizontal, 0, -box[0] * horizontal, 0, vertical, -box[1] * vertical);
         return true;
+    }
+
+    /// <summary>Returns the inverse extent without overflowing when the two ends have large opposite signs.</summary>
+    /// <param name="start">The first coordinate.</param>
+    /// <param name="end">The last coordinate.</param>
+    /// <returns>The scale from page coordinates to unit coordinates.</returns>
+    private static double ReciprocalExtent(double start, double end)
+    {
+        const double half = 0.5;
+        var extent = end - start;
+        return double.IsFinite(extent) ? 1 / extent : half / ((end * half) - (start * half));
     }
 
     /// <summary>Determines whether numbers form at least three finite pairs.</summary>
     /// <param name="points">The numbers.</param>
     /// <returns><see langword="true"/> when they do.</returns>
     private static bool IsPointArray(double[] points) =>
-        points.Length >= PairSize * MinimumPairs && points.Length % PairSize == 0 && Array.TrueForAll(points, double.IsFinite);
+        points.Length >= PairSize * MinimumPairs && points.Length % PairSize == 0 && AllFinite(points);
+
+    /// <summary>Checks the coordinates or coefficients of a mapping.</summary>
+    /// <param name="numbers">The numbers to check.</param>
+    /// <returns>Whether each is finite.</returns>
+    private static bool AllFinite(ReadOnlySpan<double> numbers)
+    {
+        foreach (var number in numbers)
+        {
+            if (!double.IsFinite(number))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Finds a power of two that scales world coordinates down before computing the fit.</summary>
+    /// <param name="world">The coordinates to scale.</param>
+    /// <returns>The base-two exponent of the scale.</returns>
+    private static int WorldExponent(double[] world)
+    {
+        var exponent = 0;
+        foreach (var coordinate in world)
+        {
+            exponent = Math.Max(exponent, Math.ILogB(Math.Abs(coordinate)));
+        }
+
+        return exponent;
+    }
 
     /// <summary>Fits the least-squares affine mapping from unit square points to world points.</summary>
     /// <param name="local">The unit square pairs.</param>
@@ -133,6 +189,9 @@ public static class PdfGeoReferencing
     {
         // Centring on the means keeps the sums well conditioned for coordinates far from zero, such as eastings.
         var count = local.Length / PairSize;
+        var exponent = WorldExponent(world);
+        var firstOrigin = Math.ScaleB(world[0], -exponent);
+        var secondOrigin = Math.ScaleB(world[1], -exponent);
         var meanU = 0.0;
         var meanV = 0.0;
         var meanFirst = 0.0;
@@ -141,14 +200,14 @@ public static class PdfGeoReferencing
         {
             meanU += local[i];
             meanV += local[i + 1];
-            meanFirst += world[i];
-            meanSecond += world[i + 1];
+            meanFirst += Math.ScaleB(world[i], -exponent) - firstOrigin;
+            meanSecond += Math.ScaleB(world[i + 1], -exponent) - secondOrigin;
         }
 
         meanU /= count;
         meanV /= count;
-        meanFirst /= count;
-        meanSecond /= count;
+        meanFirst = firstOrigin + (meanFirst / count);
+        meanSecond = secondOrigin + (meanSecond / count);
         var uu = 0.0;
         var uv = 0.0;
         var vv = 0.0;
@@ -163,10 +222,12 @@ public static class PdfGeoReferencing
             uu += u * u;
             uv += u * v;
             vv += v * v;
-            firstByU += u * (world[i] - meanFirst);
-            firstByV += v * (world[i] - meanFirst);
-            secondByU += u * (world[i + 1] - meanSecond);
-            secondByV += v * (world[i + 1] - meanSecond);
+            var first = Math.ScaleB(world[i], -exponent) - meanFirst;
+            var second = Math.ScaleB(world[i + 1], -exponent) - meanSecond;
+            firstByU += u * first;
+            firstByV += v * first;
+            secondByU += u * second;
+            secondByV += v * second;
         }
 
         var determinant = (uu * vv) - (uv * uv);
@@ -180,9 +241,21 @@ public static class PdfGeoReferencing
         var b = ((firstByV * uu) - (firstByU * uv)) / determinant;
         var d = ((secondByU * vv) - (secondByV * uv)) / determinant;
         var e = ((secondByV * uu) - (secondByU * uv)) / determinant;
-        fit = new(a, b, meanFirst - (a * meanU) - (b * meanV), d, e, meanSecond - (d * meanU) - (e * meanV));
+        fit = RestoreScale(new(a, b, meanFirst - (a * meanU) - (b * meanV), d, e, meanSecond - (d * meanU) - (e * meanV)), exponent);
         return true;
     }
+
+    /// <summary>Converts normalized world coordinates back to the viewport's units.</summary>
+    /// <param name="fit">The affine fit in normalized units.</param>
+    /// <param name="exponent">The exponent removed from the world coordinates.</param>
+    /// <returns>The mapping in world units.</returns>
+    private static PdfGeoAffine RestoreScale(in PdfGeoAffine fit, int exponent) => new(
+        Math.ScaleB(fit.A, exponent),
+        Math.ScaleB(fit.B, exponent),
+        Math.ScaleB(fit.C, exponent),
+        Math.ScaleB(fit.D, exponent),
+        Math.ScaleB(fit.E, exponent),
+        Math.ScaleB(fit.F, exponent));
 
     /// <summary>Composes two affine mappings: <paramref name="inner"/> first, then <paramref name="outer"/>.</summary>
     /// <param name="outer">The mapping applied second.</param>

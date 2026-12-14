@@ -101,7 +101,7 @@ internal static class AccessibilityPass
         var hasXmp = !string.IsNullOrWhiteSpace(xmpTitle);
         if (hasInfo != hasXmp && xmp is not null)
         {
-            CopyTitle(document, xmp, hasInfo ? infoTitle! : xmpTitle!, hasInfo, report);
+            CopyTitle(document, xmp, hasInfo ? Required.Value(infoTitle) : Required.Value(xmpTitle), hasInfo, report);
         }
 
         return hasInfo || hasXmp;
@@ -154,11 +154,13 @@ internal static class AccessibilityPass
     {
         var store = document.Objects;
         var raw = document.Catalog.GetRaw(KnownName.Metadata);
-        if (!raw.IsReference || StoreReading.Resolve(store, raw).AsStream() is not { } stream)
+        if (!raw.IsReference)
         {
             return;
         }
 
+        // The packet the title is copied into was read from this entry, so it is a stream.
+        var stream = StoreReading.Resolve(store, raw).RequireStream();
         if (XmpEditor.Apply(stream.DecodeToArray(), [new XmpChange(XmpProperty.Title, title)]) is not { } packet)
         {
             return;

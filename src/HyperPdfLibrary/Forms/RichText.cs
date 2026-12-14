@@ -5,6 +5,7 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using HyperPdfLibrary.IO;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Forms;
 
@@ -40,13 +41,13 @@ internal ref struct RichText
     /// <param name="index">The run's place.</param>
     /// <returns>The run.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal readonly RichRun GetRun(int index) => _runs![index];
+    internal readonly RichRun GetRun(int index) => Required.Value(_runs)[index];
 
     /// <summary>Gets a paragraph.</summary>
     /// <param name="index">The paragraph's place.</param>
     /// <returns>The paragraph.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal readonly RichParagraph GetParagraph(int index) => _paragraphs![index];
+    internal readonly RichParagraph GetParagraph(int index) => Required.Value(_paragraphs)[index];
 
     /// <summary>Gets the characters of a run.</summary>
     /// <param name="run">The run.</param>
@@ -89,21 +90,22 @@ internal ref struct RichText
     /// <summary>Replaces a run.</summary>
     /// <param name="index">The run's place.</param>
     /// <param name="run">The new run.</param>
-    internal readonly void SetRun(int index, in RichRun run) => _runs![index] = run;
+    internal readonly void SetRun(int index, in RichRun run) => Required.Value(_runs)[index] = run;
 
     /// <summary>Removes the last run and its characters.</summary>
     internal void RemoveLastRun()
     {
         RunCount--;
-        CharCount = _runs![RunCount].Start;
+        CharCount = Required.Value(_runs)[RunCount].Start;
     }
 
     /// <summary>Drops characters from the end of the last run.</summary>
     /// <param name="count">The number of characters to drop.</param>
     internal void TrimLastRun(int count)
     {
-        var last = _runs![RunCount - 1];
-        _runs[RunCount - 1] = last with { Length = last.Length - count };
+        var runs = Required.Value(_runs);
+        var last = runs[RunCount - 1];
+        runs[RunCount - 1] = last with { Length = last.Length - count };
         CharCount -= count;
     }
 
@@ -122,7 +124,7 @@ internal ref struct RichText
         var length = Math.Max(0, ParagraphCount - 1);
         for (var i = 0; i < RunCount; i++)
         {
-            length += _runs![i].Length;
+            length += Required.Value(_runs)[i].Length;
         }
 
         return string.Create(length, this, static (destination, text) => text.CopyPlainText(destination));
@@ -157,11 +159,12 @@ internal ref struct RichText
                 written++;
             }
 
-            var paragraph = _paragraphs![p];
+            var paragraph = Required.Value(_paragraphs)[p];
             for (var r = paragraph.FirstRun; r < paragraph.FirstRun + paragraph.RunCount; r++)
             {
-                GetText(_runs![r]).CopyTo(destination[written..]);
-                written += _runs[r].Length;
+                var run = Required.Value(_runs)[r];
+                GetText(run).CopyTo(destination[written..]);
+                written += run.Length;
             }
         }
     }

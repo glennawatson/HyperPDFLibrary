@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using HyperPdfLibrary.Document;
+using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Structure.Tagged;
 
 namespace HyperPdfLibrary.Export;
@@ -49,7 +50,7 @@ internal sealed class PageWindow
     }
 
     /// <summary>Gets the current page.</summary>
-    internal PdfSemanticPage Current { get; private set; } = null!;
+    internal PdfSemanticPage Current { get => Required.Value(field); private set; }
 
     /// <summary>Gets what the writers write for the current page.</summary>
     internal SemanticContext Context { get; private set; }

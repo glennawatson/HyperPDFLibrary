@@ -60,7 +60,7 @@ public static class StoreRepairs
         self.RepairTriedState = true;
         var rebuilt = XrefRepair.Rebuild(self.Source, self);
         rebuilt.Trailer ??= self.XrefState.Trailer;
-        self.XrefState = rebuilt;
+        Volatile.Write(ref self.XrefState, rebuilt);
         self.ObjectStreamsIfCreated?.Clear();
 
         // Objects already parsed stay cached; only the ones that were missing are looked up in the new table.
@@ -103,7 +103,14 @@ public static class StoreRepairs
     internal static PdfDictionary? FindCatalog(PdfObjectStore self)
     {
         var root = self.Trailer.Get(KnownName.Root);
-        return root.Kind == PdfKind.Dictionary ? root.AsDictionary() : StoreRepairs.RebuildCatalog(self) ?? root.AsDictionary();
+        if (root.Kind != PdfKind.Dictionary)
+        {
+            return StoreRepairs.RebuildCatalog(self) ?? root.AsDictionary();
+        }
+
+        return self.Trailer.GetRaw(KnownName.Root).IsReference
+            ? root.AsDictionary()
+            : StoreRepairs.NumberCatalog(self, root.RequireDictionary());
     }
 
     /// <summary>
@@ -125,11 +132,12 @@ public static class StoreRepairs
             PdfOpenContext.ThrowIfCancelled(self.Context);
             var id = new PdfObjectId(number, 0);
             var value = StoreReading.GetObject(self, id);
-            if (value.Kind != PdfKind.Dictionary || value.AsDictionary() is not { } candidate)
+            if (value.Kind != PdfKind.Dictionary)
             {
                 continue;
             }
 
+            var candidate = value.RequireDictionary();
             if (candidate.IsName(KnownName.Type, KnownName.Catalog))
             {
                 return StoreRepairs.UseCatalog(self, id, candidate);
@@ -161,7 +169,7 @@ public static class StoreRepairs
     /// <param name = "id">The new catalog's id.</param>
     /// <returns>The catalog.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static PdfDictionary UseCatalog(PdfObjectStore self, PdfObjectId id) => StoreRepairs.UseCatalog(self, id, StoreReading.GetObject(self, id).AsDictionary()!);
+    internal static PdfDictionary UseCatalog(PdfObjectStore self, PdfObjectId id) => StoreRepairs.UseCatalog(self, id, StoreReading.GetObject(self, id).RequireDictionary());
 
     /// <summary>Sets /Root in the trailer to a catalog and reports the repair.</summary>
     /// <param name = "self">The owned object-store state.</param>
@@ -173,5 +181,26 @@ public static class StoreRepairs
         self.Trailer.Set(KnownName.Root, PdfValue.FromReference(id));
         PdfOpenContext.Report(self.Context, PdfDiagnosticCode.CatalogRebuilt, "The catalog was missing and was found by scanning.", id.Number, -1);
         return catalog;
+    }
+
+    /// <summary>
+    /// Gives a catalog written inside the trailer an object number, which ISO 32000 requires, so that a save can name it and
+    /// repair it. A dictionary that is no catalog, such as a second trailer that damage nested there, gives way to one found
+    /// by scanning.
+    /// </summary>
+    /// <param name = "self">The owned object-store state.</param>
+    /// <param name = "written">The dictionary the trailer holds.</param>
+    /// <returns>The catalog.</returns>
+    private static PdfDictionary NumberCatalog(PdfObjectStore self, PdfDictionary written)
+    {
+        if (!written.IsName(KnownName.Type, KnownName.Catalog) && !written.ContainsKey(KnownName.Pages) && StoreRepairs.RebuildCatalog(self) is { } found)
+        {
+            return found;
+        }
+
+        var id = StoreEditing.Add(self, PdfValue.FromDictionary(written));
+        self.Trailer.Set(KnownName.Root, PdfValue.FromReference(id));
+        PdfOpenContext.Report(self.Context, PdfDiagnosticCode.CatalogRebuilt, "The catalog was written inside the trailer, so it was made an object of its own.", id.Number, -1);
+        return StoreReading.GetObject(self, id).RequireDictionary();
     }
 }

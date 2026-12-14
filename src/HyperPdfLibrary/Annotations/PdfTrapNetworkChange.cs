@@ -8,7 +8,7 @@ namespace HyperPdfLibrary.Annotations;
 
 /// <summary>
 /// What a save or page copy did with one page's trap network: the traps a prepress program added so colours still meet
-/// when a press prints them slightly out of line. HyperPDF cannot make new traps, so a network that no longer matches its
+/// when a press prints them slightly out of line. HyperPdfLibrary cannot make new traps, so a network that no longer matches its
 /// page is removed; tell the user with <see cref="Message"/> when <see cref="Action"/> is not <see cref="PdfTrapNetworkAction.Repaired"/>.
 /// </summary>
 /// <param name="PageIndex">The zero based index of the page; for a page copy, the index of the source page.</param>

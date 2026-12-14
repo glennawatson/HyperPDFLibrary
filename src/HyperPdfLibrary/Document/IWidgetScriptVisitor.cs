@@ -5,7 +5,7 @@
 namespace HyperPdfLibrary.Document;
 
 /// <summary>Receives the field scripts of a page one at a time as characters, without a string for each.</summary>
-internal interface IWidgetScriptVisitor
+public interface IWidgetScriptVisitor
 {
     /// <summary>Handles one non-empty script.</summary>
     /// <param name="script">The script's characters; valid only during the call.</param>

@@ -55,18 +55,21 @@ internal static class U3dFreeFormDecoder
         _ = reader.ReadU32();
         var attributes = reader.ReadU32();
         var surfaces = reader.ReadU32();
-        var faces = reader.ReadU32();
-        var edges = reader.ReadU32();
-        var shadings = U3dShadingList.ReadAll(ref reader);
-        if (reader.Failed || shadings is null)
-        {
-            builder.Problem("A free-form object declaration is cut short.");
-            return;
-        }
-
         if (surfaces > builder.Limits.MaxNodes)
         {
             builder.Problem($"The free-form object {name} has more surfaces than will be decoded.");
+            return;
+        }
+
+        var faces = reader.ReadU32();
+        var edges = reader.ReadU32();
+        var shadings = U3dShadingList.ReadAll(ref reader);
+
+        // Even a rigid patch carries the skeleton's bone count (ECMA-363, 11.5.9).
+        _ = reader.ReadU32();
+        if (reader.Failed || shadings is null)
+        {
+            builder.Problem("A free-form object declaration is cut short.");
             return;
         }
 
@@ -109,6 +112,47 @@ internal static class U3dFreeFormDecoder
         {
             builder.Problem($"The free-form object {name} has trim curves, which are not applied; each surface is drawn whole.");
         }
+    }
+
+    /// <summary>Counts the 32-bit values a control point carries after its position: colours and texture coordinates.</summary>
+    /// <param name="shading">The shading description.</param>
+    /// <returns>The count.</returns>
+    internal static int ExtraValues(U3dShadingList shading)
+    {
+        var count = (shading.UsesDiffuse ? ColorValues : 0) + (shading.UsesSpecular ? ColorValues : 0);
+        foreach (var dimensions in shading.LayerDimensions)
+        {
+            count += (int)Math.Min(dimensions, MaxDimensions);
+        }
+
+        return count;
+    }
+
+    /// <summary>Reads the control points of a surface.</summary>
+    /// <param name="reader">The block's reader, placed at the first control point.</param>
+    /// <param name="declaration">The object declaration.</param>
+    /// <param name="attributes">The surface attributes.</param>
+    /// <param name="shading">The shading description, which says which per-point values follow the position.</param>
+    /// <param name="countU">Control points in the U direction.</param>
+    /// <param name="countV">Control points in the V direction.</param>
+    /// <returns>The points as x, y, z and weight.</returns>
+    internal static Vector4[] ReadPoints(ref U3dBitReader reader, U3dFreeFormDeclaration declaration, uint attributes, U3dShadingList shading, uint countU, uint countV)
+    {
+        var points = new Vector4[(int)(countU * countV)];
+        var rational = (attributes & NonRational) == 0;
+        var extras = ExtraValues(shading);
+        for (var i = 0; i < points.Length; i++)
+        {
+            var position = reader.ReadVector3();
+            for (var extra = 0; extra < extras; extra++)
+            {
+                _ = reader.ReadF32();
+            }
+
+            points[i] = new(position, rational ? (float)ReadWeight(ref reader, declaration) : 1);
+        }
+
+        return points;
     }
 
     /// <summary>Reads one surface and adds its mesh.</summary>
@@ -161,13 +205,13 @@ internal static class U3dFreeFormDecoder
     /// <returns><see langword="true"/> when the counts and degrees are acceptable.</returns>
     private static bool PointsFit(uint countU, uint countV, uint degreeU, uint degreeV, int remaining, U3dModelBuilder builder)
     {
-        var total = (long)countU * countV;
+        var total = (ulong)countU * countV;
         return degreeU is >= 1 and <= U3dSurfaceBasis.MaxDegree
             && degreeV is >= 1 and <= U3dSurfaceBasis.MaxDegree
             && countU > degreeU
             && countV > degreeV
-            && total <= builder.Limits.MaxControlPoints
-            && total * PositionBytes <= remaining;
+            && total <= (ulong)Math.Max(0, builder.Limits.MaxControlPoints)
+            && total <= (uint)(remaining / PositionBytes);
     }
 
     /// <summary>Reads one direction's knot array in the form the file stores it.</summary>
@@ -209,52 +253,11 @@ internal static class U3dFreeFormDecoder
     /// <returns>The knot.</returns>
     private static double ReadKnot(ref U3dBitReader reader, U3dFreeFormDeclaration declaration) => declaration.DoubleKnots ? reader.ReadF64() : reader.ReadF32();
 
-    /// <summary>Reads the control points of a surface.</summary>
-    /// <param name="reader">The block's reader, placed at the first control point.</param>
-    /// <param name="declaration">The object declaration.</param>
-    /// <param name="attributes">The surface attributes.</param>
-    /// <param name="shading">The shading description, which says which per-point values follow the position.</param>
-    /// <param name="countU">Control points in the U direction.</param>
-    /// <param name="countV">Control points in the V direction.</param>
-    /// <returns>The points as x, y, z and weight.</returns>
-    private static Vector4[] ReadPoints(ref U3dBitReader reader, U3dFreeFormDeclaration declaration, uint attributes, U3dShadingList shading, uint countU, uint countV)
-    {
-        var points = new Vector4[(int)(countU * countV)];
-        var rational = (attributes & NonRational) == 0;
-        var extras = ExtraValues(shading);
-        for (var i = 0; i < points.Length; i++)
-        {
-            var position = reader.ReadVector3();
-            for (var extra = 0; extra < extras; extra++)
-            {
-                _ = reader.ReadF32();
-            }
-
-            points[i] = new(position, rational ? (float)ReadWeight(ref reader, declaration) : 1);
-        }
-
-        return points;
-    }
-
     /// <summary>Reads a control point weight in the precision the declaration gives.</summary>
     /// <param name="reader">The block's reader.</param>
     /// <param name="declaration">The object declaration.</param>
     /// <returns>The weight.</returns>
     private static double ReadWeight(ref U3dBitReader reader, U3dFreeFormDeclaration declaration) => declaration.DoubleWeights ? reader.ReadF64() : reader.ReadF32();
-
-    /// <summary>Counts the 32-bit values a control point carries after its position: colours and texture coordinates.</summary>
-    /// <param name="shading">The shading description.</param>
-    /// <returns>The count.</returns>
-    private static int ExtraValues(U3dShadingList shading)
-    {
-        var count = (shading.UsesDiffuse ? ColorValues : 0) + (shading.UsesSpecular ? ColorValues : 0);
-        foreach (var dimensions in shading.LayerDimensions)
-        {
-            count += (int)Math.Min(dimensions, MaxDimensions);
-        }
-
-        return count;
-    }
 
     /// <summary>Expands the knots into a surface, checking that they fit the degree and the control points.</summary>
     /// <param name="layout">The kind, degrees, counts and shader list of the surface.</param>
@@ -302,7 +305,7 @@ internal static class U3dFreeFormDecoder
         /// <returns>The knots, or <see langword="null"/> when the bounds are not increasing.</returns>
         private double[]? ExpandUniform(int degree, int count, bool bezier)
         {
-            if (Values.Length != 2 || !(Values[0] < Values[1]))
+            if (!(Values[0] < Values[1]))
             {
                 return null;
             }

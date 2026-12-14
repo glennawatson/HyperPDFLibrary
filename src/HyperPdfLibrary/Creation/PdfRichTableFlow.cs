@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Structure.Tagged;
 
 namespace HyperPdfLibrary.Creation;
@@ -603,11 +604,7 @@ internal static class PdfRichTableFlow
         float innerWidth,
         float cursorY)
     {
-        if (item.Rule is not { } rule)
-        {
-            return;
-        }
-
+        var rule = Required.Value(item.Rule);
         run.CloseContent();
         var wrapArtifact = run.Creator.Tags is not null && !grid.InArtifact;
         if (wrapArtifact)
@@ -677,11 +674,7 @@ internal static class PdfRichTableFlow
         float x,
         float topY)
     {
-        if (item.Image is not { } block)
-        {
-            return;
-        }
-
+        var block = Required.Value(item.Image);
         var tags = run.Creator.Tags;
         if (tags is null || grid.InArtifact)
         {
@@ -749,7 +742,7 @@ internal static class PdfRichTableFlow
         ref float used)
     {
         var firstItem = cell.Items[startIndex];
-        var block = firstItem.CodeBlock!;
+        var block = Required.Value(firstItem.CodeBlock);
         var sliceHeight = 0F;
         var endIndex = startIndex;
         while (endIndex < cell.Items.Count && ReferenceEquals(cell.Items[endIndex].CodeBlock, block))
@@ -790,8 +783,8 @@ internal static class PdfRichTableFlow
         float topY)
     {
         var firstItem = cell.Items[startIndex];
-        var block = firstItem.CodeBlock!;
-        var font = firstItem.CodeFont!;
+        var block = Required.Value(firstItem.CodeBlock);
+        var font = Required.Value(firstItem.CodeFont);
         var hasTopPad = firstItem.Height > firstItem.CodeLeading + Tolerance;
         var lineTop = topY - (hasTopPad ? block.Padding : 0F);
         var size = block.FontSize;
@@ -874,7 +867,7 @@ internal static class PdfRichTableFlow
         bool isTopOfPageSlice,
         bool isBottomOfPageSlice)
     {
-        var stroke = grid.Table.Border!.Value;
+        var stroke = Required.Value(grid.Table.Border);
         for (var c = 0; c < grid.Columns; c++)
         {
             var cell = grid.GetCell(rowIndex, c);

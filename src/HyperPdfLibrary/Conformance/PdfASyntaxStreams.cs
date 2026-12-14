@@ -76,7 +76,7 @@ internal static class PdfASyntaxStreams
     /// <summary>Queues a page's contents and its annotations' appearances.</summary>
     /// <param name="walk">The walk.</param>
     /// <param name="page">The page.</param>
-    private static void QueuePage(PdfASyntaxWalk walk, PdfPage page)
+    internal static void QueuePage(PdfASyntaxWalk walk, PdfPage page)
     {
         var contents = page.Dictionary.Get(KnownName.Contents);
         if (contents.AsStream() is { } single)

@@ -86,7 +86,7 @@ internal static class PdfAPageGraphics
                 continue;
             }
 
-            var dictionary = annotation.AsDictionary()!;
+            var dictionary = annotation.RequireDictionary();
             if (walk.Context.Part == PdfAGraphicsObjects.Part4)
             {
                 PdfAGraphicsObjects.CheckBlendMode(walk, dictionary.Get(KnownName.BM), where);
@@ -113,7 +113,7 @@ internal static class PdfAPageGraphics
             return;
         }
 
-        var dictionary = appearances.AsDictionary()!;
+        var dictionary = appearances.RequireDictionary();
         CheckAppearance(walk, dictionary.Get(KnownName.N), scope, where);
         CheckAppearance(walk, dictionary.Get(KnownName.D), scope, where);
         CheckAppearance(walk, dictionary.Get(KnownName.R), scope, where);
@@ -137,7 +137,7 @@ internal static class PdfAPageGraphics
             return;
         }
 
-        var states = entry.AsDictionary()!;
+        var states = entry.RequireDictionary();
         for (var i = 0; i < states.Count; i++)
         {
             var appearance = StoreReading.Resolve(walk.Store, states.GetValueAt(i));
@@ -156,9 +156,9 @@ internal static class PdfAPageGraphics
     {
         var names = walk.Names;
         var data = annotation.Get(names.ThreeDData);
-        if (data.Kind == PdfKind.Dictionary && data.AsDictionary()!.GetName(KnownName.Type) == names.ThreeDReference)
+        if (data.Kind == PdfKind.Dictionary && data.RequireDictionary().GetName(KnownName.Type) == names.ThreeDReference)
         {
-            data = data.AsDictionary()!.Get(names.ThreeDData);
+            data = data.RequireDictionary().Get(names.ThreeDData);
         }
 
         if (data.AsStream() is not { } stream || !stream.Dictionary.IsName(KnownName.Type, KnownName.ThreeD))

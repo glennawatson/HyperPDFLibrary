@@ -3,11 +3,11 @@
 // See the LICENSE file in the project root for full license information.
 
 using CsCheck;
-using HyperPdf.TestAssets;
 using HyperPdfLibrary.Annotations;
 using HyperPdfLibrary.Creation;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Objects;
+using HyperPdfLibrary.TestAssets;
 using HyperPdfLibrary.Tests.Optimizing;
 
 namespace HyperPdfLibrary.Tests.Creation;
@@ -169,7 +169,7 @@ public sealed partial class DocumentCreatorTests
         await Assert.That(info.Title).IsEqualTo(Title);
         await Assert.That(info.Author).IsEqualTo("An Author");
         await Assert.That(info.Subject).IsEqualTo("A Subject");
-        await Assert.That(info.Producer).IsEqualTo("HyperPDF");
+        await Assert.That(info.Producer).IsEqualTo("HyperPdfLibrary");
         await Assert.That(xmp.Title).IsEqualTo(Title);
         await Assert.That(document.Catalog.GetText(KnownName.Lang)).IsEqualTo("en-AU");
         await Assert.That(PdfDocumentViewerPreferences.GetViewerPreferences(document).DisplayDocTitle).IsTrue();

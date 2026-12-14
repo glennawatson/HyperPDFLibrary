@@ -43,6 +43,93 @@ internal static class Pdf20ConversionContent
         }
     }
 
+    /// <summary>Adds the content a page or a Type 3 font names.</summary>
+    /// <param name="found">The objects found.</param>
+    /// <param name="dictionary">A dictionary of the document, or <see langword="null"/>.</param>
+    internal static void AddReferencedContent(HashSet<PdfObjectId> found, PdfDictionary? dictionary)
+    {
+        if (dictionary is null)
+        {
+            return;
+        }
+
+        AddPageContents(found, dictionary);
+        AddGlyphProcedures(found, dictionary);
+    }
+
+    /// <summary>Changes every <c>F</c> operator in the content to <c>f</c>, in place; both are one byte.</summary>
+    /// <param name="content">The decoded content.</param>
+    /// <param name="names">The name table.</param>
+    /// <returns><see langword="true"/> when an operator was changed.</returns>
+    internal static bool ReplaceFill(byte[] content, PdfNameTable names)
+    {
+        var changed = false;
+        var found = new List<int>();
+        Span<ContentOperand> operands = stackalloc ContentOperand[ContentReader.OperandSlots];
+        var reader = new ContentReader(content, names, operands);
+        while (reader.Next(out var op))
+        {
+            if (op == ContentOperator.Fill && content[reader.Position - 1] == (byte)'F')
+            {
+                found.Add(reader.Position - 1);
+            }
+        }
+
+        foreach (var position in found)
+        {
+            content[position] = (byte)'f';
+            changed = true;
+        }
+
+        return changed;
+    }
+
+    /// <summary>Rewrites one content stream when it uses <c>F</c>.</summary>
+    /// <param name="session">The conversion.</param>
+    /// <param name="id">The stream's object.</param>
+    /// <param name="stream">The stream.</param>
+    /// <returns><see langword="true"/> when the stream was rewritten.</returns>
+    internal static bool Rewrite(Pdf20ConversionSession session, PdfObjectId id, PdfStream stream)
+    {
+        var decoded = default(PooledBuffer);
+        var compressed = default(PooledBuffer);
+        try
+        {
+            _ = stream.Decode(ref decoded, session.CancellationToken);
+
+            // The F operator needs an F byte, and most streams have none, so they are neither copied nor read.
+            if (decoded.WrittenSpan.IndexOf((byte)'F') < 0)
+            {
+                return false;
+            }
+
+            var content = decoded.WrittenSpan.ToArray();
+            if (!ReplaceFill(content, session.Store.Names))
+            {
+                return false;
+            }
+
+            var dictionary = stream.Dictionary.Clone();
+            _ = dictionary.Remove(KnownName.Length);
+            _ = dictionary.Remove(KnownName.DL);
+            _ = dictionary.Remove(KnownName.DecodeParms);
+            StreamRecompressor.Deflate(content, ref compressed);
+            dictionary.Set(KnownName.Filter, PdfValue.FromName(KnownName.FlateDecode));
+            StoreEditing.Replace(session.Store, id, PdfValue.FromStream(new(dictionary, compressed.ToArray())));
+            return true;
+        }
+        catch (Exception ex) when (ContentExecution.IsRecoverable(ex))
+        {
+            // A stream that cannot be read stays as it is; the writer handles it as it did when the file was opened.
+            return false;
+        }
+        finally
+        {
+            decoded.Dispose();
+            compressed.Dispose();
+        }
+    }
+
     /// <summary>Lists the objects that hold content: page contents, form XObjects, tiling patterns and Type 3 glyph procedures.</summary>
     /// <param name="session">The conversion.</param>
     /// <returns>The objects.</returns>
@@ -67,20 +154,6 @@ internal static class Pdf20ConversionContent
         }
 
         return found;
-    }
-
-    /// <summary>Adds the content a page or a Type 3 font names.</summary>
-    /// <param name="found">The objects found.</param>
-    /// <param name="dictionary">A dictionary of the document, or <see langword="null"/>.</param>
-    private static void AddReferencedContent(HashSet<PdfObjectId> found, PdfDictionary? dictionary)
-    {
-        if (dictionary is null)
-        {
-            return;
-        }
-
-        AddPageContents(found, dictionary);
-        AddGlyphProcedures(found, dictionary);
     }
 
     /// <summary>Determines whether a stream holds content: a form XObject or a tiling pattern.</summary>
@@ -132,78 +205,5 @@ internal static class Pdf20ConversionContent
                 _ = found.Add(procedures.GetValueAt(i).AsReference());
             }
         }
-    }
-
-    /// <summary>Rewrites one content stream when it uses <c>F</c>.</summary>
-    /// <param name="session">The conversion.</param>
-    /// <param name="id">The stream's object.</param>
-    /// <param name="stream">The stream.</param>
-    /// <returns><see langword="true"/> when the stream was rewritten.</returns>
-    private static bool Rewrite(Pdf20ConversionSession session, PdfObjectId id, PdfStream stream)
-    {
-        var decoded = default(PooledBuffer);
-        var compressed = default(PooledBuffer);
-        try
-        {
-            _ = stream.Decode(ref decoded, session.CancellationToken);
-
-            // The F operator needs an F byte, and most streams have none, so they are neither copied nor read.
-            if (decoded.WrittenSpan.IndexOf((byte)'F') < 0)
-            {
-                return false;
-            }
-
-            var content = decoded.WrittenSpan.ToArray();
-            if (!ReplaceFill(content, session.Store.Names))
-            {
-                return false;
-            }
-
-            var dictionary = stream.Dictionary.Clone();
-            _ = dictionary.Remove(KnownName.Length);
-            _ = dictionary.Remove(KnownName.DL);
-            _ = dictionary.Remove(KnownName.DecodeParms);
-            StreamRecompressor.Deflate(content, ref compressed);
-            dictionary.Set(KnownName.Filter, PdfValue.FromName(KnownName.FlateDecode));
-            StoreEditing.Replace(session.Store, id, PdfValue.FromStream(new(dictionary, compressed.ToArray())));
-            return true;
-        }
-        catch (Exception ex) when (ContentExecution.IsRecoverable(ex))
-        {
-            // A stream that cannot be read stays as it is; the writer handles it as it did when the file was opened.
-            return false;
-        }
-        finally
-        {
-            decoded.Dispose();
-            compressed.Dispose();
-        }
-    }
-
-    /// <summary>Changes every <c>F</c> operator in the content to <c>f</c>, in place; both are one byte.</summary>
-    /// <param name="content">The decoded content.</param>
-    /// <param name="names">The name table.</param>
-    /// <returns><see langword="true"/> when an operator was changed.</returns>
-    private static bool ReplaceFill(byte[] content, PdfNameTable names)
-    {
-        var changed = false;
-        var found = new List<int>();
-        Span<ContentOperand> operands = stackalloc ContentOperand[ContentReader.OperandSlots];
-        var reader = new ContentReader(content, names, operands);
-        while (reader.Next(out var op))
-        {
-            if (op == ContentOperator.Fill && content[reader.Position - 1] == (byte)'F')
-            {
-                found.Add(reader.Position - 1);
-            }
-        }
-
-        foreach (var position in found)
-        {
-            content[position] = (byte)'f';
-            changed = true;
-        }
-
-        return changed;
     }
 }

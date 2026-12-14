@@ -3,9 +3,9 @@
 // See the LICENSE file in the project root for full license information.
 
 using BenchmarkDotNet.Attributes;
-using HyperPdf.TestAssets;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Pdf20;
+using HyperPdfLibrary.TestAssets;
 using HyperPdfLibrary.Tests.Pdf20;
 
 namespace HyperPdfLibrary.Benchmarks;

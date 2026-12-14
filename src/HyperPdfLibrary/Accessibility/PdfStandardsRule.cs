@@ -16,5 +16,5 @@ namespace HyperPdfLibrary.Accessibility;
 public sealed record PdfStandardsRule(string Specification, string Clause, string TestNumber, string Description, bool NeedsHumanReview)
 {
     /// <summary>Gets the clause and test number written the way veraPDF reports a failure, such as <c>7.1:5</c>.</summary>
-    public string Reference => field ??= $"{Clause}:{TestNumber}";
+    public string Reference => $"{Clause}:{TestNumber}";
 }

@@ -108,7 +108,7 @@ public sealed class PdfTextObject : PdfPageObject
     internal Vector2 PositionAfter { get; init; }
 
     /// <summary>Gets the divisor that turns a text space distance into thousandths for a <c>TJ</c> number; 0 when the text cannot move.</summary>
-    internal float AdjustmentScale => IsVertical ? FontSize : FontSize * HorizontalScaling;
+    internal double AdjustmentScale => IsVertical ? FontSize : (double)FontSize * HorizontalScaling;
 
     /// <summary>Gets the bytes of one glyph's character code.</summary>
     /// <param name="index">The glyph index.</param>
@@ -158,7 +158,7 @@ public sealed class PdfTextObject : PdfPageObject
         var removed = 0;
         for (var i = 0; i < _glyphs.Length; i++)
         {
-            if (!IsGlyphRemoved(i) && PageGeometry.Covers(area, _glyphs[i].Box) && RemoveGlyph(i))
+            if (PageGeometry.Covers(area, _glyphs[i].Box) && RemoveGlyph(i))
             {
                 removed++;
             }

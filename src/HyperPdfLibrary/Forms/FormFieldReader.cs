@@ -218,7 +218,7 @@ internal static class FormFieldReader
     private static PdfFieldOption[] ReadOptions(PdfDictionary field)
     {
         var count = FormChoices.Count(field);
-        if (count == 0 || FieldAttributes.Find(field, KnownName.Opt).AsArray() is null)
+        if (count == 0)
         {
             return [];
         }

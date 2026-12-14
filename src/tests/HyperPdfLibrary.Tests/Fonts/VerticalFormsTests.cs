@@ -114,7 +114,7 @@ public sealed class VerticalFormsTests
     /// <summary>Builds a GSUB table with one feature and one single substitution lookup that turns glyph 10 into glyph 20.</summary>
     /// <param name="feature">The four-letter feature tag.</param>
     /// <returns>The table.</returns>
-    private static byte[] SubstitutionWith(string feature)
+    internal static byte[] SubstitutionWith(string feature)
     {
         var table = new List<byte>();
 
@@ -188,7 +188,7 @@ public sealed class VerticalFormsTests
 
     /// <summary>A backend face whose only table is the GSUB table it was given.</summary>
     /// <param name="gsub">The GSUB table, or empty.</param>
-    private sealed class TableFace(byte[] gsub) : IPdfFontFace
+    internal sealed class TableFace(byte[] gsub) : IPdfFontFace
     {
         /// <summary>The one number the face gives for its weight, glyph count, metrics and advances, which the tests do not read.</summary>
         private const int FaceNumber = 500;

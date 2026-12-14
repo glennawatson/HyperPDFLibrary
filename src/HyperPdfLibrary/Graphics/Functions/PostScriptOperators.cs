@@ -343,8 +343,13 @@ internal static class PostScriptOperators
     {
         var shift = stack.PopInteger();
         var value = stack.PopInteger();
-        var amount = (int)Math.Min(Math.Abs((long)shift), MaxShift);
-        stack.Push(PostScriptValue.Integer(shift >= 0 ? value << amount : value >> amount));
+        var shifted = shift switch
+        {
+            < -MaxShift or > MaxShift => 0,
+            < 0 => value >>> -shift,
+            _ => value << shift,
+        };
+        stack.Push(PostScriptValue.Integer(shifted));
     }
 
     /// <summary>Implements <c>eq</c>.</summary>

@@ -4,13 +4,14 @@
 
 using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Document;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Accessibility;
 
-/// <summary>Reports, for each rule of a veraPDF profile, whether HyperPdf checks it and what it finds in a document, by following the profile's plans.</summary>
+/// <summary>Reports, for each rule of a veraPDF profile, whether HyperPdfLibrary checks it and what it finds in a document, by following the profile's plans.</summary>
 internal static class StandardsRuleEvaluator
 {
-    /// <summary>Reports what HyperPdf finds for every rule of a profile.</summary>
+    /// <summary>Reports what HyperPdfLibrary finds for every rule of a profile.</summary>
     /// <param name="document">The document.</param>
     /// <param name="profile">The profile.</param>
     /// <param name="cancellationToken">Cancels the checks.</param>
@@ -38,13 +39,13 @@ internal static class StandardsRuleEvaluator
         return new(profile, results);
     }
 
-    /// <summary>Decides what HyperPdf can say about one rule.</summary>
+    /// <summary>Decides what HyperPdfLibrary can say about one rule.</summary>
     /// <param name="plan">The rule's plan.</param>
-    /// <param name="evidence">What HyperPdf finds in the document.</param>
+    /// <param name="evidence">What HyperPdfLibrary finds in the document.</param>
     /// <returns>The status.</returns>
     private static PdfStandardsRuleStatus StatusOf(StandardsRulePlan plan, ref StandardsEvidence evidence) => plan.Kind switch
     {
-        StandardsRuleKind.Linked => Outcome(evidence.Fails(plan.Link!)),
+        StandardsRuleKind.Linked => Outcome(evidence.Fails(Required.Value(plan.Link))),
         StandardsRuleKind.ReuseDeclaration => Outcome(evidence.LacksDeclaration(false)),
         StandardsRuleKind.AccessibilityDeclaration => Outcome(evidence.LacksDeclaration(true)),
         StandardsRuleKind.Pair => Outcome(evidence.IsPairBroken(plan.PairId, plan.AnnexL)),
@@ -52,7 +53,7 @@ internal static class StandardsRuleEvaluator
         _ => PdfStandardsRuleStatus.NotChecked,
     };
 
-    /// <summary>Gives the status of a rule HyperPdf checks.</summary>
+    /// <summary>Gives the status of a rule HyperPdfLibrary checks.</summary>
     /// <param name="failed">Whether the document breaks the rule.</param>
     /// <returns>Failed or passed.</returns>
     private static PdfStandardsRuleStatus Outcome(bool failed) => failed ? PdfStandardsRuleStatus.Failed : PdfStandardsRuleStatus.Passed;

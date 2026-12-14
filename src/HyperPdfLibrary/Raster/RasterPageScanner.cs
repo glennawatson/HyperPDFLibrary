@@ -60,6 +60,9 @@ internal sealed class RasterPageScanner
     /// <summary>The document.</summary>
     private readonly PdfDocument _document;
 
+    /// <summary>The forms being scanned.</summary>
+    private readonly DrawNesting _nesting = new();
+
     /// <summary>The current matrix.</summary>
     private Matrix3x2 _ctm;
 
@@ -86,8 +89,8 @@ internal sealed class RasterPageScanner
     internal bool HasOcrText { get; private set; }
 
     /// <summary>Scans a page's content.</summary>
-    /// <param name="page">The page.</param>
-    internal void Scan(PdfPage page)
+    /// <param name="index">The zero-based page index.</param>
+    internal void Scan(int index)
     {
         Images.Clear();
         _resources.Clear();
@@ -97,6 +100,7 @@ internal sealed class RasterPageScanner
         _ctm = Matrix3x2.Identity;
         _mode = 0;
         _depth = 0;
+        var page = PdfDocumentPages.GetPage(_document, index);
         _resources.Add(page.Resources);
         var content = default(PooledBuffer);
         try
@@ -315,6 +319,11 @@ internal sealed class RasterPageScanner
     /// <param name="formDepth">The form nesting depth.</param>
     private void ScanForm(PdfStream form, int formDepth)
     {
+        if (!_nesting.TryEnter(form))
+        {
+            return;
+        }
+
         var ctm = _ctm;
         var mode = _mode;
         _ctm = ReadFormMatrix(form.Dictionary) * _ctm;
@@ -328,6 +337,7 @@ internal sealed class RasterPageScanner
         finally
         {
             content.Dispose();
+            _nesting.Leave();
             _resources.RemoveAt(_resources.Count - 1);
             _ctm = ctm;
             _mode = mode;
@@ -347,10 +357,10 @@ internal sealed class RasterPageScanner
         content.Slice(offset, length).CopyTo(text.AsSpan(DelimiterWidth));
         ">>"u8.CopyTo(text.AsSpan(length + DelimiterWidth));
         var parser = new PdfParser(text, 0, _document.Objects, _document.Objects.Names);
-        if (parser.ParseValue().AsDictionary() is { } dictionary)
-        {
-            Images.Add(RasterImageReader.Describe(_document.Objects.Names, dictionary, _ctm, true, CurrentColorSpaces()));
-        }
+
+        // The outer dictionary delimiters are ours; only its entries come from the stream.
+        var dictionary = parser.ParseValue().RequireDictionary();
+        Images.Add(RasterImageReader.Describe(_document.Objects.Names, dictionary, _ctm, true, CurrentColorSpaces()));
     }
 
     /// <summary>Gets the /ColorSpace resources in force.</summary>

@@ -50,7 +50,8 @@ internal static class FontNaming
 
         if (kept.Overflow is { } overflow)
         {
-            foreach (var glyph in overflow)
+            // Hash in glyph order even when two callers discovered the outlying codes in different orders.
+            foreach (var glyph in overflow.Order())
             {
                 hash = Mix(hash, (uint)glyph);
             }

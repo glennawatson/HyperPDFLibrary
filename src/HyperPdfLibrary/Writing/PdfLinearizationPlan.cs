@@ -88,7 +88,7 @@ internal ref struct PdfLinearizationPlan : IDisposable
     internal int FirstPageNumber { get; private set; }
 
     /// <summary>Gets the old-to-new object number map used by the value writer.</summary>
-    internal readonly int[] Renumbering => _renumbering!;
+    internal readonly int[] Renumbering => Required.Value(_renumbering);
 
     /// <summary>Gets the linearization dictionary's object number.</summary>
     internal readonly int HeaderNumber => Graph.Count + 1;
@@ -101,7 +101,7 @@ internal ref struct PdfLinearizationPlan : IDisposable
     internal readonly int this[int graphNumber]
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => _renumbering![Graph.GetOldNumber(graphNumber)];
+        get => Required.Value(_renumbering)[Graph.GetOldNumber(graphNumber)];
     }
 
     /// <summary>Returns the pooled memory.</summary>
@@ -282,7 +282,7 @@ internal ref struct PdfLinearizationPlan : IDisposable
     /// <param name="walk">The walk.</param>
     private void CollectCatalogSections(ref PdfLinearizationWalk walk)
     {
-        var catalog = Graph.GetValue(CatalogGraphNumber).AsDictionary()!;
+        var catalog = Graph.GetValue(CatalogGraphNumber).RequireDictionary();
         walk.Begin(true);
         walk.Scan(catalog.GetRaw(KnownName.AcroForm));
         walk.Scan(catalog.GetRaw(KnownName.ViewerPreferences));
@@ -483,7 +483,7 @@ internal ref struct PdfLinearizationPlan : IDisposable
     {
         foreach (var graphNumber in group)
         {
-            _renumbering![Graph.GetOldNumber(graphNumber)] = next;
+            Required.Value(_renumbering)[Graph.GetOldNumber(graphNumber)] = next;
             next++;
         }
     }

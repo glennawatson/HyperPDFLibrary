@@ -59,6 +59,28 @@ public static class PdfReadingStructure
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static PdfSemanticPage ReadTagged(PdfDocument document, int pageIndex) => ReadTagged(document, pageIndex, CancellationToken.None);
 
+    /// <summary>Reads a page's tagged structure, stopping when asked.</summary>
+    /// <param name="document">The document.</param>
+    /// <param name="pageIndex">The zero based page index.</param>
+    /// <param name="cancellationToken">Cancels structure traversal.</param>
+    /// <returns>The page's nodes in logical order; none for an untagged document or a page with no tagged content.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="document"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="pageIndex"/> is not a page.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    public static PdfSemanticPage ReadTagged(PdfDocument document, int pageIndex, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Validate(document, pageIndex);
+        var builder = new TaggedNodeBuilder(document, pageIndex);
+        var nodes = new List<PdfSemanticNode>();
+        if (PdfDocumentTagged.GetStructureTree(document) is { } tree)
+        {
+            builder.Build(tree, nodes, cancellationToken);
+        }
+
+        return new(pageIndex, PdfNodeOrigin.Tagged, nodes, builder.Content);
+    }
+
     /// <summary>Works out a page's reading order from its layout, leaving out artifacts; every node is labelled as inferred.</summary>
     /// <param name="document">The document.</param>
     /// <param name="pageIndex">The zero based page index.</param>
@@ -130,25 +152,6 @@ public static class PdfReadingStructure
         var nodes = new List<PdfSemanticNode>();
         new InferredLayoutBuilder(PdfNodeOrigin.Ocr, pageIndex, text.ToString(), items).Build(nodes, [], CancellationToken.None);
         return new(pageIndex, PdfNodeOrigin.Ocr, nodes, null);
-    }
-
-    /// <summary>Builds tagged reading nodes using the operation's cancellation token.</summary>
-    /// <param name="document">The document.</param>
-    /// <param name="pageIndex">The zero based page index.</param>
-    /// <param name="cancellationToken">Cancels structure traversal.</param>
-    /// <returns>The page's tagged reading nodes.</returns>
-    internal static PdfSemanticPage ReadTagged(PdfDocument document, int pageIndex, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        Validate(document, pageIndex);
-        var builder = new TaggedNodeBuilder(document, pageIndex);
-        var nodes = new List<PdfSemanticNode>();
-        if (PdfDocumentTagged.GetStructureTree(document) is { } tree)
-        {
-            builder.Build(tree, nodes, cancellationToken);
-        }
-
-        return new(pageIndex, PdfNodeOrigin.Tagged, nodes, builder.Content);
     }
 
     /// <summary>Reads tagged nodes or infers their layout with the operation's cancellation token.</summary>

@@ -159,19 +159,19 @@ public static class PdfObjectTreeJson
         {
             case PdfKind.Array:
                 {
-                    WriteArray(writer, store, value.AsArray()!, options, depth, cancellationToken);
+                    WriteArray(writer, store, value.RequireArray(), options, depth, cancellationToken);
                     break;
                 }
 
             case PdfKind.Dictionary:
                 {
-                    WriteDictionary(writer, store, value.AsDictionary()!, options, depth, cancellationToken);
+                    WriteDictionary(writer, store, value.RequireDictionary(), options, depth, cancellationToken);
                     break;
                 }
 
             case PdfKind.Stream:
                 {
-                    WriteStream(writer, store, value.AsStream()!, options, depth, cancellationToken);
+                    WriteStream(writer, store, value.RequireStream(), options, depth, cancellationToken);
                     break;
                 }
 
@@ -397,7 +397,13 @@ public static class PdfObjectTreeJson
     private static void WriteReference(Utf8JsonWriter writer, PdfObjectId id)
     {
         Span<byte> text = stackalloc byte[ReferenceLength];
-        _ = Utf8.TryWrite(text, CultureInfo.InvariantCulture, $"{id.Number} {id.Generation}", out var written);
+
+        // The buffer holds the longest number and generation, so neither format can fail.
+        _ = id.Number.TryFormat(text, out var written, default, CultureInfo.InvariantCulture);
+        text[written] = (byte)' ';
+        written++;
+        _ = id.Generation.TryFormat(text[written..], out var generation, default, CultureInfo.InvariantCulture);
+        written += generation;
         writer.WriteStartObject();
         writer.WriteString("ref"u8, text[..written]);
         writer.WriteEndObject();

@@ -2,10 +2,10 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using System.Globalization;
+using System.Buffers;
+using System.Buffers.Text;
 using System.Runtime.CompilerServices;
-using System.Text.Unicode;
-using HyperPdf.Cms;
+using HyperPdfLibrary.Cms;
 using HyperPdfLibrary.Filters;
 
 namespace HyperPdfLibrary.Signing;
@@ -18,6 +18,9 @@ internal static class PdfSigningFileWriter
 
     /// <summary>The opening and closing delimiters of the reserved contents.</summary>
     private const int ContentsDelimiters = 2;
+
+    /// <summary>The decimal digits reserved for each nonnegative buffer offset.</summary>
+    private const int OffsetDigits = 10;
 
     /// <summary>Gets the exact placeholder written by the signature dictionary.</summary>
     private static ReadOnlySpan<byte> RangePlaceholder => "[0 1111111111 2222222222 3333333333]"u8;
@@ -103,7 +106,7 @@ internal static class PdfSigningFileWriter
 
     /// <summary>Patches the real byte range over the fixed-width placeholder.</summary>
     /// <param name="file">The prepared reservation.</param>
-    /// <exception cref="PdfException">The placeholder is absent or cannot hold the byte range.</exception>
+    /// <exception cref="PdfException">The placeholder is absent.</exception>
     private static void PatchByteRange(PdfSigningFile file)
     {
         var at = file.File.AsSpan(file.UpdateStart).IndexOf(RangePlaceholder);
@@ -112,11 +115,13 @@ internal static class PdfSigningFileWriter
             throw new PdfException(PdfError.Format, "The byte range was not found in the update, so the file was not signed.");
         }
 
-        var target = file.File.AsSpan(file.UpdateStart + at, RangePlaceholder.Length);
-        var fits = Utf8.TryWrite(target, CultureInfo.InvariantCulture, $"[0 {file.ContentsStart:D10} {file.ContentsEnd:D10} {file.File.Length - file.ContentsEnd:D10}]", out var written);
-        if (!fits || written != target.Length)
-        {
-            throw new PdfException(PdfError.Format, "The byte range does not fit the room the update left for it, so the file was not signed.");
-        }
+        // Every value is a nonnegative array offset or length, so it fits exactly in the ten digits of its placeholder.
+        var target = file.File.AsSpan(file.UpdateStart + at + "[0 "u8.Length);
+        var format = new StandardFormat('D', OffsetDigits);
+        _ = Utf8Formatter.TryFormat(file.ContentsStart, target[..OffsetDigits], out _, format);
+        target = target[(OffsetDigits + 1)..];
+        _ = Utf8Formatter.TryFormat(file.ContentsEnd, target[..OffsetDigits], out _, format);
+        target = target[(OffsetDigits + 1)..];
+        _ = Utf8Formatter.TryFormat(file.File.Length - file.ContentsEnd, target[..OffsetDigits], out _, format);
     }
 }

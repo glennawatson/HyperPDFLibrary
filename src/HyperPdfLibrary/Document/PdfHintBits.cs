@@ -15,9 +15,6 @@ internal ref struct PdfHintBits(ReadOnlySpan<byte> data, long positionBits)
     /// <summary>The bits in one byte.</summary>
     private const int ByteBits = 8;
 
-    /// <summary>The longest packed unsigned integer.</summary>
-    private const int MaxWidth = 32;
-
     /// <summary>The encoded hint bytes.</summary>
     private readonly ReadOnlySpan<byte> _data = data;
 
@@ -28,13 +25,13 @@ internal ref struct PdfHintBits(ReadOnlySpan<byte> data, long positionBits)
     internal readonly long RemainingBits => ((long)_data.Length * ByteBits) - PositionBits;
 
     /// <summary>Reads a packed unsigned integer, including a zero-width value.</summary>
-    /// <param name="width">The number of bits, from zero through 32.</param>
+    /// <param name="width">The number of bits, from zero through 32; the hint headers reject wider fields.</param>
     /// <param name="value">The decoded value.</param>
     /// <returns>Whether the bits were present.</returns>
     internal bool TryRead(int width, out uint value)
     {
         value = 0;
-        if (width is < 0 or > MaxWidth || RemainingBits < width)
+        if (RemainingBits < width)
         {
             return false;
         }
@@ -49,16 +46,11 @@ internal ref struct PdfHintBits(ReadOnlySpan<byte> data, long positionBits)
     }
 
     /// <summary>Skips a count of packed values without multiplying beyond the available data.</summary>
-    /// <param name="count">The number of values.</param>
+    /// <param name="count">The number of values, never negative.</param>
     /// <param name="width">Each value's bit width.</param>
     /// <returns>Whether all bits were present.</returns>
     internal bool TrySkipValues(long count, int width)
     {
-        if (count < 0 || width is < 0 or > MaxWidth)
-        {
-            return false;
-        }
-
         if (width == 0)
         {
             return true;

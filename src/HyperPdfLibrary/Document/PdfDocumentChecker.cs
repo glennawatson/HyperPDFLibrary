@@ -85,6 +85,27 @@ internal sealed class PdfDocumentChecker
         return checker;
     }
 
+    /// <summary>Accepts a whole stream or reports truncation at the recoverable general byte limit.</summary>
+    /// <param name="found">The streaming decoder's result.</param>
+    /// <param name="context">The check's byte limit and diagnostics.</param>
+    /// <param name="number">The stream object number.</param>
+    /// <returns>Whether no full decode is needed.</returns>
+    internal static bool AcceptFlateCheck(ZLibCheck found, PdfOpenContext context, int number)
+    {
+        if (found == ZLibCheck.TooLong && context.MaxDecompressedBytes == PdfLimits.MaxDecodedLength)
+        {
+            PdfStreamDecoder.ReportSizeCapped(context, number);
+            return true;
+        }
+
+        return found == ZLibCheck.Clean;
+    }
+
+    /// <summary>Determines whether an exception says the file is damaged, which a check reports rather than throws.</summary>
+    /// <param name="exception">The exception.</param>
+    /// <returns><see langword="true"/> for damage; anything else, such as a cancellation, reaches the caller.</returns>
+    internal static bool IsDamage(Exception exception) => exception is PdfException or InvalidDataException or OverflowException;
+
     /// <summary>Runs every step.</summary>
     /// <returns>The report.</returns>
     internal PdfCheckReport Run()
@@ -148,7 +169,7 @@ internal sealed class PdfDocumentChecker
             ContentExecution.DecodeContents(page, ref content, _context.CancellationToken);
             ContentChecker.Scan(content.WrittenSpan, _document.Objects.Names, page.Id.Number, _faults);
         }
-        catch (Exception e) when (e is InvalidDataException or PdfException)
+        catch (Exception e) when (IsDamage(e))
         {
             _faults.Add(new(PdfDiagnosticCode.BadContentStream, "The page's content cannot be read.", page.Id.Number, -1));
         }
@@ -216,7 +237,13 @@ internal sealed class PdfDocumentChecker
     /// <param name = "cancellationToken">The token that stops the check.</param>
     /// <returns>The context; one that cannot be cancelled is kept for the next check.</returns>
     private PdfOpenContext CreateContext(CancellationToken cancellationToken) =>
-        cancellationToken.CanBeCanceled ? new(_sink, _document.DrawingServices, cancellationToken) : _quietContext ??= new(_sink, _document.DrawingServices, cancellationToken);
+        cancellationToken.CanBeCanceled ? NewContext(cancellationToken) : _quietContext ??= NewContext(cancellationToken);
+
+    /// <summary>Uses the document's decoded byte limit even when diagnostics are sent to the check report.</summary>
+    /// <param name="cancellationToken">The check's token.</param>
+    /// <returns>The context receiving faults for this check.</returns>
+    private PdfOpenContext NewContext(CancellationToken cancellationToken) =>
+        new(_sink, _document.DrawingServices, true, false, Required.Value(_document.Objects.Context).MaxDecompressedBytes, cancellationToken);
 
     /// <summary>Reports a declared linearization header or page hint table that cannot be validated.</summary>
     private void CheckLinearization()
@@ -244,7 +271,7 @@ internal sealed class PdfDocumentChecker
                 _faults.Add(new(PdfDiagnosticCode.BadLinearization, reason, 0, offset));
             }
         }
-        catch (Exception error) when (error is PdfException or InvalidDataException or OverflowException)
+        catch (Exception error) when (IsDamage(error))
         {
             _faults.Add(new(PdfDiagnosticCode.BadLinearization, "The linearization page hints cannot be decoded.", 0, info.Hints[0].Offset));
         }
@@ -270,7 +297,7 @@ internal sealed class PdfDocumentChecker
                 _faults.Add(new(PdfDiagnosticCode.TruncatedStream, "A JPEG image ends without its end marker; the part that decoded is used.", number, -1));
             }
         }
-        catch (Exception e) when (e is InvalidDataException or PdfException)
+        catch (Exception e) when (IsDamage(e))
         {
             _faults.Add(new(PdfDiagnosticCode.TruncatedStream, "A stream cannot be decoded.", number, -1));
         }
@@ -304,16 +331,8 @@ internal sealed class PdfDocumentChecker
         try
         {
             // A document opened with its own, lower bound throws at that bound, which only the full decode does.
-            var general = _context.MaxDecompressedBytes >= PdfLimits.MaxDecodedLength;
-            var maximumLength = Math.Min(_context.MaxDecompressedBytes, PdfLimits.MaxDecodedLength);
-            var found = ZLibCodec.Check(raw.Span, maximumLength, window, _context.CancellationToken);
-            if (found == ZLibCheck.TooLong && general)
-            {
-                PdfStreamDecoder.ReportSizeCapped(_context, number);
-                return true;
-            }
-
-            return found == ZLibCheck.Clean;
+            var found = ZLibCodec.Check(raw.Span, _context.MaxDecompressedBytes, window, _context.CancellationToken);
+            return AcceptFlateCheck(found, _context, number);
         }
         finally
         {

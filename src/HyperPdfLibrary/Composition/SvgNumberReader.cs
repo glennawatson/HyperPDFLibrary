@@ -17,6 +17,9 @@ internal ref struct SvgNumberReader(string text)
     /// <summary>Where reading is.</summary>
     private int _position;
 
+    /// <summary>Gets a value indicating whether all characters, including any separators already consumed, have been read.</summary>
+    internal readonly bool AtEnd => _position == _text.Length;
+
     /// <summary>Skips white space and one comma.</summary>
     /// <returns><see langword="false"/> at the end of the text.</returns>
     internal bool SkipSeparators()

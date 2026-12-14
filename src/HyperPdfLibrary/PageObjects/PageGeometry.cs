@@ -10,8 +10,8 @@ namespace HyperPdfLibrary.PageObjects;
 /// <summary>Rectangle tests for deciding which page objects an area touches.</summary>
 internal static class PageGeometry
 {
-    /// <summary>Half, for the centre of a rectangle and half of an area.</summary>
-    private const float Half = 0.5F;
+    /// <summary>Half, for finding the centre without rounding the sum to a single-precision coordinate.</summary>
+    private const double Half = 0.5;
 
     /// <summary>Determines whether two rectangles share any area.</summary>
     /// <param name="first">The first rectangle.</param>
@@ -38,21 +38,11 @@ internal static class PageGeometry
     /// <returns><see langword="true"/> when the glyph is removed.</returns>
     internal static bool Covers(in PdfRectangle area, in PdfRectangle box)
     {
-        var centreX = (box.Left + box.Right) * Half;
-        var centreY = (box.Bottom + box.Top) * Half;
-        if (centreX >= area.Left && centreX <= area.Right && centreY >= area.Bottom && centreY <= area.Top)
-        {
-            return true;
-        }
-
-        var boxArea = box.Width * box.Height;
-        if (!(boxArea > 0))
-        {
-            return false;
-        }
-
-        var overlap = area.Intersect(box);
-        return !overlap.IsEmpty && overlap.Width * overlap.Height >= boxArea * Half;
+        // A rectangle missing the centre on either axis spans less than half the box on that axis.
+        // It therefore cannot cover half the area. This also handles zero-width glyphs without multiplying large coordinates.
+        var centreX = ((double)box.Left + box.Right) * Half;
+        var centreY = ((double)box.Bottom + box.Top) * Half;
+        return centreX >= area.Left && centreX <= area.Right && centreY >= area.Bottom && centreY <= area.Top;
     }
 
     /// <summary>Determines whether a rectangle has a usable, finite size.</summary>

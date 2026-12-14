@@ -3,7 +3,9 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Structure;
 
@@ -96,20 +98,20 @@ internal sealed class ObjectStreamCache
     /// <param name="container">The object stream's number.</param>
     /// <param name="index">The stream.</param>
     /// <returns><see langword="true"/> when the stream is cached.</returns>
-    internal bool TryGetValue(int container, out ObjectStreamIndex index)
+    internal bool TryGetValue(int container, [NotNullWhen(true)] out ObjectStreamIndex? index)
     {
         lock (_gate)
         {
             var slot = Find(container);
             if (slot < 0)
             {
-                index = null!;
+                index = null;
                 return false;
             }
 
             _clock++;
             _stamps[slot] = _clock;
-            index = _items[slot]!;
+            index = Required.Value(_items[slot]);
             return true;
         }
     }
@@ -124,7 +126,7 @@ internal sealed class ObjectStreamCache
             var slot = Find(container);
             if (slot >= 0)
             {
-                _bytes -= _items[slot]!.ByteSize;
+                _bytes -= Required.Value(_items[slot]).ByteSize;
             }
             else
             {
@@ -222,7 +224,7 @@ internal sealed class ObjectStreamCache
             }
         }
 
-        _bytes -= _items[oldest]!.ByteSize;
+        _bytes -= Required.Value(_items[oldest]).ByteSize;
         var last = _count - 1;
         _containers[oldest] = _containers[last];
         _items[oldest] = _items[last];

@@ -58,7 +58,7 @@ internal static class TilePeriod
     /// <param name="step">The step between copies.</param>
     /// <param name="last">Whether the last copy is wanted rather than the first.</param>
     /// <returns>The copy's index, where 0 is the cell itself.</returns>
-    private static int CopyIndex(float distance, float step, bool last)
+    internal static int CopyIndex(float distance, float step, bool last)
     {
         var index = distance / step;
         var rounded = last ? MathF.Ceiling(index) : MathF.Floor(index);

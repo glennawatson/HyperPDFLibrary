@@ -102,6 +102,63 @@ internal static class JpxImageDecoder
         }
     }
 
+    /// <summary>Checks both the packed pixel output and the decoder's planar sample buffer against the byte limit.</summary>
+    /// <param name="pixels">The number of pixels across all rows.</param>
+    /// <param name="samples">The total number of signed samples in all planes.</param>
+    /// <returns>Whether both buffers fit.</returns>
+    internal static bool FitsOutput(long pixels, int samples) =>
+        (ulong)pixels <= ImageHeader.MaxDecodedBytes / PixelConverter.BytesPerPixel && (uint)samples <= ImageHeader.MaxDecodedBytes / sizeof(int);
+
+    /// <summary>Chooses the output channels when the file supplies an enumeration or no usable colour specification.</summary>
+    /// <param name="declared">The colour enumeration, or null for a raw codestream.</param>
+    /// <param name="lab">Any explicit CIELab parameters.</param>
+    /// <param name="colours">The channel indices in display order.</param>
+    /// <param name="metadata">The mapping from logical channels to component planes.</param>
+    /// <param name="planes">The sampling factors of the component planes.</param>
+    /// <returns>The colour space and the channels it reads.</returns>
+    internal static OutputPlan SelectDeclared(uint? declared, Jpeg2000CieLabParameters? lab, int[] colours, in Jpeg2000FileMetadata metadata, ReadOnlySpan<Jpeg2000ComponentPlane> planes)
+    {
+        var count = colours.Length;
+        return declared switch
+        {
+            GrayCode => Device(1, colours),
+            SrgbCode or ExtendedSrgbCode or RommCode when count >= ThreeChannels => Device(ThreeChannels, colours),
+            SyccCode or ExtendedSyccCode when count >= ThreeChannels => LumaChroma(declared == ExtendedSyccCode, colours),
+            CmykCode when count >= FourChannels => Device(FourChannels, colours),
+            LabCode when count >= ThreeChannels => new(PdfColorSpace.DeviceRgb, PlanMode.Lab, colours[..ThreeChannels], -1, false, false) { Lab = lab },
+            null when count == ThreeChannels && HasReducedChroma(metadata, colours, planes) => LumaChroma(false, colours),
+            _ => Device(count switch { <= GrayChannels => 1, ThreeChannels => ThreeChannels, _ => FourChannels }, colours),
+        };
+    }
+
+    /// <summary>Chooses the output colour channels only when the codestream's layout fits the pixel and sample limits.</summary>
+    /// <param name="header">The image dictionary.</param>
+    /// <param name="metadata">The file's logical channels.</param>
+    /// <param name="planes">The native components and their sampling factors.</param>
+    /// <param name="layout">The dimensions and total samples supplied by the codestream.</param>
+    /// <param name="softMaskInData">How the image uses opacity.</param>
+    /// <param name="cancellationToken">Cancels reading the colour specifications.</param>
+    /// <returns>The output plan, or null when the image cannot be converted.</returns>
+    internal static OutputPlan? PlanLayout(
+        in ImageHeader header,
+        in Jpeg2000FileMetadata metadata,
+        ReadOnlySpan<Jpeg2000ComponentPlane> planes,
+        in Jpeg2000PlanarInformation layout,
+        int softMaskInData,
+        CancellationToken cancellationToken) =>
+        metadata.Channels > 0 && !planes.IsEmpty && FitsOutput((long)layout.Size.Width * layout.Size.Height, layout.SampleCount)
+            ? Plan(header, metadata, planes, softMaskInData, cancellationToken)
+            : null;
+
+    /// <summary>Orders channels in the absence of a channel definition box.</summary>
+    /// <param name="count">The number of logical channels.</param>
+    /// <param name="opacity">The JPX opacity box's association.</param>
+    /// <returns>The colours in file order, with the last channel reserved for opacity when applicable.</returns>
+    internal static ChannelOrder ImplicitChannels(int count, Jpeg2000AlphaAssociation opacity) =>
+        opacity == Jpeg2000AlphaAssociation.None || count < GrayChannels
+            ? new(AllChannels(count), -1)
+            : new(AllChannels(count - 1), count - 1);
+
     /// <summary>Reads the file's channels, decodes its component planes and converts the channels.</summary>
     /// <param name="header">The image header.</param>
     /// <param name="data">The JPX data.</param>
@@ -113,11 +170,6 @@ internal static class JpxImageDecoder
     private static PdfImageData? DecodeFile(in ImageHeader header, ReadOnlySpan<byte> data, int softMaskInData, int reductionLevels, ScratchPools scratchPools, CancellationToken cancellationToken)
     {
         var metadata = Jpeg2000Decoder.GetFileMetadata(data, cancellationToken);
-        if (metadata.Channels == 0 || metadata.Components == 0)
-        {
-            return null;
-        }
-
         if (reductionLevels > 0)
         {
             try
@@ -154,14 +206,7 @@ internal static class JpxImageDecoder
         var planes = new Jpeg2000ComponentPlane[metadata.Components];
         var layout = Jpeg2000Decoder.GetPlanarInformation(data, planes, reduction, cancellationToken);
 
-        // The codestream, not the dictionary, sets the output size, so a small file may not claim a huge image.
-        if ((long)layout.Size.Width * layout.Size.Height * PixelConverter.BytesPerPixel > ImageHeader.MaxDecodedBytes
-            || (long)layout.SampleCount * sizeof(int) > ImageHeader.MaxDecodedBytes)
-        {
-            return null;
-        }
-
-        if (Plan(header, metadata, planes, softMaskInData) is not { } plan)
+        if (PlanLayout(header, metadata, planes, layout, softMaskInData, cancellationToken) is not { } plan)
         {
             return null;
         }
@@ -191,8 +236,9 @@ internal static class JpxImageDecoder
     /// <param name="metadata">The file's channels and colour boxes.</param>
     /// <param name="planes">The component planes, which give each component's subsampling.</param>
     /// <param name="softMaskInData">The <c>/SMaskInData</c> entry.</param>
+    /// <param name="cancellationToken">Cancels reading the colour specifications.</param>
     /// <returns>The plan, or <see langword="null"/> when the file has too few channels for the colour space.</returns>
-    private static OutputPlan? Plan(in ImageHeader header, in Jpeg2000FileMetadata metadata, ReadOnlySpan<Jpeg2000ComponentPlane> planes, int softMaskInData)
+    private static OutputPlan? Plan(in ImageHeader header, in Jpeg2000FileMetadata metadata, ReadOnlySpan<Jpeg2000ComponentPlane> planes, int softMaskInData, CancellationToken cancellationToken)
     {
         var (colours, declaredOpacity) = ReadChannels(metadata);
 
@@ -204,29 +250,26 @@ internal static class JpxImageDecoder
 
         var plan = header.ColorSpace is { } dictionarySpace
             ? FromDictionary(dictionarySpace, metadata, colours)
-            : FromProfile(metadata, colours) ?? FromDeclared(metadata, colours, planes);
+            : FromProfile(metadata, colours, cancellationToken) ?? FromDeclared(metadata, colours, planes, cancellationToken);
         return plan is null ? null : plan with { Opacity = OpacityChannel(plan, colours, declaredOpacity, metadata.Channels, softMaskInData), Premultiplied = softMaskInData == PremultipliedSoftMask };
     }
 
     /// <summary>Reads which logical channels are colours, in colour order, and which one is the whole image's opacity.</summary>
     /// <param name="metadata">The file's channels.</param>
     /// <returns>The colour channels, and the opacity channel or -1 when no channel definition names one.</returns>
-    private static (int[] Colours, int Opacity) ReadChannels(in Jpeg2000FileMetadata metadata)
+    private static ChannelOrder ReadChannels(in Jpeg2000FileMetadata metadata)
     {
         if (metadata.ChannelDefinitions == 0)
         {
-            // A JPX opacity box without channel definitions makes the last channel the opacity.
-            return metadata.ImplicitOpacity == Jpeg2000AlphaAssociation.None || metadata.Channels < GrayChannels
-                ? (AllChannels(metadata.Channels), -1)
-                : (AllChannels(metadata.Channels - 1), metadata.Channels - 1);
+            return ImplicitChannels(metadata.Channels, metadata.ImplicitOpacity);
         }
 
-        var colours = new List<(int Association, int Channel)>(metadata.ChannelDefinitions);
+        var colours = new List<ColourChannel>(metadata.ChannelDefinitions);
         var opacity = ReadDefinitions(metadata, colours);
         if (colours.Count == 0)
         {
             // Definitions that name no colour channel leave the channels in file order.
-            return (AllChannels(metadata.Channels), opacity);
+            return new(AllChannels(metadata.Channels), opacity);
         }
 
         colours.Sort(static (left, right) => left.Association.CompareTo(right.Association));
@@ -236,14 +279,14 @@ internal static class JpxImageDecoder
             ordered[i] = colours[i].Channel;
         }
 
-        return (ordered, opacity);
+        return new(ordered, opacity);
     }
 
     /// <summary>Collects the colour channels a channel definition box names and finds the whole image's opacity channel.</summary>
     /// <param name="metadata">The file's channels.</param>
     /// <param name="colours">Receives each colour channel with its colour association.</param>
     /// <returns>The opacity channel, or -1.</returns>
-    private static int ReadDefinitions(in Jpeg2000FileMetadata metadata, List<(int Association, int Channel)> colours)
+    private static int ReadDefinitions(in Jpeg2000FileMetadata metadata, List<ColourChannel> colours)
     {
         var opacity = -1;
         for (var i = 0; i < metadata.ChannelDefinitions; i++)
@@ -256,7 +299,7 @@ internal static class JpxImageDecoder
 
             if (definition.Kind == Jpeg2000ChannelKind.Color && definition.Association != 0)
             {
-                colours.Add((definition.Association, definition.Channel));
+                colours.Add(new(definition.Association, definition.Channel));
             }
             else if (definition.Kind is Jpeg2000ChannelKind.Opacity or Jpeg2000ChannelKind.PremultipliedOpacity && definition.Association == 0)
             {
@@ -300,12 +343,13 @@ internal static class JpxImageDecoder
     /// <summary>Plans for the ICC profile of the file's best usable colour specification.</summary>
     /// <param name="metadata">The file's colour boxes.</param>
     /// <param name="colours">The colour channels.</param>
+    /// <param name="cancellationToken">Cancels reading the colour specifications.</param>
     /// <returns>The plan, or <see langword="null"/> when no profile can be used or the file has too few colour channels.</returns>
-    private static OutputPlan? FromProfile(in Jpeg2000FileMetadata metadata, int[] colours)
+    private static OutputPlan? FromProfile(in Jpeg2000FileMetadata metadata, int[] colours, CancellationToken cancellationToken)
     {
         PdfColorSpace? best = null;
         var bestRank = int.MinValue;
-        foreach (var specification in metadata.GetColorSpecifications(CancellationToken.None))
+        foreach (var specification in metadata.GetColorSpecifications(cancellationToken))
         {
             var rank = Rank(specification);
             if (specification.Method is not (Jpeg2000ColorMethod.RestrictedIcc or Jpeg2000ColorMethod.AnyIcc) || rank <= bestRank)
@@ -330,13 +374,14 @@ internal static class JpxImageDecoder
     /// <param name="metadata">The file's colour boxes.</param>
     /// <param name="colours">The colour channels.</param>
     /// <param name="planes">The component planes.</param>
+    /// <param name="cancellationToken">Cancels reading the colour specifications.</param>
     /// <returns>The plan.</returns>
-    private static OutputPlan FromDeclared(in Jpeg2000FileMetadata metadata, int[] colours, ReadOnlySpan<Jpeg2000ComponentPlane> planes)
+    private static OutputPlan FromDeclared(in Jpeg2000FileMetadata metadata, int[] colours, ReadOnlySpan<Jpeg2000ComponentPlane> planes, CancellationToken cancellationToken)
     {
         uint? declared = null;
         Jpeg2000CieLabParameters? lab = null;
         var bestRank = int.MinValue;
-        foreach (var specification in metadata.GetColorSpecifications(CancellationToken.None))
+        foreach (var specification in metadata.GetColorSpecifications(cancellationToken))
         {
             var rank = Rank(specification);
             if (specification.Method != Jpeg2000ColorMethod.Enumerated || rank <= bestRank)
@@ -349,17 +394,7 @@ internal static class JpxImageDecoder
             bestRank = rank;
         }
 
-        var count = colours.Length;
-        return declared switch
-        {
-            GrayCode => Device(1, colours),
-            SrgbCode or ExtendedSrgbCode or RommCode when count >= ThreeChannels => Device(ThreeChannels, colours),
-            SyccCode or ExtendedSyccCode when count >= ThreeChannels => LumaChroma(declared == ExtendedSyccCode, colours),
-            CmykCode when count >= FourChannels => Device(FourChannels, colours),
-            LabCode when count >= ThreeChannels => new(PdfColorSpace.DeviceRgb, PlanMode.Lab, colours[..ThreeChannels], -1, false, false) { Lab = lab },
-            null when count == ThreeChannels && HasReducedChroma(metadata, colours, planes) => LumaChroma(false, colours),
-            _ => Device(count switch { <= GrayChannels => 1, ThreeChannels => ThreeChannels, _ => FourChannels }, colours),
-        };
+        return SelectDeclared(declared, lab, colours, metadata, planes);
     }
 
     /// <summary>Ranks a colour specification: the higher precedence first, then the better approximation, 1 being best and 0 unknown.</summary>
@@ -527,6 +562,16 @@ internal static class JpxImageDecoder
         ColorSpace = plan.ColorSpace,
         ColorKey = plan.KeepsDictionarySpace ? header.ColorKey : null,
     };
+
+    /// <summary>The file channels that contribute colour and opacity.</summary>
+    /// <param name="Colours">The colour channels in display order.</param>
+    /// <param name="Opacity">The opacity channel, or -1 when absent.</param>
+    internal readonly record struct ChannelOrder(int[] Colours, int Opacity);
+
+    /// <summary>A channel definition for one colour component.</summary>
+    /// <param name="Association">The order of this component in the colour space.</param>
+    /// <param name="Channel">The channel index in the file.</param>
+    private readonly record struct ColourChannel(int Association, int Channel);
 
     /// <summary>How the file's channels become the samples of a PDF colour space.</summary>
     /// <param name="ColorSpace">The colour space the samples go through.</param>

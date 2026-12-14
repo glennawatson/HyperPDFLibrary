@@ -19,10 +19,7 @@ internal static class PdfDocumentCaches
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static int Revision(PdfDocument document) => Volatile.Read(ref document.State.ObjectsRevision);
 
-    /// <summary>
-    /// Stores a value in a cache slot, and takes it out again when an edit ran since the revision was read. An edit that runs
-    /// after the check clears the slot itself.
-    /// </summary>
+    /// <summary>Stores a value in a cache slot only if the objects still have the revision it was computed from.</summary>
     /// <typeparam name="T">The type of the cached value.</typeparam>
     /// <param name="document">The document.</param>
     /// <param name="slot">The cache slot.</param>
@@ -32,35 +29,31 @@ internal static class PdfDocumentCaches
     internal static T Publish<T>(PdfDocument document, ref T? slot, T value, int revision)
         where T : class
     {
-        Volatile.Write(ref slot, value);
-        if (Volatile.Read(ref document.State.ObjectsRevision) != revision)
+        lock (document.Objects.Gate)
         {
-            _ = Interlocked.CompareExchange(ref slot, null, value);
+            if (Revision(document) == revision)
+            {
+                Volatile.Write(ref slot, value);
+            }
         }
 
         return value;
     }
 
-    /// <summary>
-    /// Keeps the first value stored in a cache slot, so threads that computed the same value share one, and takes the kept
-    /// value out when an edit ran since the revision was read.
-    /// </summary>
+    /// <summary>Keeps the first value stored at the same revision. A late reader cannot evict a newer reader's value.</summary>
     /// <typeparam name="T">The type of the cached value.</typeparam>
     /// <param name="document">The document.</param>
     /// <param name="slot">The cache slot.</param>
     /// <param name="value">The value.</param>
     /// <param name="revision">The revision read before the value was computed.</param>
-    /// <returns>The value that is in the slot: the earlier one when another thread stored first, otherwise <paramref name="value"/>.</returns>
+    /// <returns>The first published value for the revision, or the caller's private value when the revision changed.</returns>
     internal static T PublishFirst<T>(PdfDocument document, ref T? slot, T value, int revision)
         where T : class
     {
-        var winner = Interlocked.CompareExchange(ref slot, value, null) ?? value;
-        if (Volatile.Read(ref document.State.ObjectsRevision) != revision)
+        lock (document.Objects.Gate)
         {
-            _ = Interlocked.CompareExchange(ref slot, null, winner);
+            return Revision(document) == revision ? Interlocked.CompareExchange(ref slot, value, null) ?? value : value;
         }
-
-        return winner;
     }
 
     /// <summary>Gets the array that caches a value for each page, made for the current page count.</summary>

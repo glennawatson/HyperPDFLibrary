@@ -105,9 +105,9 @@ internal static class ArabicJoining
             }
 
             var joinsPrevious = JoinsForward(previous) && JoinsBackward(type);
-            if (joinsPrevious && previousIndex >= 0)
+            if (joinsPrevious)
             {
-                masks[previousIndex] = JoinNext(masks[previousIndex]);
+                masks[previousIndex] = masks[previousIndex] == ShapeMasks.Final ? ShapeMasks.Medial : ShapeMasks.Initial;
             }
 
             masks[i] = FormMask(type, joinsPrevious);
@@ -118,8 +118,8 @@ internal static class ArabicJoining
 
     /// <summary>Determines whether a joining type reaches toward the letter after it.</summary>
     /// <param name="type">The type.</param>
-    /// <returns><see langword="true"/> for dual-joining, left-joining and join-causing characters.</returns>
-    private static bool JoinsForward(JoiningType type) => type is JoiningType.Dual or JoiningType.Left or JoiningType.Causing;
+    /// <returns><see langword="true"/> for dual-joining and join-causing characters in the supported scripts.</returns>
+    private static bool JoinsForward(JoiningType type) => type is JoiningType.Dual or JoiningType.Causing;
 
     /// <summary>Determines whether a joining type reaches toward the letter before it.</summary>
     /// <param name="type">The type.</param>
@@ -132,23 +132,13 @@ internal static class ArabicJoining
     /// <returns>The mask of the form before the next letter is known; zero for a letter that never joins.</returns>
     private static uint FormMask(JoiningType type, bool joinsPrevious)
     {
-        if (type is not (JoiningType.Dual or JoiningType.Right or JoiningType.Causing))
+        if (type == JoiningType.None)
         {
-            return type == JoiningType.Left ? ShapeMasks.Initial : 0;
+            return 0;
         }
 
         return joinsPrevious ? ShapeMasks.Final : ShapeMasks.Isolated;
     }
-
-    /// <summary>Changes the form of a letter when the letter after it joins it: a final form becomes medial, an isolated one initial.</summary>
-    /// <param name="mask">The letter's mask so far.</param>
-    /// <returns>The new mask.</returns>
-    private static uint JoinNext(uint mask) => mask switch
-    {
-        ShapeMasks.Final => ShapeMasks.Medial,
-        ShapeMasks.Isolated => ShapeMasks.Initial,
-        _ => mask,
-    };
 
     /// <summary>Gets the joining type of an Arabic letter or mark.</summary>
     /// <param name="codePoint">The character.</param>

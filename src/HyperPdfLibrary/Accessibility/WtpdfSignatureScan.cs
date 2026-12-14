@@ -16,9 +16,6 @@ namespace HyperPdfLibrary.Accessibility;
 /// </summary>
 internal static class WtpdfSignatureScan
 {
-    /// <summary>The most nested marked content sequences followed; deeper ones are read as if they ended.</summary>
-    private const int MaxDepth = 64;
-
     /// <summary>Checks the signature widgets of every page.</summary>
     /// <param name="document">The document.</param>
     /// <param name="findings">Receives the findings.</param>
@@ -30,21 +27,30 @@ internal static class WtpdfSignatureScan
             cancellationToken.ThrowIfCancellationRequested();
             if (PdfDocumentPages.GetPage(document, index).Dictionary.GetArray(KnownName.Annots) is { } annotations)
             {
-                CheckAnnotations(document.Objects, annotations, findings);
+                CheckAnnotations(document.Objects, annotations, findings, cancellationToken);
             }
         }
     }
 
     /// <summary>Determines whether a field's type, inherited from its parents, is signature.</summary>
     /// <param name="widget">The widget.</param>
+    /// <param name="cancellationToken">Cancels the parent walk.</param>
     /// <returns><see langword="true"/> for a signature field.</returns>
-    private static bool IsSignature(PdfDictionary widget)
+    private static bool IsSignature(PdfDictionary widget, CancellationToken cancellationToken)
     {
+        HashSet<PdfDictionary>? visited = null;
         for (var current = widget; current is not null; current = current.GetDictionary(KnownName.Parent))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!current.Get(KnownName.FT).IsNull)
             {
                 return current.GetName(KnownName.FT).ToKnownName() == KnownName.Sig;
+            }
+
+            visited ??= [with(ReferenceEqualityComparer.Instance)];
+            if (!visited.Add(current))
+            {
+                break;
             }
         }
 
@@ -55,16 +61,17 @@ internal static class WtpdfSignatureScan
     /// <param name="store">The object store.</param>
     /// <param name="annotations">The page's annotations.</param>
     /// <param name="findings">Receives the findings.</param>
-    private static void CheckAnnotations(PdfObjectStore store, PdfArray annotations, List<PdfWtpdfFinding> findings)
+    /// <param name="cancellationToken">Cancels the annotation and appearance reads.</param>
+    private static void CheckAnnotations(PdfObjectStore store, PdfArray annotations, List<PdfWtpdfFinding> findings, CancellationToken cancellationToken)
     {
         for (var i = 0; i < annotations.Count; i++)
         {
-            if (annotations.GetDictionary(i) is not { } annotation || annotation.GetName(KnownName.Subtype).ToKnownName() != KnownName.Widget || !IsSignature(annotation))
+            if (annotations.GetDictionary(i) is not { } annotation || annotation.GetName(KnownName.Subtype).ToKnownName() != KnownName.Widget || !IsSignature(annotation, cancellationToken))
             {
                 continue;
             }
 
-            if (annotation.GetDictionary(KnownName.AP)?.GetStream(KnownName.N) is { } appearance && HasGraphicWithoutAlt(store, appearance))
+            if (annotation.GetDictionary(KnownName.AP)?.GetStream(KnownName.N) is { } appearance && HasGraphicWithoutAlt(store, appearance, cancellationToken))
             {
                 findings.Add(new(PdfWtpdfProfile.Reuse, "8.10.3.5", "A graphic in the appearance of a signature needs alternative text: put it in marked content that has an Alt entry.", 0));
             }
@@ -74,44 +81,55 @@ internal static class WtpdfSignatureScan
     /// <summary>Determines whether an appearance paints a graphic outside marked content that has an <c>Alt</c>.</summary>
     /// <param name="store">The object store.</param>
     /// <param name="appearance">The appearance stream.</param>
+    /// <param name="cancellationToken">Cancels the content read.</param>
     /// <returns><see langword="true"/> when it does.</returns>
-    private static bool HasGraphicWithoutAlt(PdfObjectStore store, PdfStream appearance)
+    private static bool HasGraphicWithoutAlt(PdfObjectStore store, PdfStream appearance, CancellationToken cancellationToken)
     {
         var content = default(PooledBuffer);
         try
         {
-            _ = appearance.Decode(ref content);
+            _ = appearance.Decode(ref content, cancellationToken);
             Span<ContentOperand> operands = stackalloc ContentOperand[ContentReader.OperandSlots];
             var reader = new ContentReader(content.WrittenSpan, store.Names, operands);
             var resources = appearance.Dictionary.GetDictionary(KnownName.Resources);
-            ulong alts = 0;
+            var describedAt = 0;
             var depth = 0;
             while (reader.Next(out var op))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 switch (op)
                 {
                     case ContentOperator.BeginMarkedContent:
                     {
-                        Push(ref alts, ref depth, false);
+                        depth++;
                         break;
                     }
 
                     case ContentOperator.BeginMarkedContentProperties:
                     {
-                        Push(ref alts, ref depth, HasAlt(store, resources, ref reader));
+                        depth++;
+                        if (describedAt == 0 && HasAlt(store, resources, ref reader))
+                        {
+                            describedAt = depth;
+                        }
+
                         break;
                     }
 
                     case ContentOperator.EndMarkedContent:
                     {
-                        alts >>= 1;
+                        if (depth == describedAt)
+                        {
+                            describedAt = 0;
+                        }
+
                         depth = Math.Max(0, depth - 1);
                         break;
                     }
 
                     default:
                     {
-                        if (alts == 0 && PaintsGraphic(resources, op, ref reader))
+                        if (describedAt == 0 && PaintsGraphic(resources, op, ref reader))
                         {
                             return true;
                         }
@@ -127,21 +145,6 @@ internal static class WtpdfSignatureScan
         {
             content.Dispose();
         }
-    }
-
-    /// <summary>Records a marked content sequence.</summary>
-    /// <param name="alts">One bit for each open sequence, set when it has an Alt entry.</param>
-    /// <param name="depth">How many sequences are open.</param>
-    /// <param name="hasAlt">Whether the new sequence has an Alt entry.</param>
-    private static void Push(ref ulong alts, ref int depth, bool hasAlt)
-    {
-        if (depth >= MaxDepth)
-        {
-            return;
-        }
-
-        alts = (alts << 1) | (hasAlt ? 1UL : 0UL);
-        depth++;
     }
 
     /// <summary>Determines whether the property list of a <c>BDC</c> has an <c>Alt</c> entry.</summary>

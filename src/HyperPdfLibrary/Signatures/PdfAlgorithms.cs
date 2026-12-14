@@ -5,7 +5,7 @@
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using HyperPdf.Cms;
+using HyperPdfLibrary.Cms;
 
 namespace HyperPdfLibrary.Signatures;
 
@@ -51,11 +51,12 @@ internal static class PdfAlgorithms
     internal static bool Verify(ReadOnlySpan<byte> data, string? algorithm, ReadOnlySpan<byte> signature, X509Certificate2 issuer)
     {
         var digest = SignatureHash(algorithm, out var isEcdsa);
-        if (CmsDigests.Status(digest) != CmsDigestStatus.Available || CmsDigests.HashName(digest) is not { Name: not null } hash)
+        if (CmsDigests.Status(digest) != CmsDigestStatus.Available)
         {
             return false;
         }
 
+        var hash = CmsDigests.HashName(digest);
         try
         {
             if (isEcdsa)

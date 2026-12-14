@@ -40,19 +40,21 @@ internal static class PdfNewTextKashida
         var places = Walk(text, default, 0, 0);
         var tatweel = PdfNewTextMeasure.Advance(meter, TatweelText);
         var width = PdfNewTextMeasure.Advance(meter, text);
-        if (places == 0 || tatweel <= 0F || target - width < tatweel)
+        var spare = (double)target - width;
+        if (places == 0 || !(tatweel > 0F) || !(spare >= tatweel))
         {
             return text;
         }
 
-        var count = Math.Min((int)((target - width) / tatweel), places * MostAtOnePlace);
+        var limit = Math.Min((long)places * MostAtOnePlace, int.MaxValue - text.Length);
+        var count = (int)Math.Min(spare / tatweel, limit);
         var stretched = Insert(text, places, count);
 
         // Tatweels that join letters may be wider or narrower than one alone, so what was gained is measured and the count is set again when the line is too wide.
         var gained = PdfNewTextMeasure.Advance(meter, stretched) - width;
-        if (gained > target - width && gained > 0F)
+        if (gained > spare)
         {
-            count = (int)(count * (target - width) / gained);
+            count = (int)(count * spare / gained);
             stretched = count > 0 ? Insert(text, places, count) : text;
         }
 
@@ -87,7 +89,7 @@ internal static class PdfNewTextKashida
                 if (joinsForward && type is JoiningType.Dual or JoiningType.Right)
                 {
                     // Each place gets the share of the tatweels that falls between where the place before it and this one end, so they are spread evenly.
-                    var added = places == 0 ? 0 : (((found + 1) * count) / places) - ((found * count) / places);
+                    var added = places == 0 ? 0 : (int)((((found + 1L) * count) / places) - (((long)found * count) / places));
                     written += FillTatweels(output, written, added);
                     found++;
                 }

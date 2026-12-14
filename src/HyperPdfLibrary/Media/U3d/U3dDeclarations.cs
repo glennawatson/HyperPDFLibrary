@@ -131,15 +131,15 @@ internal static class U3dDeclarations
                 break;
             }
 
-            case Category.Unknown:
+            case Category.Modifier:
             {
-                // A file that uses the extensible profile may define more block types than this reader knows.
-                builder.Problem(string.Create(CultureInfo.InvariantCulture, $"The file uses a block type this reader does not know ({type:X8})."));
                 break;
             }
 
             default:
             {
+                // A file that uses the extensible profile may define more block types than this reader knows.
+                builder.Problem(string.Create(CultureInfo.InvariantCulture, $"The file uses a block type this reader does not know ({type:X8})."));
                 break;
             }
         }

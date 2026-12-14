@@ -19,7 +19,7 @@ namespace HyperPdfLibrary.Export;
 public static class PdfFontExtraction
 {
     /// <summary>The deepest nesting of forms that is followed, so a form that uses itself cannot loop.</summary>
-    private const int MaxFormDepth = 8;
+    internal const int MaxFormDepth = 8;
 
     /// <summary>Gets the embedded fonts a page uses.</summary>
     /// <param name="document">The document.</param>
@@ -56,24 +56,13 @@ public static class PdfFontExtraction
         }
     }
 
-    /// <summary>Collects the fonts of a page.</summary>
-    /// <param name="document">The document.</param>
-    /// <param name="pageIndex">The page.</param>
-    /// <param name="seen">The font program streams already taken.</param>
-    /// <param name="files">Receives the files.</param>
-    private static void Collect(PdfDocument document, int pageIndex, HashSet<PdfObjectId> seen, List<PdfExtractedFile> files)
-    {
-        var page = PdfDocumentPages.GetPage(document, pageIndex);
-        CollectFrom(page.Resources, pageIndex, seen, files, 0);
-    }
-
     /// <summary>Collects the fonts of one set of resources, and of the forms in them.</summary>
     /// <param name="resources">The resources.</param>
     /// <param name="pageIndex">The page.</param>
     /// <param name="seen">The font program streams already taken.</param>
     /// <param name="files">Receives the files.</param>
     /// <param name="depth">How many forms deep the resources are.</param>
-    private static void CollectFrom(PdfDictionary? resources, int pageIndex, HashSet<PdfObjectId> seen, List<PdfExtractedFile> files, int depth)
+    internal static void CollectFrom(PdfDictionary? resources, int pageIndex, HashSet<PdfObjectId> seen, List<PdfExtractedFile> files, int depth)
     {
         if (resources is null)
         {
@@ -95,12 +84,29 @@ public static class PdfFontExtraction
 
         for (var i = 0; i < xobjects.Count; i++)
         {
-            if (xobjects.GetStream(xobjects.GetKeyAt(i)) is { } form && form.Dictionary.IsName(KnownName.Subtype, KnownName.Form) && seen.Add(form.Id))
+            if (xobjects.GetStream(xobjects.GetKeyAt(i)) is { } form && form.Dictionary.IsName(KnownName.Subtype, KnownName.Form) && IsNew(form, seen))
             {
                 CollectFrom(form.Dictionary.GetDictionary(KnownName.Resources), pageIndex, seen, files, depth + 1);
             }
         }
     }
+
+    /// <summary>Collects the fonts of a page.</summary>
+    /// <param name="document">The document.</param>
+    /// <param name="pageIndex">The page.</param>
+    /// <param name="seen">The font program streams already taken.</param>
+    /// <param name="files">Receives the files.</param>
+    private static void Collect(PdfDocument document, int pageIndex, HashSet<PdfObjectId> seen, List<PdfExtractedFile> files)
+    {
+        var page = PdfDocumentPages.GetPage(document, pageIndex);
+        CollectFrom(page.Resources, pageIndex, seen, files, 0);
+    }
+
+    /// <summary>Only indirect streams have an object number usable for deduplication.</summary>
+    /// <param name="stream">The form or font program.</param>
+    /// <param name="seen">The streams visited so far.</param>
+    /// <returns>Whether to process this stream.</returns>
+    private static bool IsNew(PdfStream stream, HashSet<PdfObjectId> seen) => !stream.Id.IsValid || seen.Add(stream.Id);
 
     /// <summary>Takes the program of a font, if it has one that is not taken yet.</summary>
     /// <param name="font">The font dictionary.</param>
@@ -116,7 +122,7 @@ public static class PdfFontExtraction
 
         var descriptor = FontDescriptor.Read(
             font.GetDictionary(KnownName.FontDescriptor) ?? font.GetArray(KnownName.DescendantFonts)?.GetDictionary(0)?.GetDictionary(KnownName.FontDescriptor));
-        if (descriptor.FontFile is not { } program || (program.Id.IsValid && !seen.Add(program.Id)))
+        if (descriptor.FontFile is not { } program || !IsNew(program, seen))
         {
             return;
         }

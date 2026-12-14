@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Editing;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Forms;
 
@@ -92,7 +93,7 @@ public static class PdfFormFieldRemoval
         cancellationToken.ThrowIfCancellationRequested();
         var run = new RemovalRun(document, names, cancellationToken);
         PdfDocumentEditing.RunEdit(document, names.Count == 1 ? "Remove form field" : "Remove form fields", PdfChangeKinds.Other, PdfCacheScopes.Structure, run, Apply);
-        return run.Result ?? new([], [], 0, []);
+        return Required.Value(run.Result);
     }
 
     /// <summary>Removes the fields inside the transaction.</summary>

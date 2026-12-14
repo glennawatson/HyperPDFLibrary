@@ -76,8 +76,9 @@ internal sealed class FormStructureRemoval
         }
 
         _ = _keys.Add(key);
-        var tree = StoreReading.Resolve(_document.Objects, StoreReading.GetDictionary(_document.Objects, _rootId)!.GetRaw(KnownName.ParentTree)).AsDictionary();
-        if (NameTree.FindNumberRaw(tree, key).AsReference() is not { IsValid: true } element)
+        var tree = StoreReading.Resolve(_document.Objects, StoreReading.RequireDictionary(_document.Objects, _rootId).GetRaw(KnownName.ParentTree)).AsDictionary();
+        var element = NameTree.FindNumberRaw(tree, key).AsReference();
+        if (!element.IsValid || StoreReading.GetDictionary(_document.Objects, element) is null)
         {
             return;
         }
@@ -139,14 +140,16 @@ internal sealed class FormStructureRemoval
             return;
         }
 
-        _deleted.Add(number);
-        _ = _copies.Remove(number);
         var parent = element.GetRaw(KnownName.P).AsReference();
-        if (!parent.IsValid)
+        if (!parent.IsValid || StoreReading.GetDictionary(_document.Objects, parent) is null)
         {
+            // A missing parent prevents unlinking this element safely. Keep it empty rather than leaving a dangling kid.
+            SetKids(element, remaining);
             return;
         }
 
+        _deleted.Add(number);
+        _ = _copies.Remove(number);
         ref var children = ref CollectionsMarshal.GetValueRefOrAddDefault(emptied, parent.Number, out _);
         children ??= [];
         _ = children.Add(number);
@@ -170,7 +173,7 @@ internal sealed class FormStructureRemoval
     /// <param name="kids">The kids.</param>
     private void SetKids(PdfDictionary element, PdfArray kids)
     {
-        if (element.GetRaw(KnownName.K).AsReference() is { IsValid: true } id)
+        if (element.GetRaw(KnownName.K).AsReference() is { IsValid: true } id && element.GetArray(KnownName.K) is not null)
         {
             _transaction.Replace(id, PdfValue.FromArray(kids));
             return;
@@ -191,7 +194,7 @@ internal sealed class FormStructureRemoval
     private PdfDictionary Copy(int number)
     {
         ref var copy = ref CollectionsMarshal.GetValueRefOrAddDefault(_copies, number, out _);
-        copy ??= StoreReading.GetDictionary(_document.Objects, new(number, 0))!.Clone();
+        copy ??= StoreReading.RequireDictionary(_document.Objects, new(number, 0)).Clone();
         return copy;
     }
 }

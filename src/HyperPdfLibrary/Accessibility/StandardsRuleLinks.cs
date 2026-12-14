@@ -7,7 +7,7 @@ using System.Runtime.CompilerServices;
 namespace HyperPdfLibrary.Accessibility;
 
 /// <summary>
-/// The veraPDF PDF/UA rules HyperPdf checks. A rule joins a link only when the check gives veraPDF's pass or fail on every one of
+/// The veraPDF PDF/UA rules HyperPdfLibrary checks. A rule joins a link only when the check gives veraPDF's pass or fail on every one of
 /// veraPDF's PDF/UA test files, which <c>PdfAccessibilityAgreementTests</c> compares in CI; a rule whose link states a difference
 /// is held to the weaker test described on <see cref="StandardsRuleLink"/>. Every other rule is reported as not checked.
 /// </summary>
@@ -139,7 +139,7 @@ internal static class StandardsRuleLinks
     /// proved on the PDF/UA test files does not hold for it there. <c>WcagAgreementTests</c> finds them.
     /// </summary>
     /// <param name="rule">The rule.</param>
-    /// <returns><see langword="true"/> when HyperPdf's link for the rule does not hold in the WCAG profiles.</returns>
+    /// <returns><see langword="true"/> when HyperPdfLibrary's link for the rule does not hold in the WCAG profiles.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool IsWcagVariant(PdfStandardsRule rule) =>
         (rule.Specification == Ua1 && rule.Reference == "7.2:17") || (rule.Specification == Ua2 && rule.Reference == "8.2.4:4");

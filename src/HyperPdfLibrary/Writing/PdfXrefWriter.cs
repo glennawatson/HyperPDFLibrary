@@ -254,11 +254,6 @@ internal static class PdfXrefWriter
         return encrypt.IsReference ? encrypt.AsReference().Number : 0;
     }
 
-    /// <summary>Determines whether a file ends with a line end, so an update can follow it directly.</summary>
-    /// <param name="file">The file.</param>
-    /// <returns><see langword="true"/> when the last byte is CR or LF.</returns>
-    internal static bool EndsWithLineEnd(ReadOnlySpan<byte> file) => !file.IsEmpty && file[^1] is (byte)'\n' or (byte)'\r';
-
     /// <summary>Determines whether a trailer key is one the writer sets itself or belongs to a cross-reference stream.</summary>
     /// <param name="key">The key.</param>
     /// <returns><see langword="true"/> when the key is not copied.</returns>

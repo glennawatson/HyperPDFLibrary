@@ -70,15 +70,9 @@ internal sealed class PostScriptWriter(TextWriter output)
     internal void Number(float value)
     {
         Span<char> text = stackalloc char[NumberChars];
-        if (float.IsFinite(value) && value.TryFormat(text, out var written, NumberFormat, CultureInfo.InvariantCulture))
-        {
-            output.Write(text[..written]);
-        }
-        else
-        {
-            output.Write('0');
-        }
-
+        var finite = float.IsFinite(value) ? value : 0F;
+        _ = finite.TryFormat(text, out var written, NumberFormat, CultureInfo.InvariantCulture);
+        output.Write(text[..written]);
         output.Write(' ');
     }
 
@@ -123,9 +117,10 @@ internal sealed class PostScriptWriter(TextWriter output)
     {
         Word("newpath");
         var current = default(PdfPoint);
+        var start = default(PdfPoint);
         foreach (var command in path.Commands)
         {
-            current = WriteCommand(command, current);
+            current = WriteCommand(command, current, ref start);
         }
     }
 
@@ -212,8 +207,9 @@ internal sealed class PostScriptWriter(TextWriter output)
     /// <summary>Writes one path command and returns the point it ended at.</summary>
     /// <param name="command">The command.</param>
     /// <param name="current">The point before it.</param>
+    /// <param name="start">The start of the subpath, where closepath returns.</param>
     /// <returns>The current point after it.</returns>
-    private PdfPoint WriteCommand(in PdfPathCommand command, PdfPoint current)
+    private PdfPoint WriteCommand(in PdfPathCommand command, PdfPoint current, ref PdfPoint start)
     {
         switch (command.Kind)
         {
@@ -221,6 +217,7 @@ internal sealed class PostScriptWriter(TextWriter output)
             {
                 Point(command.Point);
                 Word(MoveTo);
+                start = command.Point;
                 return command.Point;
             }
 
@@ -253,7 +250,7 @@ internal sealed class PostScriptWriter(TextWriter output)
             default:
             {
                 Word("closepath");
-                return current;
+                return start;
             }
         }
     }

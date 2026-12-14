@@ -182,9 +182,9 @@ internal static class TextLinkParser
     {
         var tail = text.AsSpan(start + prefix, wordEnd - start - prefix);
         var length = tail.IndexOfAnyExcept(UriChars);
-        var end = TrimEnd(text, start, start + prefix + (length < 0 ? tail.Length : length));
+        var end = TrimEnd(text, start + prefix, start + prefix + (length < 0 ? tail.Length : length));
         var address = text.AsSpan(start, end - start);
-        if (end - start < prefix || !IsValidAddress(address, prefix))
+        if (!IsValidAddress(address, prefix))
         {
             return null;
         }
@@ -210,7 +210,7 @@ internal static class TextLinkParser
 
     /// <summary>Removes trailing punctuation and unbalanced closing brackets from an address.</summary>
     /// <param name="text">The page text.</param>
-    /// <param name="start">The address start.</param>
+    /// <param name="start">The first character after the scheme or web prefix.</param>
     /// <param name="end">The position after the address.</param>
     /// <returns>The new end.</returns>
     private static int TrimEnd(string text, int start, int end)
@@ -232,24 +232,15 @@ internal static class TextLinkParser
 
     /// <summary>Determines whether a character closes a bracket.</summary>
     /// <param name="value">The character.</param>
-    /// <returns><see langword="true"/> for <c>)</c>, <c>]</c> and <c>}</c>.</returns>
-    private static bool IsCloser(char value) => value is ')' or ']' or '}';
+    /// <returns><see langword="true"/> for <c>)</c> and <c>]</c>, the closing brackets allowed in a URI.</returns>
+    private static bool IsCloser(char value) => value is ')' or ']';
 
     /// <summary>Determines whether a closing bracket at the end of an address has an opening bracket inside it.</summary>
     /// <param name="address">The address including the closing bracket.</param>
     /// <param name="closer">The closing bracket.</param>
     /// <returns><see langword="true"/> when the opening bracket count covers the closing bracket count.</returns>
-    private static bool IsBalanced(ReadOnlySpan<char> address, char closer)
-    {
-        var opener = closer switch
-        {
-            ')' => '(',
-            ']' => '[',
-            _ => '{',
-        };
-
-        return address.Count(opener) >= address.Count(closer);
-    }
+    private static bool IsBalanced(ReadOnlySpan<char> address, char closer) =>
+        address.Count(closer == ')' ? '(' : '[') >= address.Count(closer);
 
     /// <summary>Determines whether the text after a scheme starts with a host character.</summary>
     /// <param name="body">The text after the scheme.</param>

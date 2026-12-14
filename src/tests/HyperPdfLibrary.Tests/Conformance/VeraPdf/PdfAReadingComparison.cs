@@ -9,7 +9,7 @@ using HyperPdfLibrary.Document;
 namespace HyperPdfLibrary.Tests.Conformance.VeraPdf;
 
 /// <summary>
-/// Compares HyperPdf's reading of a file with veraPDF's: the PDF/A claim against the profile veraPDF picked from it, the
+/// Compares HyperPdfLibrary's reading of a file with veraPDF's: the PDF/A claim against the profile veraPDF picked from it, the
 /// page media boxes, the document information entries and the output intents.
 /// </summary>
 internal static class PdfAReadingComparison
@@ -20,7 +20,7 @@ internal static class PdfAReadingComparison
     /// <summary>The text that starts a PDF/A profile name.</summary>
     private const string ProfilePrefix = "PDF/A-";
 
-    /// <summary>Lists where HyperPdf reads a file differently from veraPDF.</summary>
+    /// <summary>Lists where HyperPdfLibrary reads a file differently from veraPDF.</summary>
     /// <param name="path">The file.</param>
     /// <param name="job">veraPDF's result for the file, validated with the detected flavour.</param>
     /// <returns>The differences; empty when the readings agree.</returns>
@@ -84,8 +84,8 @@ internal static class PdfAReadingComparison
         }
     }
 
-    /// <summary>Compares the document information entries veraPDF read with HyperPdf's.</summary>
-    /// <param name="info">HyperPdf's document information.</param>
+    /// <summary>Compares the document information entries veraPDF read with HyperPdfLibrary's.</summary>
+    /// <param name="info">HyperPdfLibrary's document information.</param>
     /// <param name="entries">veraPDF's entries.</param>
     /// <param name="differences">Receives the differences.</param>
     private static void CompareInformation(PdfDocumentInfo info, Dictionary<string, string> entries, List<string> differences)
@@ -111,15 +111,15 @@ internal static class PdfAReadingComparison
         }
     }
 
-    /// <summary>Compares text, treating blank as missing, as HyperPdf reports it.</summary>
-    /// <param name="actual">HyperPdf's text.</param>
+    /// <summary>Compares text, treating blank as missing, as HyperPdfLibrary reports it.</summary>
+    /// <param name="actual">HyperPdfLibrary's text.</param>
     /// <param name="expected">veraPDF's text.</param>
     /// <returns><see langword="true"/> when they match.</returns>
     private static bool IsSameText(string? actual, string expected) =>
         string.IsNullOrWhiteSpace(expected) ? actual is null : string.Equals(actual?.Trim(), expected.Trim(), StringComparison.Ordinal);
 
     /// <summary>Compares a date with veraPDF's ISO 8601 text.</summary>
-    /// <param name="actual">HyperPdf's date.</param>
+    /// <param name="actual">HyperPdfLibrary's date.</param>
     /// <param name="expected">veraPDF's text.</param>
     /// <returns><see langword="true"/> when they name the same instant.</returns>
     private static bool IsSameDate(DateTimeOffset? actual, string expected) =>

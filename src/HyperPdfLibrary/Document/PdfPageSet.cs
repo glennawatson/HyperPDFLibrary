@@ -163,7 +163,7 @@ internal sealed class PdfPageSet
     {
         var entry = Entries[index];
         var dictionary = entry.Id.IsValid ? StoreReading.Resolve(_store, PdfValue.FromReference(entry.Id)).AsDictionary() : entry.Direct;
-        return new(index, entry.Id, dictionary!, Inherits[entry.InheritIndex]);
+        return new(index, entry.Id, Required.Value(dictionary), Inherits[entry.InheritIndex]);
     }
 
     /// <summary>Makes the table of made pages once.</summary>

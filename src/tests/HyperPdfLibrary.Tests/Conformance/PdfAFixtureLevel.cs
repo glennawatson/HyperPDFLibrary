@@ -31,6 +31,6 @@ internal sealed record PdfAFixtureLevel(int Part, string? Conformance)
     /// <summary>Gets the veraPDF flavour name, such as 1b or 4.</summary>
     internal string Flavour => string.Concat(Part.ToString(CultureInfo.InvariantCulture), Conformance?.ToLowerInvariant());
 
-    /// <summary>Gets the claim label HyperPdf reports, such as 1B or 4.</summary>
+    /// <summary>Gets the claim label HyperPdfLibrary reports, such as 1B or 4.</summary>
     internal string Label => string.Concat(Part.ToString(CultureInfo.InvariantCulture), Conformance);
 }

@@ -20,9 +20,6 @@ namespace HyperPdfLibrary.Editing;
 [DebuggerDisplay("PdfOutlineEditor")]
 internal sealed class PdfOutlineEditor
 {
-    /// <summary>The most entries removed or counted in one operation.</summary>
-    private const int MaxEntries = 4_000_000;
-
     /// <summary>The document being edited.</summary>
     private readonly PdfDocument _document;
 
@@ -70,17 +67,12 @@ internal sealed class PdfOutlineEditor
         RequireItem(id);
         _ = Unlink(id);
         var pending = new Stack<PdfObjectId>();
-        var seen = new HashSet<int>();
+        var seen = new HashSet<int> { id.Number };
         pending.Push(id);
         while (pending.Count > 0)
         {
             var current = pending.Pop();
-            if (!seen.Add(current.Number) || _edits.Peek(current) is not { } item)
-            {
-                continue;
-            }
-
-            for (var kid = item.GetRaw(KnownName.First).AsReference(); kid.IsValid && seen.Count < MaxEntries; kid = _edits.Peek(kid)?.GetRaw(KnownName.Next).AsReference() ?? default)
+            for (var kid = ReadLink(_edits.RequirePeek(current), KnownName.First); kid.IsValid && seen.Add(kid.Number); kid = ReadLink(_edits.RequirePeek(kid), KnownName.Next))
             {
                 pending.Push(kid);
             }
@@ -114,7 +106,7 @@ internal sealed class PdfOutlineEditor
     internal void Rename(PdfObjectId id, string title)
     {
         RequireItem(id);
-        _edits.Edit(id)!.Set(KnownName.Title, PdfValue.FromString(PdfText.Encode(title, _document.Objects.Version)));
+        _edits.RequireEdit(id).Set(KnownName.Title, PdfValue.FromString(PdfText.Encode(title, _document.Objects.Version)));
     }
 
     /// <summary>Changes where an entry leads.</summary>
@@ -124,7 +116,7 @@ internal sealed class PdfOutlineEditor
     internal void SetTarget(PdfObjectId id, PdfBookmarkTarget target)
     {
         RequireItem(id);
-        PdfActionTargetWriter.Apply(_document, _edits.Edit(id)!, target);
+        PdfActionTargetWriter.Apply(_document, _edits.RequireEdit(id), target);
     }
 
     /// <summary>Changes an entry's colour and style flags.</summary>
@@ -134,7 +126,7 @@ internal sealed class PdfOutlineEditor
     internal void SetStyle(PdfObjectId id, PdfBookmarkStyle? style)
     {
         RequireItem(id);
-        ApplyStyle(_edits.Edit(id)!, style);
+        ApplyStyle(_edits.RequireEdit(id), style);
     }
 
     /// <summary>Links an entry to the structure element it stands for.</summary>
@@ -144,7 +136,7 @@ internal sealed class PdfOutlineEditor
     internal void SetStructureElement(PdfObjectId id, PdfObjectId element)
     {
         RequireItem(id);
-        var item = _edits.Edit(id)!;
+        var item = _edits.RequireEdit(id);
         if (element.IsValid)
         {
             item.Set(KnownName.SE, PdfValue.FromReference(element));
@@ -162,7 +154,7 @@ internal sealed class PdfOutlineEditor
     internal void SetOpen(PdfObjectId id, bool open)
     {
         RequireItem(id);
-        var item = _edits.Edit(id)!;
+        var item = _edits.RequireEdit(id);
         var count = item.GetInteger(KnownName.Count);
         var total = (int)Math.Abs(count);
         if (total == 0 || (count > 0) == open)
@@ -180,10 +172,10 @@ internal sealed class PdfOutlineEditor
     internal int RepairCounts(CancellationToken cancellationToken)
     {
         var rootId = EnsureRoot();
-        var changed = 0;
-        var total = CountLevel(rootId, 0, ref changed, cancellationToken);
-        _ = WriteCount(rootId, total, true, ref changed);
-        return changed;
+        var run = new CountRun();
+        var total = CountLevel(rootId, 0, run, cancellationToken);
+        _ = WriteCount(rootId, total, true, run);
+        return run.Changed;
     }
 
     /// <summary>Writes an entry's colour and style flags.</summary>
@@ -270,8 +262,8 @@ internal sealed class PdfOutlineEditor
             total += contribution;
             if (previous.IsValid)
             {
-                _edits.Edit(previous)!.Set(KnownName.Next, PdfValue.FromReference(kid));
-                _edits.Edit(kid)!.Set(KnownName.Prev, PdfValue.FromReference(previous));
+                _edits.RequireEdit(previous).Set(KnownName.Next, PdfValue.FromReference(kid));
+                _edits.RequireEdit(kid).Set(KnownName.Prev, PdfValue.FromReference(previous));
             }
             else
             {
@@ -297,16 +289,16 @@ internal sealed class PdfOutlineEditor
     /// <param name="contribution">What the entry adds to the parent's count.</param>
     private void Insert(PdfObjectId parentId, int index, PdfObjectId id, int contribution)
     {
-        var parent = _edits.Edit(parentId)!;
-        var item = _edits.Edit(id)!;
+        var parent = _edits.RequireEdit(parentId);
+        var item = _edits.RequireEdit(id);
         item.Set(KnownName.Parent, PdfValue.FromReference(parentId));
         _ = item.Remove(KnownName.Prev);
         _ = item.Remove(KnownName.Next);
-        var hadChildren = parent.GetRaw(KnownName.First).IsReference;
+        var hadChildren = ReadLink(parent, KnownName.First).IsValid;
         FindPosition(parent, index, out var previous, out var next);
         if (previous.IsValid)
         {
-            _edits.Edit(previous)!.Set(KnownName.Next, PdfValue.FromReference(id));
+            _edits.RequireEdit(previous).Set(KnownName.Next, PdfValue.FromReference(id));
             item.Set(KnownName.Prev, PdfValue.FromReference(previous));
         }
         else
@@ -316,7 +308,7 @@ internal sealed class PdfOutlineEditor
 
         if (next.IsValid)
         {
-            _edits.Edit(next)!.Set(KnownName.Prev, PdfValue.FromReference(id));
+            _edits.RequireEdit(next).Set(KnownName.Prev, PdfValue.FromReference(id));
             item.Set(KnownName.Next, PdfValue.FromReference(next));
         }
         else
@@ -334,19 +326,30 @@ internal sealed class PdfOutlineEditor
     /// <param name="next">Receives the entry at the position, or an invalid id.</param>
     private void FindPosition(PdfDictionary parent, int index, out PdfObjectId previous, out PdfObjectId next)
     {
-        previous = default;
-        next = parent.GetRaw(KnownName.First).AsReference();
         if (index < 0)
         {
-            previous = parent.GetRaw(KnownName.Last).AsReference();
+            previous = ReadLink(parent, KnownName.Last);
             next = default;
-            return;
+            if (previous.IsValid)
+            {
+                return;
+            }
         }
 
-        for (var i = 0; i < index && next.IsValid; i++)
+        // Appending to a list without a usable /Last walks to its end.
+        previous = default;
+        next = ReadLink(parent, KnownName.First);
+        var seen = new HashSet<int>();
+        for (var steps = index < 0 ? int.MaxValue : index; steps > 0 && next.IsValid; steps--)
         {
             previous = next;
-            next = _edits.Peek(next)?.GetRaw(KnownName.Next).AsReference() ?? default;
+            _ = seen.Add(previous.Number);
+            next = ReadLink(_edits.RequirePeek(previous), KnownName.Next);
+            if (seen.Contains(next.Number))
+            {
+                // A looping list ends at the last entry not yet passed.
+                next = default;
+            }
         }
     }
 
@@ -355,10 +358,10 @@ internal sealed class PdfOutlineEditor
     /// <returns>What the entry added to its parent's count.</returns>
     private int Unlink(PdfObjectId id)
     {
-        var item = _edits.Edit(id)!;
+        var item = _edits.RequireEdit(id);
         var parentId = item.GetRaw(KnownName.Parent).AsReference();
-        var previous = item.GetRaw(KnownName.Prev).AsReference();
-        var next = item.GetRaw(KnownName.Next).AsReference();
+        var previous = ReadLink(item, KnownName.Prev);
+        var next = ReadLink(item, KnownName.Next);
         Relink(previous, KnownName.Next, next);
         Relink(next, KnownName.Prev, previous);
         if (!previous.IsValid)
@@ -384,11 +387,12 @@ internal sealed class PdfOutlineEditor
     /// <param name="target">The entry it leads to, or an invalid id for none.</param>
     private void Relink(PdfObjectId holder, KnownName key, PdfObjectId target)
     {
-        if (!holder.IsValid || _edits.Edit(holder) is not { } dictionary)
+        if (!holder.IsValid)
         {
             return;
         }
 
+        var dictionary = _edits.RequireEdit(holder);
         if (target.IsValid)
         {
             dictionary.Set(key, PdfValue.FromReference(target));
@@ -410,10 +414,13 @@ internal sealed class PdfOutlineEditor
     {
         var rootId = EnsureRoot();
         var id = start;
+
         var first = true;
-        while (id.IsValid)
+
+        // The entry was checked to be in the outline, so its parents lead to the root, where the walk ends.
+        while (true)
         {
-            var item = _edits.Edit(id)!;
+            var item = _edits.RequireEdit(id);
             var isRoot = id.Number == rootId.Number;
             var count = item.GetInteger(KnownName.Count);
             var total = (int)Math.Max(0, Math.Abs(count) + delta);
@@ -437,23 +444,32 @@ internal sealed class PdfOutlineEditor
         }
     }
 
+    /// <summary>Reads a link to another entry. A link to anything that is not an entry with a title reads as no link.</summary>
+    /// <param name="holder">The entry that holds the link.</param>
+    /// <param name="key">The link key.</param>
+    /// <returns>The entry's object, or an invalid id.</returns>
+    private PdfObjectId ReadLink(PdfDictionary holder, KnownName key)
+    {
+        var link = holder.GetRaw(key).AsReference();
+        return link.IsValid && _edits.Peek(link)?.ContainsKey(KnownName.Title) == true ? link : default;
+    }
+
     /// <summary>Counts a level again, entry by entry, and writes the counts that differ.</summary>
     /// <param name="parentId">The parent whose children are counted.</param>
     /// <param name="depth">The depth of the level.</param>
-    /// <param name="changed">Counts the entries whose count was rewritten.</param>
+    /// <param name="run">The entries counted so far, so that one reached twice is counted once.</param>
     /// <param name="cancellationToken">Cancels the work.</param>
     /// <returns>The number of entries that show below the parent when it is open.</returns>
-    private int CountLevel(PdfObjectId parentId, int depth, ref int changed, CancellationToken cancellationToken)
+    private int CountLevel(PdfObjectId parentId, int depth, CountRun run, CancellationToken cancellationToken)
     {
         var total = 0;
-        var seen = new HashSet<int>();
-        var kid = _edits.Peek(parentId)?.GetRaw(KnownName.First).AsReference() ?? default;
-        while (kid.IsValid && depth < PdfDocumentNavigation.MaxOutlineDepth && seen.Add(kid.Number))
+        var kid = ReadLink(_edits.RequirePeek(parentId), KnownName.First);
+        while (kid.IsValid && depth < PdfDocumentNavigation.MaxOutlineDepth && run.Seen.Add(kid.Number))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var below = CountLevel(kid, depth + 1, ref changed, cancellationToken);
-            total += 1 + Math.Max(0, WriteCount(kid, below, false, ref changed));
-            kid = _edits.Peek(kid)?.GetRaw(KnownName.Next).AsReference() ?? default;
+            var below = CountLevel(kid, depth + 1, run, cancellationToken);
+            total += 1 + Math.Max(0, WriteCount(kid, below, false, run));
+            kid = ReadLink(_edits.RequirePeek(kid), KnownName.Next);
         }
 
         return total;
@@ -463,18 +479,18 @@ internal sealed class PdfOutlineEditor
     /// <param name="id">The entry.</param>
     /// <param name="below">The number of entries that show below it when it is open.</param>
     /// <param name="alwaysOpen">Whether the entry is always open, as the root is.</param>
-    /// <param name="changed">Counts the entries whose count was rewritten.</param>
+    /// <param name="run">Counts the entries whose count was rewritten.</param>
     /// <returns>The count the entry has afterwards.</returns>
-    private int WriteCount(PdfObjectId id, int below, bool alwaysOpen, ref int changed)
+    private int WriteCount(PdfObjectId id, int below, bool alwaysOpen, CountRun run)
     {
-        var count = _edits.Peek(id)!.GetInteger(KnownName.Count);
+        var count = _edits.RequirePeek(id).GetInteger(KnownName.Count);
         var wanted = alwaysOpen || count > 0 ? below : -below;
         if (count == wanted)
         {
             return wanted;
         }
 
-        var copy = _edits.Edit(id)!;
+        var copy = _edits.RequireEdit(id);
         if (wanted == 0)
         {
             _ = copy.Remove(KnownName.Count);
@@ -484,7 +500,7 @@ internal sealed class PdfOutlineEditor
             copy.Set(KnownName.Count, PdfValue.FromInteger(wanted));
         }
 
-        changed++;
+        run.Changed++;
         return wanted;
     }
 
@@ -557,5 +573,15 @@ internal sealed class PdfOutlineEditor
         }
 
         return false;
+    }
+
+    /// <summary>One repair of the counts.</summary>
+    private sealed class CountRun
+    {
+        /// <summary>Gets the entries counted.</summary>
+        internal HashSet<int> Seen { get; } = [];
+
+        /// <summary>Gets or sets the number of entries whose count was rewritten.</summary>
+        internal int Changed { get; set; }
     }
 }

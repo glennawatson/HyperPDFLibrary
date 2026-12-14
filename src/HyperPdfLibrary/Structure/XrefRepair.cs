@@ -84,7 +84,7 @@ internal static class XrefRepair
     /// <param name="container">The object stream's number.</param>
     /// <param name="index">The index in the object stream.</param>
     /// <param name="containerOffset">The object stream's file offset.</param>
-    private static void AddCompressed(XrefTable table, int number, int container, int index, long containerOffset)
+    internal static void AddCompressed(XrefTable table, int number, int container, int index, long containerOffset)
     {
         if (number <= 0 || (table.GetType(number) == XrefEntryType.InFile && table.GetLocation(number) >= containerOffset))
         {
@@ -92,6 +92,69 @@ internal static class XrefRepair
         }
 
         table.Set(number, XrefEntryType.Compressed, container, index);
+    }
+
+    /// <summary>Finds where an object's stream body ends, when the object is a stream.</summary>
+    /// <param name="file">The file.</param>
+    /// <param name="from">The offset after the object's <c>obj</c> keyword.</param>
+    /// <returns>The offset after <c>endstream</c>, or <paramref name="from"/> when the object has no stream.</returns>
+    internal static long SkipStreamBody(PdfByteSource file, long from)
+    {
+        // The dictionary ends before the next "obj", which is at the latest this object's "endobj".
+        var next = PdfByteSearch.IndexOf(file, ObjKeyword, from);
+        var keyword = FindStreamKeyword(file, from, next < 0 ? file.Length : next);
+        if (keyword < 0)
+        {
+            return from;
+        }
+
+        var bodyStart = SkipLineEnd(file, keyword + StreamKeyword.Length);
+        var end = FindStreamEnd(file, bodyStart, ReadDirectLength(file, from, keyword));
+        return end < 0 ? from : end;
+    }
+
+    /// <summary>Reads a direct integer /Length from a stream dictionary.</summary>
+    /// <param name="file">The file.</param>
+    /// <param name="from">The start of the dictionary.</param>
+    /// <param name="end">The end of the dictionary.</param>
+    /// <returns>The length, or -1 when it is missing, an indirect reference, or the dictionary is too large to read.</returns>
+    internal static long ReadDirectLength(PdfByteSource file, long from, long end)
+    {
+        if (end - from > PdfLimits.MaxObjectWindow)
+        {
+            return -1;
+        }
+
+        using var window = file.Lease(from, (int)(end - from));
+        return ReadDirectLength(window.Span);
+    }
+
+    /// <summary>Reads "number generation" backwards from the end of a window that ends at an <c>obj</c> keyword.</summary>
+    /// <param name="data">The bytes before the keyword.</param>
+    /// <param name="atFileStart">Whether the window starts at the start of the file, which ends a token.</param>
+    /// <param name="number">The object number.</param>
+    /// <param name="generation">The generation.</param>
+    /// <param name="start">The offset of the object number in the window.</param>
+    /// <returns><see langword="true"/> when a header precedes the keyword.</returns>
+    internal static bool TryReadHeaderBackwards(ReadOnlySpan<byte> data, bool atFileStart, out int number, out int generation, out int start)
+    {
+        number = 0;
+        start = 0;
+        var at = SkipSpaceBackwards(data, data.Length - 1);
+        if (!TryReadNumberBackwards(data, ref at, out generation))
+        {
+            return false;
+        }
+
+        var afterNumber = at;
+        at = SkipSpaceBackwards(data, at);
+        if (at == afterNumber || !TryReadNumberBackwards(data, ref at, out number) || number == 0)
+        {
+            return false;
+        }
+
+        start = at + 1;
+        return at < 0 ? atFileStart : PdfCharacters.EndsToken(data[at]);
     }
 
     /// <summary>Indexes every object header, skipping stream bodies so text inside them is not mistaken for objects.</summary>
@@ -137,25 +200,6 @@ internal static class XrefRepair
         var found = TryReadHeaderBackwards(window.Span, windowStart == 0, out number, out generation, out var relative);
         start = windowStart + relative;
         return found;
-    }
-
-    /// <summary>Finds where an object's stream body ends, when the object is a stream.</summary>
-    /// <param name="file">The file.</param>
-    /// <param name="from">The offset after the object's <c>obj</c> keyword.</param>
-    /// <returns>The offset after <c>endstream</c>, or <paramref name="from"/> when the object has no stream.</returns>
-    private static long SkipStreamBody(PdfByteSource file, long from)
-    {
-        // The dictionary ends before the next "obj", which is at the latest this object's "endobj".
-        var next = PdfByteSearch.IndexOf(file, ObjKeyword, from);
-        var keyword = FindStreamKeyword(file, from, next < 0 ? file.Length : next);
-        if (keyword < 0)
-        {
-            return from;
-        }
-
-        var bodyStart = SkipLineEnd(file, keyword + StreamKeyword.Length);
-        var end = FindStreamEnd(file, bodyStart, ReadDirectLength(file, from, keyword));
-        return end < 0 ? from : end;
     }
 
     /// <summary>Finds the <c>stream</c> keyword that follows a dictionary.</summary>
@@ -213,7 +257,7 @@ internal static class XrefRepair
     /// <returns>The offset after <c>endstream</c>, or -1 when there is none.</returns>
     private static long FindStreamEnd(PdfByteSource file, long bodyStart, long length)
     {
-        if (length >= 0 && bodyStart + length <= file.Length)
+        if (length >= 0 && length <= file.Length - bodyStart)
         {
             var at = PdfByteSearch.SkipAny(file, bodyStart + length, PdfCharacters.Whitespace);
             if (PdfByteSearch.StartsWith(file, at, PdfKeywords.EndStream))
@@ -226,102 +270,39 @@ internal static class XrefRepair
         return found < 0 ? -1 : found + PdfKeywords.EndStream.Length;
     }
 
-    /// <summary>Reads a direct integer /Length from a stream dictionary.</summary>
-    /// <param name="file">The file.</param>
-    /// <param name="from">The start of the dictionary.</param>
-    /// <param name="end">The end of the dictionary.</param>
-    /// <returns>The length, or -1 when it is missing, an indirect reference, or the dictionary is too large to read.</returns>
-    private static long ReadDirectLength(PdfByteSource file, long from, long end)
-    {
-        if (end - from > PdfLimits.MaxObjectWindow)
-        {
-            return -1;
-        }
-
-        using var window = file.Lease(from, (int)(end - from));
-        return ReadDirectLength(window.Span);
-    }
-
     /// <summary>Reads a direct integer /Length from a stream dictionary's bytes.</summary>
     /// <param name="dictionary">The dictionary's bytes.</param>
     /// <returns>The length, or -1 when it is missing or an indirect reference.</returns>
     private static long ReadDirectLength(ReadOnlySpan<byte> dictionary)
     {
-        var offset = 0;
-        while (offset < dictionary.Length)
+        var lexer = new PdfLexer(dictionary);
+        var depth = 0;
+        for (var kind = lexer.Next(); kind != PdfTokenKind.EndOfData; kind = lexer.Next())
         {
-            var found = dictionary[offset..].IndexOf("/Length"u8);
-            if (found < 0)
+            if (kind is PdfTokenKind.DictionaryStart or PdfTokenKind.ArrayStart)
             {
-                return -1;
+                depth++;
             }
-
-            var at = offset + found + "/Length"u8.Length;
-            if (at < dictionary.Length && (PdfCharacters.IsWhitespace(dictionary[at]) || dictionary[at] is >= (byte)'0' and <= (byte)'9'))
+            else if (kind is PdfTokenKind.DictionaryEnd or PdfTokenKind.ArrayEnd)
             {
-                return ParseDirectInteger(dictionary[at..]);
+                depth--;
             }
-
-            offset = at;
+            else if (depth == 1 && kind == PdfTokenKind.Name && lexer.Lexeme.SequenceEqual("Length"u8) && lexer.Peek() == PdfTokenKind.Number)
+            {
+                return ReadLengthNumber(ref lexer);
+            }
         }
 
         return -1;
     }
 
-    /// <summary>Parses an integer that is not the start of "n g R".</summary>
-    /// <param name="text">The bytes after the key.</param>
-    /// <returns>The integer, or -1.</returns>
-    private static long ParseDirectInteger(ReadOnlySpan<byte> text)
+    /// <summary>Reads an entire nonnegative integer token and rules out the start of an indirect reference.</summary>
+    /// <param name="lexer">The lexer just before the number.</param>
+    /// <returns>The direct length, or -1 when it cannot locate the data boundary.</returns>
+    private static long ReadLengthNumber(ref PdfLexer lexer)
     {
-        var start = text.IndexOfAnyExcept(PdfCharacters.Whitespace);
-        if (start < 0)
-        {
-            return -1;
-        }
-
-        var digits = text[start..];
-        var length = digits.IndexOfAnyExceptInRange((byte)'0', (byte)'9');
-        if (length < 0)
-        {
-            length = digits.Length;
-        }
-
-        if (length == 0 || length > MaxDigits)
-        {
-            return -1;
-        }
-
-        var rest = digits[length..];
-        var next = rest.IndexOfAnyExcept(PdfCharacters.Whitespace);
-        return next >= 0 && rest[next] is >= (byte)'0' and <= (byte)'9' ? -1 : long.Parse(digits[..length], NumberStyles.None, CultureInfo.InvariantCulture);
-    }
-
-    /// <summary>Reads "number generation" backwards from the end of a window that ends at an <c>obj</c> keyword.</summary>
-    /// <param name="data">The bytes before the keyword.</param>
-    /// <param name="atFileStart">Whether the window starts at the start of the file, which ends a token.</param>
-    /// <param name="number">The object number.</param>
-    /// <param name="generation">The generation.</param>
-    /// <param name="start">The offset of the object number in the window.</param>
-    /// <returns><see langword="true"/> when a header precedes the keyword.</returns>
-    private static bool TryReadHeaderBackwards(ReadOnlySpan<byte> data, bool atFileStart, out int number, out int generation, out int start)
-    {
-        number = 0;
-        start = 0;
-        var at = SkipSpaceBackwards(data, data.Length - 1);
-        if (!TryReadNumberBackwards(data, ref at, out generation))
-        {
-            return false;
-        }
-
-        var afterNumber = at;
-        at = SkipSpaceBackwards(data, at);
-        if (at == afterNumber || !TryReadNumberBackwards(data, ref at, out number) || number == 0)
-        {
-            return false;
-        }
-
-        start = at + 1;
-        return at < 0 ? atFileStart : PdfCharacters.EndsToken(data[at]);
+        _ = lexer.Next();
+        return long.TryParse(lexer.Lexeme, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var length) && length >= 0 && lexer.Peek() != PdfTokenKind.Number ? length : -1;
     }
 
     /// <summary>Moves backwards over white space.</summary>

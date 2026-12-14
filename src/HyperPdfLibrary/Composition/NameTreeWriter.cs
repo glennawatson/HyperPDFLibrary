@@ -34,15 +34,15 @@ internal static class NameTreeWriter
         }
 
         entries.Sort(static (a, b) => a.Key.AsSpan().SequenceCompareTo(b.Key));
+        if (entries.Count <= LeafNames)
+        {
+            return WriteLeaf(builder, entries, 0, entries.Count, destinations, pageIds);
+        }
+
         var leaves = new List<PdfObjectId>();
         for (var start = 0; start < entries.Count; start += LeafNames)
         {
             leaves.Add(WriteLeaf(builder, entries, start, Math.Min(LeafNames, entries.Count - start), destinations, pageIds));
-        }
-
-        if (leaves.Count == 1)
-        {
-            return leaves[0];
         }
 
         var kids = new PdfArray(builder.Owner, leaves.Count);
@@ -82,10 +82,16 @@ internal static class NameTreeWriter
 
         var leaf = new PdfDictionary(builder.Owner, NodeEntries + 1);
         leaf.Set(KnownName.Names, PdfValue.FromArray(names));
-        var limits = new PdfArray(builder.Owner, NodeEntries);
-        limits.Add(PdfValue.FromString(entries[start].Key));
-        limits.Add(PdfValue.FromString(entries[start + count - 1].Key));
-        leaf.Set(KnownName.Limits, PdfValue.FromArray(limits));
+
+        // Limits describe a child's key range to its parent. The root has no parent.
+        if (count < entries.Count)
+        {
+            var limits = new PdfArray(builder.Owner, NodeEntries);
+            limits.Add(PdfValue.FromString(entries[start].Key));
+            limits.Add(PdfValue.FromString(entries[start + count - 1].Key));
+            leaf.Set(KnownName.Limits, PdfValue.FromArray(limits));
+        }
+
         return builder.Add(PdfValue.FromDictionary(leaf));
     }
 }

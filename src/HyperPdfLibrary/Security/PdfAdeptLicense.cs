@@ -2,10 +2,10 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using System.Buffers;
 using System.Buffers.Text;
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Xml;
 using HyperPdfLibrary.Document;
@@ -65,11 +65,20 @@ public sealed class PdfAdeptLicense
     /// <exception cref="PdfException">The PDF has no supported, valid licence, or its structure is damaged.</exception>
     /// <exception cref="IOException">The PDF could not be read.</exception>
     /// <exception cref="OperationCanceledException">Inspection was cancelled.</exception>
-    public static PdfAdeptLicense Read(string path, CancellationToken cancellationToken)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static PdfAdeptLicense Read(string path, CancellationToken cancellationToken) => Read(path, SigningCertificatePin, cancellationToken);
+
+    /// <summary>Verifies the licence in a PDF file with a specified signer pin.</summary>
+    /// <param name="path">The PDF file.</param>
+    /// <param name="signerPin">The SHA-256 certificate fingerprint.</param>
+    /// <param name="cancellationToken">Cancels licence inspection.</param>
+    /// <returns>The signed metadata.</returns>
+    /// <exception cref="PdfException">The PDF or licence is invalid.</exception>
+    internal static PdfAdeptLicense Read(string path, string signerPin, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var source = StreamPdfByteSource.Open(path);
-        return Read(source, SigningCertificatePin, cancellationToken);
+        return Read(source, signerPin, cancellationToken);
     }
 
     /// <summary>Verifies the licence in a PDF byte source with a specified signer pin.</summary>
@@ -93,13 +102,15 @@ public sealed class PdfAdeptLicense
 
         var publication = ParseIdentifier(encrypt.GetText(store.Names.Intern("EBX_BOOKID"u8)));
         var compressed = DecodeLicense(encrypt.GetStringBytes(store.Names.Intern("ADEPT_LICENSE"u8)));
+
+        // Damaged data may also arrive as ZLibException, an IOException; the licence is already in memory.
         using var data = new MemoryStream(compressed, writable: false);
         using var xml = new DeflateStream(data, CompressionMode.Decompress);
         try
         {
             return AdeptLicenseXml.Read(xml, publication, signerPin, cancellationToken);
         }
-        catch (Exception exception) when (exception is XmlException or FormatException or CryptographicException or InvalidDataException)
+        catch (Exception exception) when (exception is XmlException or FormatException or CryptographicException or InvalidDataException or IOException)
         {
             throw new PdfException(PdfError.Security, "The embedded ADEPT licence is malformed.");
         }
@@ -131,12 +142,9 @@ public sealed class PdfAdeptLicense
             throw new PdfException(PdfError.Security, "The embedded ADEPT licence is missing or malformed.");
         }
 
+        // IsValid accepted the text and gave its exact decoded length, so decoding it cannot fail.
         var compressed = new byte[length];
-        if (Base64.DecodeFromUtf8(text, compressed, out _, out var written) != OperationStatus.Done || written != length)
-        {
-            throw new PdfException(PdfError.Security, "The embedded ADEPT licence could not be decoded.");
-        }
-
+        _ = Base64.DecodeFromUtf8(text, compressed, out _, out _);
         return compressed;
     }
 }

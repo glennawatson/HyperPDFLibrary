@@ -55,8 +55,8 @@ public static partial class PdfAnnotations
     /// <summary>The bytes a formatted date can take; at least <see cref="PdfDate.MaxFormattedLength"/>.</summary>
     private const int DateBytes = 32;
 
-    /// <summary>The characters a number stored as text can take.</summary>
-    private const int NumberChars = 32;
+    /// <summary>Room for a sign, all 39 integer digits of a finite float, a decimal point and three fractional digits.</summary>
+    private const int NumberChars = 44;
 
     /// <summary>The size of a UTF-16 code unit in bytes.</summary>
     private const int Utf16Size = 2;
@@ -309,11 +309,17 @@ public static partial class PdfAnnotations
     /// <param name="key">The key.</param>
     /// <param name="number">The number.</param>
     /// <exception cref="ArgumentNullException"><paramref name="annotation"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="number"/> is not finite.</exception>
     public static void SetNumberText(PdfDictionary annotation, PdfName key, float number)
     {
         ArgumentNullException.ThrowIfNull(annotation);
+        if (!float.IsFinite(number))
+        {
+            throw new ArgumentOutOfRangeException(nameof(number), number, "The annotation number must be finite.");
+        }
+
         Span<byte> buffer = stackalloc byte[NumberChars];
-        _ = number.TryFormat(buffer, out var written, NumberTextFormat, CultureInfo.InvariantCulture);
+        _ = ((double)number).TryFormat(buffer, out var written, NumberTextFormat, CultureInfo.InvariantCulture);
         annotation.Set(key, PdfValue.FromString(buffer[..written].ToArray()));
     }
 
@@ -331,9 +337,11 @@ public static partial class PdfAnnotations
             return value.AsSingle();
         }
 
-        Span<char> chars = stackalloc char[NumberChars];
-        var length = DecodeAscii(value.AsStringBytes(), chars);
-        return float.TryParse(chars[..length], NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : 0;
+        var bytes = value.AsStringBytes();
+        var parsed = bytes.StartsWith(Utf16Mark)
+            ? float.TryParse(PdfText.Decode(bytes), NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+            : float.TryParse(bytes.StartsWith(Utf8Mark) ? bytes[Utf8Mark.Length..] : bytes, NumberStyles.Float, CultureInfo.InvariantCulture, out number);
+        return parsed && float.IsFinite(number) ? number : 0;
     }
 
     /// <summary>Makes one colour component, rounded up at the sixth decimal.</summary>
@@ -401,25 +409,5 @@ public static partial class PdfAnnotations
         }
 
         return true;
-    }
-
-    /// <summary>Decodes the ASCII characters of a short text string, PDFDocEncoding or UTF-16.</summary>
-    /// <param name="bytes">The string's bytes.</param>
-    /// <param name="destination">The characters.</param>
-    /// <returns>The number of characters written.</returns>
-    private static int DecodeAscii(ReadOnlySpan<byte> bytes, Span<char> destination)
-    {
-        bytes = bytes.StartsWith(Utf8Mark) ? bytes[Utf8Mark.Length..] : bytes;
-        var utf16 = bytes.StartsWith(Utf16Mark);
-        var source = utf16 ? bytes[Utf16Mark.Length..] : bytes;
-        var step = utf16 ? Utf16Size : 1;
-        var count = 0;
-        for (var at = utf16 ? 1 : 0; at < source.Length && count < destination.Length; at += step)
-        {
-            destination[count] = (char)source[at];
-            count++;
-        }
-
-        return count;
     }
 }

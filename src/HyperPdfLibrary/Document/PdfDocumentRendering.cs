@@ -4,6 +4,7 @@
 
 using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Graphics.Colors;
+using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Rendering;
 
 namespace HyperPdfLibrary.Document;
@@ -22,7 +23,7 @@ public static class PdfDocumentRendering
         }
 
         _ = Interlocked.CompareExchange(ref document.State.RenderCache, new(document), null);
-        return Volatile.Read(ref document.State.RenderCache)!;
+        return Required.Value(Volatile.Read(ref document.State.RenderCache));
     }
 
     /// <summary>Gets the normal render cache shared by renderers with equal image and drawing settings.</summary>
@@ -83,14 +84,19 @@ public static class PdfDocumentRendering
     /// <param name="document">The document.</param>
     internal static void RefreshFontData(PdfDocument document)
     {
-        var generation = document.DrawingServices.FontResourceGeneration;
-        if (Volatile.Read(ref document.State.FontDataGeneration) == generation)
+        if (Volatile.Read(ref document.State.FontDataGeneration) != document.DrawingServices.FontResourceGeneration)
         {
-            return;
+            RefreshChangedFontData(document);
         }
+    }
 
+    /// <summary>Rechecks the current font generation while holding the cache lock before invalidating recorded content.</summary>
+    /// <param name="document">The document whose drawing services reported a change.</param>
+    internal static void RefreshChangedFontData(PdfDocument document)
+    {
         lock (document.State.RenderersGate)
         {
+            var generation = document.DrawingServices.FontResourceGeneration;
             if (document.State.FontDataGeneration == generation)
             {
                 return;

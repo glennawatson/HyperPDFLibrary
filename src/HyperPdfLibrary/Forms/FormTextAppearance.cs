@@ -338,7 +338,7 @@ internal static class FormTextAppearance
         var lineHeight = (font.Ascent - font.Descent) / GlyphUnits;
         var size = Math.Clamp(frame.PaddedHeight / lineHeight, MinimumFitSize, MaximumFitSize);
         var width = codes.Measure(0, codes.Length) * size / GlyphUnits;
-        return !comb && width > frame.PaddedWidth && width > 0 ? Math.Max(MinimumFitSize, size * frame.PaddedWidth / width) : size;
+        return !comb && width > Math.Max(0, frame.PaddedWidth) ? Math.Max(MinimumFitSize, size * frame.PaddedWidth / width) : size;
     }
 
     /// <summary>Wraps multi-line text, shrinking automatically sized text until it fits the height.</summary>

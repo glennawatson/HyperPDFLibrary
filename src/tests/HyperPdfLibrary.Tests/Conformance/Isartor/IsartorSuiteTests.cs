@@ -9,7 +9,7 @@ using HyperPdfLibrary.Tests.Conformance.VeraPdf;
 namespace HyperPdfLibrary.Tests.Conformance.Isartor;
 
 /// <summary>
-/// Runs HyperPdf's PDF/A-1b validator over the Isartor test suite from the PDF Association and records, for each file,
+/// Runs HyperPdfLibrary's PDF/A-1b validator over the Isartor test suite from the PDF Association and records, for each file,
 /// whether the validator reports the violation the file was built to contain. The suite is not part of this repository
 /// and is used only to check PDF validation software, as its terms of use allow. Without the files the test skips.
 /// </summary>

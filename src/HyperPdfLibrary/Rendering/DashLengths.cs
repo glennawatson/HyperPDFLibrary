@@ -39,7 +39,11 @@ internal struct DashLengths : IEquatable<DashLengths>
     public override readonly int GetHashCode()
     {
         var hash = default(HashCode);
-        hash.AddBytes(System.Runtime.InteropServices.MemoryMarshal.AsBytes((ReadOnlySpan<float>)this));
+        foreach (var length in (ReadOnlySpan<float>)this)
+        {
+            hash.Add(length);
+        }
+
         return hash.ToHashCode();
     }
 

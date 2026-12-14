@@ -22,7 +22,13 @@ internal static class PdfDestinationWriter
         ArgumentOutOfRangeException.ThrowIfNegative(destination.PageIndex);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(destination.PageIndex, document.PageCount);
         var array = new PdfArray(document.Objects);
-        array.Add(PdfValue.FromReference(PdfDocumentPages.GetPage(document, destination.PageIndex).Id));
+        var page = PdfDocumentPages.GetPage(document, destination.PageIndex);
+        if (!page.Id.IsValid)
+        {
+            throw new ArgumentException("A destination needs an indirect page.", nameof(destination));
+        }
+
+        array.Add(PdfValue.FromReference(page.Id));
         switch (destination.Fit)
         {
             case PdfDestinationFit.Xyz:
@@ -67,10 +73,15 @@ internal static class PdfDestinationWriter
                     break;
                 }
 
-            default:
+            case PdfDestinationFit.FitBoundsHeight:
                 {
                     Add(array, KnownName.FitBV, destination.Left);
                     break;
+                }
+
+            default:
+                {
+                    throw new ArgumentOutOfRangeException(nameof(destination), "Unknown destination fit.");
                 }
         }
 
@@ -93,11 +104,17 @@ internal static class PdfDestinationWriter
     /// <param name="array">The destination array.</param>
     /// <param name="fit">The fit name.</param>
     /// <param name="numbers">The numbers that follow it; a missing one is written as null.</param>
+    /// <exception cref="ArgumentOutOfRangeException">A coordinate is not finite.</exception>
     private static void Add(PdfArray array, KnownName fit, params ReadOnlySpan<float?> numbers)
     {
         array.Add(PdfValue.FromName(fit));
         foreach (var number in numbers)
         {
+            if (number is { } coordinate && !float.IsFinite(coordinate))
+            {
+                throw new ArgumentOutOfRangeException(nameof(numbers), "A destination coordinate must be finite.");
+            }
+
             array.Add(number is { } value ? PdfValue.FromReal(value) : default);
         }
     }

@@ -14,7 +14,7 @@ using System.Text;
 using System.Text.Json;
 using System.Xml;
 
-namespace HyperPdf.Scripts;
+namespace HyperPdfLibrary.Tools;
 
 /// <summary>
 /// Installs the veraPDF command-line validator that the PDF/A output tests run as a separate process. veraPDF is

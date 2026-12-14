@@ -44,7 +44,7 @@ internal static class PdfASeparationChecks
             return;
         }
 
-        var array = space.Value.AsArray()!;
+        var array = space.Value.RequireArray();
         var alternate = PdfAColourSpaceParsing.Parse(state, array.GetRaw(AlternateIndex), space.Resources, space.WasDefault);
         if (StoreReading.Resolve(state.Store, array.GetRaw(NamesIndex)).TryGetName(out var name))
         {
@@ -64,7 +64,7 @@ internal static class PdfASeparationChecks
             return;
         }
 
-        var array = space.Value.AsArray()!;
+        var array = space.Value.RequireArray();
         var names = StoreReading.Resolve(state.Store, array.GetRaw(NamesIndex)).AsArray();
         var attributes = StoreReading.Resolve(state.Store, array.GetRaw(AttributesIndex)).AsDictionary();
         CheckColourants(state, names, attributes);
@@ -181,7 +181,7 @@ internal static class PdfASeparationChecks
             return false;
         }
 
-        var tint = space.Value.AsArray()!.GetRaw(TintIndex);
+        var tint = space.Value.RequireArray().GetRaw(TintIndex);
         foreach (var other in seen)
         {
             if (Matches(state, other, alternate, tint))
@@ -204,7 +204,7 @@ internal static class PdfASeparationChecks
     /// <returns><see langword="true"/> when both are equivalent.</returns>
     private static bool Matches(PdfAColourState state, in PdfAColourSpace other, PdfAColourSpace? alternate, PdfValue tint)
     {
-        var otherArray = other.Value.AsArray()!;
+        var otherArray = other.Value.RequireArray();
         var otherAlternate = PdfAColourSpaceParsing.Parse(state, otherArray.GetRaw(AlternateIndex), other.Resources, other.WasDefault);
         return PdfAEquivalence.AreEquivalent(state, otherAlternate?.Value ?? default, alternate?.Value ?? default)
             && PdfAEquivalence.AreEquivalent(state, otherArray.GetRaw(TintIndex), tint);

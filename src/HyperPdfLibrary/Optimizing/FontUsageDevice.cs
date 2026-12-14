@@ -73,7 +73,7 @@ internal sealed class FontUsageDevice : ITextObjectDevice, IDisposable
     {
         if (ReferenceEquals(glyph.Font, _lastFont))
         {
-            _ = _lastCodes!.Add(glyph.Code);
+            _ = Required.Value(_lastCodes).Add(glyph.Code);
             return;
         }
 

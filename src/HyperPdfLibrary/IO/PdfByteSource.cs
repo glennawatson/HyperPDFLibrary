@@ -94,7 +94,7 @@ public abstract class PdfByteSource : IDisposable
     {
         ArgumentOutOfRangeException.ThrowIfNegative(offset);
         ArgumentOutOfRangeException.ThrowIfNegative(length);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(offset + length, Length, nameof(length));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((long)length, Length - offset, nameof(length));
         return length == 0 ? default : LeaseCore(offset, length);
     }
 

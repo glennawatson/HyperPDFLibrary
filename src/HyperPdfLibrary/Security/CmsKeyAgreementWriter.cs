@@ -7,6 +7,7 @@ using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using HyperPdfLibrary.Compat;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Security;
 
@@ -45,15 +46,10 @@ internal static class CmsKeyAgreementWriter
         using var recipientKey = certificate.GetECDiffieHellmanPublicKey() ?? throw Unusable(certificate, "has no elliptic curve public key");
         using var peer = recipientKey.PublicKey;
         var recipient = recipientKey.ExportParameters(false);
-        var curveOid = recipient.Curve.Oid?.Value;
-        if (curveOid is null || !recipient.Curve.IsNamed)
-        {
-            throw Unusable(certificate, "uses a curve that is not a named curve");
-        }
-
+        var curveOid = RequireNamedCurve(recipient.Curve, certificate);
         using var ephemeral = ECDiffieHellman.Create(recipient.Curve);
         var point = EncodePoint(ephemeral.ExportParameters(false).Q);
-        var scheme = SchemeFor(recipient.Q.X!.Length * ByteBits);
+        var scheme = SchemeFor(Required.Value(recipient.Q.X).Length * ByteBits);
         var wrapAlgorithm = EncodeWrapAlgorithm();
         var wrapped = Wrap(ephemeral, peer, scheme, wrapAlgorithm, contentKey);
         using (writer.PushSequence(CmsDer.Constructed1))
@@ -75,6 +71,14 @@ internal static class CmsKeyAgreementWriter
         }
     }
 
+    /// <summary>Gets the OID of a named curve.</summary>
+    /// <param name="curve">The recipient key's curve.</param>
+    /// <param name="certificate">The recipient's certificate, for the message.</param>
+    /// <returns>The curve's dotted OID.</returns>
+    /// <exception cref="PdfException">The curve is not a named curve.</exception>
+    internal static string RequireNamedCurve(ECCurve curve, X509Certificate2 certificate) =>
+        curve is { IsNamed: true, Oid.Value: { } value } ? value : throw Unusable(certificate, "uses a curve that is not a named curve");
+
     /// <summary>Picks the key derivation scheme by the curve size: SHA-256 up to 256 bits, SHA-384 up to 384 and SHA-512 above.</summary>
     /// <param name="curveBits">The curve's field size rounded up to whole bytes, in bits.</param>
     /// <returns>The scheme.</returns>
@@ -90,8 +94,8 @@ internal static class CmsKeyAgreementWriter
     /// <returns>The encoded point.</returns>
     private static byte[] EncodePoint(ECPoint point)
     {
-        var x = point.X!;
-        var y = point.Y!;
+        var x = Required.Value(point.X);
+        var y = Required.Value(point.Y);
         var encoded = new byte[1 + x.Length + y.Length];
         encoded[0] = UncompressedPoint;
         x.CopyTo(encoded, 1);

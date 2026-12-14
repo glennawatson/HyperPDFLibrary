@@ -33,7 +33,7 @@ internal readonly record struct PixelRect(int Left, int Top, int Right, int Bott
     /// <param name="bottom">The bottom edge.</param>
     /// <returns>The pixels, empty when an edge is not a number.</returns>
     internal static PixelRect Around(float left, float top, float right, float bottom) =>
-        float.IsFinite(left + top + right + bottom)
+        double.IsFinite((double)left + top + right + bottom)
             ? new(ToPixel(MathF.Floor(left)), ToPixel(MathF.Floor(top)), ToPixel(MathF.Ceiling(right)), ToPixel(MathF.Ceiling(bottom)))
             : default;
 

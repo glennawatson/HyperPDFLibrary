@@ -37,7 +37,18 @@ internal static class PdfAConversionMetadata
         }
 
         var properties = Merge(info, xmp);
-        if (PdfAConversionXmp.Write(properties, session.Level) is not { } packet)
+        Install(session, PdfAConversionXmp.Write(properties, session.Level), info, infoRef, xmp);
+    }
+
+    /// <summary>Updates the document information and metadata together, leaving both untouched if packet generation failed.</summary>
+    /// <param name="session">The conversion.</param>
+    /// <param name="packet">The generated packet, or null if generation failed.</param>
+    /// <param name="info">The cleaned document information.</param>
+    /// <param name="infoRef">The original information entry.</param>
+    /// <param name="xmp">The original metadata.</param>
+    internal static void Install(PdfAConversionSession session, byte[]? packet, PdfDictionary? info, PdfValue infoRef, XmpMetadata? xmp)
+    {
+        if (packet is null)
         {
             session.Refuse("The XMP metadata could not be written.", PdfARule.CatalogXmpIdentification);
             return;
@@ -52,8 +63,63 @@ internal static class PdfAConversionMetadata
         }
         else if (info is not null)
         {
-            PutInfo(store, infoRef, info);
+            PutInfo(session.Store, infoRef, info);
         }
+    }
+
+    /// <summary>Recognises metadata properties retained by conversion.</summary>
+    /// <param name="key">The namespace-qualified property key.</param>
+    /// <returns>Whether conversion retains the property.</returns>
+    internal static bool IsKeptProperty(ReadOnlySpan<char> key)
+    {
+        if (key.IsEmpty || key[0] != '{')
+        {
+            return false;
+        }
+
+        var end = key.IndexOf('}');
+        if (end < 0)
+        {
+            return false;
+        }
+
+        var space = key[1..end];
+        var name = key[(end + 1)..];
+        if (space.SequenceEqual(XmpMetadata.DublinCoreNamespace))
+        {
+            return IsKeptDublinCore(name);
+        }
+
+        if (space.SequenceEqual(XmpMetadata.PdfNamespace))
+        {
+            return IsKeptPdf(name);
+        }
+
+        if (space.SequenceEqual(XmpMetadata.XmpNamespace))
+        {
+            return IsKeptXmp(name);
+        }
+
+        if (space.SequenceEqual(XmpMetadata.PdfAIdNamespace))
+        {
+            return IsKeptPdfAId(name);
+        }
+
+        if (space.SequenceEqual(XmpMetadata.PdfUaIdNamespace))
+        {
+            return IsKeptPdfUaId(name);
+        }
+
+        return false;
+    }
+
+    /// <summary>Reads /Trapped as XMP spells it.</summary>
+    /// <param name="info">The /Info dictionary.</param>
+    /// <returns>True, False or Unknown, or <see langword="null"/>.</returns>
+    internal static string? TrappedText(PdfDictionary info)
+    {
+        var value = info.Get(KnownName.Trapped);
+        return info.Owner?.Names.GetString(value.AsName()) is ("True" or "False" or "Unknown") and var name ? name : null;
     }
 
     /// <summary>Removes /Info entries XMP cannot match and writes dates in one form, so /Info and XMP agree.</summary>
@@ -69,6 +135,14 @@ internal static class PdfAConversionMetadata
 
         CleanDate(session, info, KnownName.CreationDate);
         CleanDate(session, info, KnownName.ModDate);
+        var trapped = info.Get(KnownName.Trapped);
+        if (trapped.Kind == PdfKind.Boolean)
+        {
+            // ISO 32000 Table 349 requires a name in /Info, although some writers use a boolean instead.
+            info.Set(KnownName.Trapped, PdfValue.FromName(session.Store.Names.Intern(trapped.AsBoolean() ? "True"u8 : "False"u8)));
+            return;
+        }
+
         if (!info.ContainsKey(KnownName.Trapped) || TrappedText(info) is not null)
         {
             return;
@@ -126,20 +200,6 @@ internal static class PdfAConversionMetadata
         info.Set(key, PdfValue.FromString(buffer[..length].ToArray()));
     }
 
-    /// <summary>Reads /Trapped as XMP spells it.</summary>
-    /// <param name="info">The /Info dictionary.</param>
-    /// <returns>True, False or Unknown, or <see langword="null"/>.</returns>
-    private static string? TrappedText(PdfDictionary info)
-    {
-        var value = info.Get(KnownName.Trapped);
-        if (value.Kind == PdfKind.Boolean)
-        {
-            return value.AsBoolean() ? "True" : "False";
-        }
-
-        return info.Owner?.Names.GetString(value.AsName()) is ("True" or "False" or "Unknown") and var name ? name : null;
-    }
-
     /// <summary>Takes each property from /Info, else from the old XMP.</summary>
     /// <param name="info">The cleaned /Info, or <see langword="null"/>.</param>
     /// <param name="xmp">The old XMP, or <see langword="null"/>.</param>
@@ -176,7 +236,7 @@ internal static class PdfAConversionMetadata
     /// <param name="fallback">The XMP value.</param>
     /// <returns>The value.</returns>
     private static DateTimeOffset? PickDate(PdfDictionary info, KnownName key, DateTimeOffset? fallback) =>
-        info.ContainsKey(key) ? PdfDate.Parse(info.GetStringBytes(key)) ?? fallback : fallback;
+        PdfDate.Parse(info.GetStringBytes(key)) ?? fallback;
 
     /// <summary>Puts the packet in the catalog's metadata stream, unfiltered.</summary>
     /// <param name="session">The conversion.</param>
@@ -265,52 +325,6 @@ internal static class PdfAConversionMetadata
         {
             store.Trailer.Set(KnownName.Info, PdfValue.FromReference(StoreEditing.Add(store, PdfValue.FromDictionary(info))));
         }
-    }
-
-    /// <summary>Recognises metadata properties retained by conversion.</summary>
-    /// <param name="key">The namespace-qualified property key.</param>
-    /// <returns>Whether conversion retains the property.</returns>
-    private static bool IsKeptProperty(ReadOnlySpan<char> key)
-    {
-        if (key.IsEmpty || key[0] != '{')
-        {
-            return false;
-        }
-
-        var end = key.IndexOf('}');
-        if (end < 0)
-        {
-            return false;
-        }
-
-        var space = key[1..end];
-        var name = key[(end + 1)..];
-        if (space.SequenceEqual(XmpMetadata.DublinCoreNamespace))
-        {
-            return IsKeptDublinCore(name);
-        }
-
-        if (space.SequenceEqual(XmpMetadata.PdfNamespace))
-        {
-            return IsKeptPdf(name);
-        }
-
-        if (space.SequenceEqual(XmpMetadata.XmpNamespace))
-        {
-            return IsKeptXmp(name);
-        }
-
-        if (space.SequenceEqual(XmpMetadata.PdfAIdNamespace))
-        {
-            return IsKeptPdfAId(name);
-        }
-
-        if (space.SequenceEqual(XmpMetadata.PdfUaIdNamespace))
-        {
-            return IsKeptPdfUaId(name);
-        }
-
-        return false;
     }
 
     /// <summary>Checks the retained DublinCore property names.</summary>

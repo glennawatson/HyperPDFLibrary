@@ -24,6 +24,30 @@ internal static class AccessibilityEmbeddedFilePrefetch
             : ValueTask.CompletedTask;
     }
 
+    /// <summary>Leases the bounded path used to stop cyclic name trees.</summary>
+    /// <param name="objects">The owning store.</param>
+    /// <param name="root">The tree root or reference.</param>
+    /// <param name="visits">The positive visit budget for this walk.</param>
+    /// <param name="cancellationToken">Cancels loading.</param>
+    /// <returns>The number of visits left after the walk.</returns>
+    internal static async ValueTask<int> LoadTreeAsync(PdfObjectStore objects, PdfValue root, int visits, CancellationToken cancellationToken)
+    {
+        if (root.IsNull || visits <= 0)
+        {
+            return visits;
+        }
+
+        var ancestors = ArrayPool<PdfDictionary?>.Shared.Rent(PdfLimits.MaxPageTreeDepth + 1);
+        try
+        {
+            return await LoadNodeAsync(objects, root, ancestors, 0, visits, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            ArrayPool<PdfDictionary?>.Shared.Return(ancestors, true);
+        }
+    }
+
     /// <summary>Looks for annotation arrays in the already prefetched page dictionaries.</summary>
     /// <param name="document">The document.</param>
     /// <param name="cancellationToken">Cancels page traversal.</param>
@@ -60,7 +84,7 @@ internal static class AccessibilityEmbeddedFilePrefetch
         var names = (await AccessibilityReferencePrefetch.ResolveAsync(objects, catalog.GetRaw(KnownName.Names), cancellationToken).ConfigureAwait(false)).AsDictionary();
         if (names is not null)
         {
-            await LoadTreeAsync(objects, names.GetRaw(KnownName.EmbeddedFiles), cancellationToken).ConfigureAwait(false);
+            _ = await LoadTreeAsync(objects, names.GetRaw(KnownName.EmbeddedFiles), AccessibilityEmbeddedFileScan.MaxNodeVisits, cancellationToken).ConfigureAwait(false);
         }
 
         for (var index = 0; index < document.PageCount; index++)
@@ -68,29 +92,6 @@ internal static class AccessibilityEmbeddedFilePrefetch
             cancellationToken.ThrowIfCancellationRequested();
             var page = PdfDocumentPages.GetPage(document, index);
             await LoadAnnotationsAsync(objects, page.Dictionary.GetRaw(KnownName.Annots), cancellationToken).ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>Leases the bounded path used to stop cyclic name trees.</summary>
-    /// <param name="objects">The owning store.</param>
-    /// <param name="root">The tree root or reference.</param>
-    /// <param name="cancellationToken">Cancels loading.</param>
-    /// <returns>A task completing when filename definitions are cached.</returns>
-    private static async ValueTask LoadTreeAsync(PdfObjectStore objects, PdfValue root, CancellationToken cancellationToken)
-    {
-        if (root.IsNull)
-        {
-            return;
-        }
-
-        var ancestors = ArrayPool<PdfDictionary?>.Shared.Rent(PdfLimits.MaxPageTreeDepth + 1);
-        try
-        {
-            _ = await LoadNodeAsync(objects, root, ancestors, 0, AccessibilityEmbeddedFileScan.MaxNodeVisits, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            ArrayPool<PdfDictionary?>.Shared.Return(ancestors, true);
         }
     }
 
@@ -105,7 +106,7 @@ internal static class AccessibilityEmbeddedFilePrefetch
     private static async ValueTask<int> LoadNodeAsync(PdfObjectStore objects, PdfValue value, PdfDictionary?[] ancestors, int depth, int remaining, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (depth > PdfLimits.MaxPageTreeDepth || remaining <= 0)
+        if (depth > PdfLimits.MaxPageTreeDepth)
         {
             return remaining;
         }

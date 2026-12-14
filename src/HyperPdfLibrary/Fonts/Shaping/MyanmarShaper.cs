@@ -230,35 +230,14 @@ internal static class MyanmarShaper
         }
     }
 
-    /// <summary>Finds the base of a syllable.</summary>
-    /// <param name="syllable">The syllable's glyphs.</param>
-    /// <param name="from">The index to start looking at, after any kinzi.</param>
-    /// <returns>The index of the first glyph that can be a base, or <paramref name="from"/> when none can.</returns>
-    private static int FindBase(Span<GlyphRecord> syllable, int from)
-    {
-        for (var i = from; i < syllable.Length; i++)
-        {
-            if (IsBase(CategoryOf(syllable[i].CodePoint)))
-            {
-                return i;
-            }
-        }
-
-        return from;
-    }
-
     /// <summary>Works out where each glyph of a syllable goes.</summary>
     /// <param name="syllable">The syllable's glyphs.</param>
     /// <param name="positions">Receives the position of each.</param>
     private static void AssignPositions(Span<GlyphRecord> syllable, Span<MyanmarPosition> positions)
     {
-        var hasKinzi = StartsWithKinzi(syllable, 0);
-        var baseIndex = FindBase(syllable, hasKinzi ? KinziLength : 0);
-        for (var i = 0; i < baseIndex; i++)
-        {
-            positions[i] = hasKinzi && i < KinziLength ? MyanmarPosition.AfterMain : MyanmarPosition.PreConsonant;
-        }
-
+        // SyllableEnd accepts a multi-glyph syllable only when a base starts it or immediately follows its kinzi.
+        var baseIndex = StartsWithKinzi(syllable, 0) ? KinziLength : 0;
+        positions[..baseIndex].Fill(MyanmarPosition.AfterMain);
         positions[baseIndex] = MyanmarPosition.Base;
         AssignAfterBase(syllable, positions, baseIndex + 1);
     }

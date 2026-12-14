@@ -195,7 +195,7 @@ public static class PdfDocumentText
         }
 
         _ = Interlocked.CompareExchange(ref document.State.TextPages, new(PdfDocumentText.TextPageCapacity, PdfDocumentText.TextPageMaximum, PdfDocumentText.TextPageCharacterBudget), null);
-        return Volatile.Read(ref document.State.TextPages)!;
+        return Required.Value(Volatile.Read(ref document.State.TextPages));
     }
 
     /// <summary>Extracts a page's text without caching it.</summary>
@@ -214,6 +214,23 @@ public static class PdfDocumentText
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static PdfTextPage ExtractText(PdfDocument document, int pageIndex, CancellationToken cancellationToken) =>
         ExtractText(document, pageIndex, default, cancellationToken);
+
+    /// <summary>Extracts a page's text once its objects are loaded, reporting document failures through the task.</summary>
+    /// <param name="document">The document.</param>
+    /// <param name="pageIndex">The page index.</param>
+    /// <param name="cancellationToken">Cancels extraction.</param>
+    /// <returns>The completed text page, or a faulted task.</returns>
+    internal static ValueTask<PdfTextPage> TextPageReady(PdfDocument document, int pageIndex, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return new(PdfDocumentText.ExtractTextScoped(document, pageIndex, cancellationToken));
+        }
+        catch (Exception ex) when (PdfDocumentAsyncTasks.IsTaskFault(ex))
+        {
+            return ValueTask.FromException<PdfTextPage>(ex);
+        }
+    }
 
     /// <summary>Extracts text with filters and an explicit cancellation token, without changing the default cache.</summary>
     /// <param name="document">The document.</param>
@@ -295,23 +312,6 @@ public static class PdfDocumentText
         }
     }
 
-    /// <summary>Extracts a page's text once its objects are loaded, reporting failures through the task.</summary>
-    /// <param name = "document">The document.</param>
-    /// <param name = "pageIndex">The page index.</param>
-    /// <param name = "cancellationToken">The token.</param>
-    /// <returns>The completed text page, or a faulted task.</returns>
-    private static ValueTask<PdfTextPage> TextPageReady(PdfDocument document, int pageIndex, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return new(PdfDocumentText.ExtractTextScoped(document, pageIndex, cancellationToken));
-        }
-        catch (Exception ex) when (PdfDocumentAsyncTasks.IsTaskFault(ex))
-        {
-            return ValueTask.FromException<PdfTextPage>(ex);
-        }
-    }
-
     /// <summary>Waits for a load, then extracts a page's text.</summary>
     /// <param name = "document">The document.</param>
     /// <param name = "load">The load.</param>
@@ -347,14 +347,7 @@ public static class PdfDocumentText
         {
             ContentExecution.RunPage(interpreter, page);
         }
-        catch (Exception ex) when (ex is InvalidDataException or
-        PdfException or
-        ArgumentException or
-        InvalidOperationException or
-        IndexOutOfRangeException or
-        NotSupportedException or
-        FormatException or
-        OverflowException)
+        catch (Exception ex) when (ContentExecution.IsRecoverable(ex))
         {
             // The runs collected so far still make a text page.
         }
@@ -383,6 +376,7 @@ public static class PdfDocumentText
         ArgumentOutOfRangeException.ThrowIfNegative(pageIndex);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(pageIndex, document.PageCount);
         ObjectDisposedException.ThrowIf(document.IsDisposed, document);
+        cancellationToken.ThrowIfCancellationRequested();
         if (query.Length == 0)
         {
             return;
@@ -394,7 +388,6 @@ public static class PdfDocumentText
             return;
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
         var page = PdfDocumentPages.GetPage(document, pageIndex);
         var build = TextPageBuild.Rent(document);
         var device = build.Device;

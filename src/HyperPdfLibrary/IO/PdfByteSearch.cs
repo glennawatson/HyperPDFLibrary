@@ -38,7 +38,7 @@ internal static class PdfByteSearch
     {
         start = Math.Max(0, start);
         end = Math.Min(end, source.Length);
-        if (end - start < value.Length)
+        if (end < start || end - start < value.Length)
         {
             return -1;
         }
@@ -118,9 +118,9 @@ internal static class PdfByteSearch
     {
         var window = FirstWindow;
         var position = start;
-        while (end - position >= value.Length)
+        while (true)
         {
-            var length = (int)Math.Min(window, end - position);
+            var length = (int)Math.Min(Math.Max(window, value.Length), end - position);
             using (var lease = source.Lease(position, length))
             {
                 var found = lease.Span.IndexOf(value);
@@ -132,15 +132,13 @@ internal static class PdfByteSearch
 
             if (position + length >= end)
             {
-                break;
+                return -1;
             }
 
             // Step back by one less than the needle, so a match across the edge is in the next window.
             position += length - value.Length + 1;
             window = Math.Min(window * Growth, LargestWindow);
         }
-
-        return -1;
     }
 
     /// <summary>Searches backwards window by window.</summary>
@@ -151,9 +149,9 @@ internal static class PdfByteSearch
     private static long LastIndexOfInWindows(PdfByteSource source, ReadOnlySpan<byte> value, long end)
     {
         var window = FirstWindow;
-        while (end >= value.Length)
+        while (true)
         {
-            var length = (int)Math.Min(window, end);
+            var length = (int)Math.Min(Math.Max(window, value.Length), end);
             var start = end - length;
             using (var lease = source.Lease(start, length))
             {
@@ -166,13 +164,11 @@ internal static class PdfByteSearch
 
             if (start == 0)
             {
-                break;
+                return -1;
             }
 
             end = start + value.Length - 1;
             window = Math.Min(window * Growth, LargestWindow);
         }
-
-        return -1;
     }
 }

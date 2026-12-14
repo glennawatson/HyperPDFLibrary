@@ -45,4 +45,10 @@ public sealed record PdfOpenOptions(
 
     /// <summary>Gets the shared options with no password, cancellation or diagnostics.</summary>
     public static PdfOpenOptions Default { get; } = new();
+
+    /// <summary>
+    /// Gets the most forms, patterns and Type 3 glyph procedures one run of content draws; the default is 1,048,576. A damaged
+    /// file can otherwise multiply the work without end, so raise it only for files you trust.
+    /// </summary>
+    public int MaximumNestedDraws { get; init; } = PdfLimits.MaxNestedDraws;
 }

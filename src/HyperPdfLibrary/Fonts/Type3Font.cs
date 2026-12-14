@@ -154,11 +154,7 @@ internal sealed class Type3Font : PdfType3Font
     /// <param name="resources">The selected font resources.</param>
     private void ReadProcedures(PdfDictionary dictionary, SimpleEncoding encoding, PdfFontResources resources)
     {
-        if (dictionary.GetDictionary(KnownName.CharProcs) is not { } procedures)
-        {
-            return;
-        }
-
+        var procedures = dictionary.GetDictionary(KnownName.CharProcs);
         for (var code = 0; code < FontEncodings.CodeCount; code++)
         {
             var name = encoding.GetName(code);
@@ -168,7 +164,7 @@ internal sealed class Type3Font : PdfType3Font
             }
 
             _texts[code] = GlyphNameText.TextOf(resources, name, false);
-            _procedures[code] = FindProcedure(procedures, name);
+            _procedures[code] = procedures is null ? null : FindProcedure(procedures, name);
         }
     }
 }

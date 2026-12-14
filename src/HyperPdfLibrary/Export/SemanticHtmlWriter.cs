@@ -70,9 +70,10 @@ internal static class SemanticHtmlWriter
     /// <summary>Writes a node's inline content, with links only for safe addresses.</summary>
     /// <param name="node">The node.</param>
     /// <param name="output">Receives the HTML.</param>
-    internal static void WriteInline(PdfSemanticNode node, StringBuilder output)
+    /// <param name="omitLabel">Whether the list element supplies this item's label.</param>
+    internal static void WriteInline(PdfSemanticNode node, StringBuilder output, bool omitLabel = false)
     {
-        foreach (var piece in SemanticInline.Read(node))
+        foreach (var piece in SemanticInline.Read(node, omitLabel))
         {
             if (piece.Uri is { } uri && SemanticInline.IsSafe(uri))
             {
@@ -238,7 +239,7 @@ internal static class SemanticHtmlWriter
         var body = SemanticInline.GetItemBody(item, out var inlineOnly);
         if (inlineOnly)
         {
-            WriteInline(item, output);
+            WriteInline(item, output, true);
             return;
         }
 

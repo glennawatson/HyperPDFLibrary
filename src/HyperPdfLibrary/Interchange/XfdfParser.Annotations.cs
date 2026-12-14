@@ -2,11 +2,30 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using HyperPdfLibrary.Objects;
+
 namespace HyperPdfLibrary.Interchange;
 
 /// <content>The <c>annots</c> element.</content>
 internal sealed partial class XfdfParser
 {
+    /// <summary>The elements an annotation may contain and how to consume each one.</summary>
+    private static readonly Dictionary<string, Action<XfdfParser, PdfInterchangeAnnotation>> Children = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [XfdfNames.Contents] = static (parser, annotation) => annotation.Contents = parser._reader.ReadElementContentAsString(),
+        [XfdfNames.ContentsRichText] = static (parser, annotation) => annotation.RichContents = NullIfEmpty(parser._reader.ReadInnerXml()),
+        [XfdfNames.DefaultAppearance] = static (parser, annotation) => annotation.DefaultAppearance = parser._reader.ReadElementContentAsString(),
+        [XfdfNames.DefaultStyle] = static (parser, annotation) => annotation.DefaultStyle = parser._reader.ReadElementContentAsString(),
+        [XfdfNames.Popup] = static (parser, annotation) =>
+        {
+            annotation.Popup = parser.ReadPopup(annotation);
+            parser._reader.Skip();
+        },
+        [XfdfNames.InkList] = static (parser, annotation) => parser.ReadInkList(annotation),
+        [XfdfNames.Vertices] = static (parser, annotation) => annotation.Vertices = InterchangeValues.ParseList(parser._reader.ReadElementContentAsString()),
+        [XfdfNames.Data] = static (parser, annotation) => annotation.Attachment = parser.ReadAttachment(),
+    };
+
     /// <summary>The annotation being read.</summary>
     private PdfInterchangeAnnotation? _annotation;
 
@@ -88,62 +107,13 @@ internal sealed partial class XfdfParser
     /// <returns><see langword="true"/> when consumed.</returns>
     private bool ReadAnnotationChild(string name)
     {
-        var annotation = _annotation!;
-        switch (name.ToLowerInvariant())
+        if (!Children.TryGetValue(name, out var read))
         {
-            case XfdfNames.Contents:
-            {
-                annotation.Contents = _reader.ReadElementContentAsString();
-                return true;
-            }
-
-            case XfdfNames.ContentsRichText:
-            {
-                annotation.RichContents = NullIfEmpty(_reader.ReadInnerXml());
-                return true;
-            }
-
-            case XfdfNames.DefaultAppearance:
-            {
-                annotation.DefaultAppearance = _reader.ReadElementContentAsString();
-                return true;
-            }
-
-            case XfdfNames.DefaultStyle:
-            {
-                annotation.DefaultStyle = _reader.ReadElementContentAsString();
-                return true;
-            }
-
-            case XfdfNames.Popup:
-            {
-                annotation.Popup = ReadPopup(annotation);
-                return false;
-            }
-
-            case XfdfNames.InkList:
-            {
-                ReadInkList(annotation);
-                return true;
-            }
-
-            case XfdfNames.Vertices:
-            {
-                annotation.Vertices = InterchangeValues.ParseList(_reader.ReadElementContentAsString());
-                return true;
-            }
-
-            case XfdfNames.Data:
-            {
-                annotation.Attachment = ReadAttachment();
-                return true;
-            }
-
-            default:
-            {
-                return false;
-            }
+            return false;
         }
+
+        read(this, Required.Value(_annotation));
+        return true;
     }
 
     /// <summary>Reads a <c>popup</c> element's attributes.</summary>
@@ -182,7 +152,7 @@ internal sealed partial class XfdfParser
             return false;
         }
 
-        _strokes!.Add(InterchangeValues.ParseList(_reader.ReadElementContentAsString()));
+        Required.Value(_strokes).Add(InterchangeValues.ParseList(_reader.ReadElementContentAsString()));
         return true;
     }
 

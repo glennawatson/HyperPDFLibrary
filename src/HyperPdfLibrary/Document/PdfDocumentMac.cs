@@ -32,6 +32,7 @@ public static class PdfDocumentMac
     public static async ValueTask<PdfMacReport> GetIntegrityAsync(PdfDocument document, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(document);
+        cancellationToken.ThrowIfCancellationRequested();
         if (Volatile.Read(ref document.State.MacReport) is { } cached)
         {
             return cached;

@@ -74,7 +74,7 @@ internal readonly record struct CffPrivate(CffIndex Subrs, float DefaultWidth, f
             }
         }
 
-        var subrs = subrsOffset > 0 && !dict.IsEmpty ? CffIndex.Read(data, RelativeOffset(data, offset, subrsOffset), out _) : default;
+        var subrs = subrsOffset > 0 ? CffIndex.Read(data, RelativeOffset(data, offset, subrsOffset), out _) : default;
         return new(subrs, defaultWidth, nominalWidth);
     }
 

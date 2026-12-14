@@ -18,11 +18,12 @@ internal static class SemanticInline
 
     /// <summary>Gets a node's inline content.</summary>
     /// <param name="node">The node.</param>
+    /// <param name="omitLabel">Whether the caller emits its own list marker in place of the item's label.</param>
     /// <returns>The pieces.</returns>
-    internal static List<InlinePiece> Read(PdfSemanticNode node)
+    internal static List<InlinePiece> Read(PdfSemanticNode node, bool omitLabel = false)
     {
         var pieces = new List<InlinePiece>();
-        Collect(node, pieces);
+        Collect(node, pieces, omitLabel);
 
         // Separate pieces drawn as separate words, the way PdfSemanticNode joins its children's text.
         for (var i = 1; i < pieces.Count; i++)
@@ -83,7 +84,8 @@ internal static class SemanticInline
     /// <summary>Adds a node's inline content.</summary>
     /// <param name="node">The node.</param>
     /// <param name="pieces">Receives the pieces.</param>
-    private static void Collect(PdfSemanticNode node, List<InlinePiece> pieces)
+    /// <param name="omitLabel">Whether to skip this item's label child.</param>
+    private static void Collect(PdfSemanticNode node, List<InlinePiece> pieces, bool omitLabel = false)
     {
         if (node.ActualText is { } actual)
         {
@@ -105,13 +107,14 @@ internal static class SemanticInline
             return;
         }
 
-        CollectContent(node, pieces);
+        CollectContent(node, pieces, omitLabel);
     }
 
     /// <summary>Adds a node's own text and its children's content, interleaved in the order of their glyphs.</summary>
     /// <param name="node">The node.</param>
     /// <param name="pieces">Receives the pieces.</param>
-    private static void CollectContent(PdfSemanticNode node, List<InlinePiece> pieces)
+    /// <param name="omitLabel">Whether to skip this item's label child.</param>
+    private static void CollectContent(PdfSemanticNode node, List<InlinePiece> pieces, bool omitLabel = false)
     {
         var children = node.Children;
         if (children.Count == 0)
@@ -134,7 +137,10 @@ internal static class SemanticInline
 
             AddOwn(node, own[used..end], pieces);
             used = end;
-            Collect(child, pieces);
+            if (!omitLabel || child.Role != PdfSemanticRole.ListLabel)
+            {
+                Collect(child, pieces);
+            }
         }
 
         AddOwn(node, own[used..], pieces);

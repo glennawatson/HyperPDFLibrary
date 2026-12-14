@@ -6,6 +6,7 @@ using System.Buffers;
 using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Compat;
 using HyperPdfLibrary.Filters;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Fonts.Generation;
 
@@ -43,7 +44,7 @@ internal static class FontDataGeneration
     internal static async ValueTask<byte[]> CMapAsync(PdfFontResources resources, string name, Collection collection, CancellationToken cancellationToken)
     {
         var maps = new Dictionary<string, BinaryCMapData>(StringComparer.Ordinal);
-        await ReadMapAsync(resources, name, collection, maps, cancellationToken).ConfigureAwait(false);
+        await ReadMapAsync(resources, name, collection, maps, resources.CacheDirectory, cancellationToken).ConfigureAwait(false);
         return PackCMap(maps, name, collection, cancellationToken);
     }
 
@@ -56,7 +57,7 @@ internal static class FontDataGeneration
     {
         var data = await ReadBinaryAsync(resources, collection.UnicodeTable, cancellationToken).ConfigureAwait(false);
         var values = BinaryCMapReader.Parse(data, cancellationToken).Unicode;
-        var inverseName = Array.Find(collection.CMaps, static name => name.EndsWith("UTF32-H", StringComparison.Ordinal))!;
+        var inverseName = Required.Value(Array.Find(collection.CMaps, static name => name.EndsWith("UTF32-H", StringComparison.Ordinal)));
         var inverse = await ReadBinaryAsync(resources, inverseName, cancellationToken).ConfigureAwait(false);
         return PackUnicode(values, BinaryCMapReader.Parse(inverse, cancellationToken).Ranges, cancellationToken);
     }
@@ -66,10 +67,17 @@ internal static class FontDataGeneration
     /// <param name="name">The map name.</param>
     /// <param name="collection">The owning collection.</param>
     /// <param name="maps">The mappings read in this chain.</param>
+    /// <param name="directory">The cache root for generated parent maps.</param>
     /// <param name="cancellationToken">Cancels resource I/O.</param>
     /// <returns>A task completing when the mappings are available.</returns>
     /// <exception cref="InvalidDataException">The resource inheritance chain is invalid.</exception>
-    private static async ValueTask ReadMapAsync(PdfFontResources resources, string name, Collection collection, Dictionary<string, BinaryCMapData> maps, CancellationToken cancellationToken)
+    internal static async ValueTask ReadMapAsync(
+        PdfFontResources resources,
+        string name,
+        Collection collection,
+        Dictionary<string, BinaryCMapData> maps,
+        string directory,
+        CancellationToken cancellationToken)
     {
         if (maps.Count >= MaxParents || maps.ContainsKey(name) || name.Contains('/') || name.Contains('\\') || name.Contains('.'))
         {
@@ -84,9 +92,10 @@ internal static class FontDataGeneration
             return;
         }
 
-        await ReadMapAsync(resources, map.Parent, collection, maps, cancellationToken).ConfigureAwait(false);
+        await ReadMapAsync(resources, map.Parent, collection, maps, directory, cancellationToken).ConfigureAwait(false);
         await FontDataResources.EnsureAsync(
             resources.Data,
+            directory,
             "CMaps",
             $"{map.Parent}.bin",
             token => ValueTask.FromResult(PackCMap(maps, map.Parent, collection, token)),

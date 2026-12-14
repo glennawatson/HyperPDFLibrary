@@ -44,7 +44,7 @@ public static class PdfDocumentPageLabels
     /// <param name="ranges">The ranges in page order; the first starts on the first page.</param>
     /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">There is no range, the first does not start on the first page, or the starts are not in rising order.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">A range starts on a page that does not exist or its first number is below 1.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A range starts on a page that does not exist or its page numbers do not fit in positive integers.</exception>
     public static void SetRanges(PdfDocument document, ReadOnlySpan<PdfPageLabelRange> ranges)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -100,7 +100,7 @@ public static class PdfDocumentPageLabels
     /// <exception cref="ArgumentException">The ranges are empty, do not start on the first page or are not in rising order.</exception>
     private static void Validate(PdfDocument document, ReadOnlySpan<PdfPageLabelRange> ranges)
     {
-        if (ranges.IsEmpty || ranges[0].StartPage != 0)
+        if (ranges.IsEmpty)
         {
             throw new ArgumentException("The first range must start on the first page.", nameof(ranges));
         }
@@ -108,6 +108,11 @@ public static class PdfDocumentPageLabels
         for (var i = 0; i < ranges.Length; i++)
         {
             ArgumentNullException.ThrowIfNull(ranges[i]);
+            if (i == 0 && ranges[i].StartPage != 0)
+            {
+                throw new ArgumentException("The first range must start on the first page.", nameof(ranges));
+            }
+
             ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)ranges[i].StartPage, (uint)document.PageCount, nameof(ranges));
             ArgumentOutOfRangeException.ThrowIfLessThan(ranges[i].FirstNumber, 1, nameof(ranges));
             if (i > 0 && ranges[i].StartPage <= ranges[i - 1].StartPage)
@@ -139,6 +144,7 @@ public static class PdfDocumentPageLabels
             }
 
             var end = r + 1 < ranges.Length ? ranges[r + 1].StartPage : labels.Length;
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(range.FirstNumber, int.MaxValue - (end - range.StartPage - 1), nameof(ranges));
             for (var page = range.StartPage; page < end; page++)
             {
                 labels[page] = new(style, range.FirstNumber + (page - range.StartPage));

@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using HyperPdfLibrary.Document;
+using HyperPdfLibrary.Forms;
 using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Editing;
@@ -21,6 +22,9 @@ internal sealed class PdfStructureImporter
 {
     /// <summary>The source elements being copied, by source object number, with their reserved target ids.</summary>
     private readonly Dictionary<int, PdfObjectId> _elements = [];
+
+    /// <summary>The parent through which each copied element is reachable; zero denotes a top-level copy.</summary>
+    private readonly Dictionary<int, int> _parents = [];
 
     /// <summary>The transaction receiving the copies.</summary>
     private readonly PdfEditTransaction _transaction;
@@ -75,19 +79,9 @@ internal sealed class PdfStructureImporter
     {
         var sourceRoot = source.Catalog.GetDictionary(KnownName.StructTreeRoot);
         var targetRootId = target.Catalog.GetRaw(KnownName.StructTreeRoot).AsReference();
-        return sourceRoot is null
-        || !targetRootId.IsValid
-        || StoreReading.GetObject(
-        target,
-        targetRootId).AsDictionary() is null ? null : new(
-        transaction,
-        target,
-        source,
-        importer,
-        pages,
-        new(
-        sourceRoot,
-        targetRootId));
+        return sourceRoot is not null && targetRootId.IsValid && StoreReading.GetDictionary(target, targetRootId) is not null
+            ? new(transaction, target, source, importer, pages, new(sourceRoot, targetRootId))
+            : null;
     }
 
     /// <summary>Copies the structure of some pages.</summary>
@@ -110,43 +104,42 @@ internal sealed class PdfStructureImporter
             return keys;
         }
 
-        var root = StoreReading.GetObject(_target, _targetRootId).AsDictionary()!.Clone();
-        var next = NextKey(root);
-        var entries = new List<ParentEntry>(owners.Count + annotations.Count);
+        var root = StoreReading.GetObject(_target, _targetRootId).RequireDictionary().Clone();
+        var next = FormStructureTree.NextKey(root);
+        var entries = new List<FormStructureTree.ParentEntry>(owners.Count + annotations.Count);
         MarkRelevant(owners, annotations);
         foreach (var (pageIndex, list) in owners)
         {
             keys[pageIndex] = next;
             entries.Add(new(next, PdfValue.FromArray(MapOwners(list))));
-            next++;
+            next = checked(next + 1);
         }
 
         foreach (var annotation in annotations)
         {
+            if (!_elements.TryGetValue(annotation.Owner.Number, out var copied))
+            {
+                continue;
+            }
+
             _importer.SetStructParent(annotation.Number, next);
-            entries.Add(new(next, PdfValue.FromReference(_elements[annotation.Owner.Number])));
-            next++;
+            entries.Add(new(next, PdfValue.FromReference(copied)));
+            next = checked(next + 1);
         }
 
-        var tops = WriteElements(root);
-        UpdateRoot(root, tops, entries, next);
-        return keys;
-    }
-
-    /// <summary>Gets the first key not used by the target's parent tree.</summary>
-    /// <param name="root">The target's structure tree root.</param>
-    /// <returns>The key.</returns>
-    private static int NextKey(PdfDictionary root)
-    {
-        var next = root.GetInt32(KnownName.ParentTreeNextKey, 0);
-        var entries = new List<NameTreeEntry>();
-        NameTree.EnumerateNumbers(root.GetDictionary(KnownName.ParentTree), entries);
-        foreach (var entry in entries)
+        if (entries.Count != 0)
         {
-            next = (int)Math.Max(next, entry.Key.AsInteger() + 1);
+            if (_elements.Count != 0)
+            {
+                FormStructureTree.AppendKids(_transaction, _target, root, WriteElements(root));
+            }
+
+            root.Set(KnownName.ParentTree, FormStructureTree.AppendEntries(_transaction, _target, root.GetRaw(KnownName.ParentTree), entries));
+            root.Set(KnownName.ParentTreeNextKey, PdfValue.FromInteger(next));
+            _transaction.Replace(_targetRootId, PdfValue.FromDictionary(root));
         }
 
-        return next;
+        return keys;
     }
 
     /// <summary>Reads the elements that own a page's marked content, and those that own its annotations.</summary>
@@ -281,10 +274,9 @@ internal sealed class PdfStructureImporter
 
         foreach (var (number, id) in _elements)
         {
-            var element = StoreReading.GetObject(_source, new(number, 0)).AsDictionary()!;
-            var elementParent = element.GetRaw(KnownName.P).AsReference();
-            var parentId = _elements.TryGetValue(elementParent.Number, out var mapped) ? mapped : parent;
-            _transaction.Replace(id, PdfValue.FromDictionary(CopyElement(element, parentId)));
+            var element = StoreReading.GetObject(_source, new(number, 0)).RequireDictionary();
+            var parentId = _elements.GetValueOrDefault(_parents[number], parent);
+            _transaction.Replace(id, PdfValue.FromDictionary(CopyElement(number, element, parentId)));
         }
 
         MergeMap(root, KnownName.RoleMap);
@@ -316,57 +308,72 @@ internal sealed class PdfStructureImporter
     private List<int> FindTops()
     {
         var tops = new List<int>();
-        var kids = _sourceRoot.GetRaw(KnownName.K);
-        if (kids.AsArray() is { } array)
-        {
-            for (var i = 0; i < array.Count; i++)
-            {
-                AddTop(tops, array.GetRaw(i));
-            }
-        }
-        else
-        {
-            AddTop(tops, kids);
-        }
+        var pending = new Queue<int>();
+        AddChildren(_sourceRoot, 0, pending);
+        tops.AddRange(pending);
+        VisitChildren(pending);
 
-        // An element whose parent is not the root (a broken /P) still has to be reachable.
+        // An owner omitted from its parent's kids still needs a path from the root.
         foreach (var number in _elements.Keys)
         {
-            if (!tops.Contains(number) && !IsReachable(number))
+            if (!_parents.TryAdd(number, 0))
             {
-                tops.Add(number);
+                continue;
             }
+
+            tops.Add(number);
+            pending.Enqueue(number);
+            VisitChildren(pending);
         }
 
         return tops;
     }
 
-    /// <summary>Adds a root kid when it was copied.</summary>
-    /// <param name="tops">The top-level elements.</param>
-    /// <param name="kid">The root's kid.</param>
-    private void AddTop(List<int> tops, PdfValue kid)
+    /// <summary>Assigns each reachable child a parent once, including when a source contains back references.</summary>
+    /// <param name="pending">Elements whose children remain to be visited.</param>
+    private void VisitChildren(Queue<int> pending)
     {
-        if (kid.IsReference && _elements.ContainsKey(kid.AsReference().Number))
+        while (pending.TryDequeue(out var number))
         {
-            tops.Add(kid.AsReference().Number);
+            AddChildren(StoreReading.RequireDictionary(_source, new(number, 0)), number, pending);
         }
     }
 
-    /// <summary>Determines whether a copied element is a kid of another copied element.</summary>
-    /// <param name="number">The element's source number.</param>
-    /// <returns><see langword="true"/> when its parent was copied or it is a root kid.</returns>
-    private bool IsReachable(int number)
+    /// <summary>Discovers copied children in their declared reading order.</summary>
+    /// <param name="holder">The source element or structure root.</param>
+    /// <param name="parent">The parent's source number, or zero for the structure root.</param>
+    /// <param name="pending">The traversal queue.</param>
+    private void AddChildren(PdfDictionary holder, int parent, Queue<int> pending)
     {
-        var element = StoreReading.GetObject(_source, new(number, 0)).AsDictionary()!;
-        var parent = element.GetRaw(KnownName.P).AsReference();
-        return _elements.ContainsKey(parent.Number) || ReferenceEquals(element.GetDictionary(KnownName.P), _sourceRoot);
+        var raw = holder.GetRaw(KnownName.K);
+        if (StoreReading.Resolve(_source, raw).AsArray() is { } kids)
+        {
+            foreach (var kid in kids.Items)
+            {
+                Add(kid);
+            }
+        }
+        else
+        {
+            Add(raw);
+        }
+
+        void Add(PdfValue kid)
+        {
+            var child = kid.AsReference().Number;
+            if (_elements.ContainsKey(child) && _parents.TryAdd(child, parent))
+            {
+                pending.Enqueue(child);
+            }
+        }
     }
 
     /// <summary>Copies a structure element.</summary>
+    /// <param name="number">The source element number.</param>
     /// <param name="element">The source element.</param>
     /// <param name="parent">The copy's parent.</param>
     /// <returns>The copy.</returns>
-    private PdfDictionary CopyElement(PdfDictionary element, PdfObjectId parent)
+    private PdfDictionary CopyElement(int number, PdfDictionary element, PdfObjectId parent)
     {
         var copy = new PdfDictionary(_target, element.Count);
         for (var i = 0; i < element.Count; i++)
@@ -391,7 +398,7 @@ internal sealed class PdfStructureImporter
             copy.Set(KnownName.Pg, PdfValue.FromReference(page));
         }
 
-        var kids = CopyKids(element, pageNumber);
+        var kids = CopyKids(number, element, pageNumber);
         if (kids.Count > 0)
         {
             copy.Set(KnownName.K, PdfValue.FromArray(kids));
@@ -401,23 +408,24 @@ internal sealed class PdfStructureImporter
     }
 
     /// <summary>Copies an element's kids that belong to the inserted pages or to copied elements.</summary>
+    /// <param name="number">The source element number.</param>
     /// <param name="element">The source element.</param>
     /// <param name="pageNumber">The element's source page number.</param>
     /// <returns>The kids.</returns>
-    private PdfArray CopyKids(PdfDictionary element, int pageNumber)
+    private PdfArray CopyKids(int number, PdfDictionary element, int pageNumber)
     {
         var kids = new PdfArray(_target);
         var source = element.GetRaw(KnownName.K);
-        if (source.AsArray() is { } array)
+        if (StoreReading.Resolve(_source, source).AsArray() is { } array)
         {
             for (var i = 0; i < array.Count; i++)
             {
-                AddKid(kids, array.GetRaw(i), pageNumber);
+                AddKid(kids, array.GetRaw(i), pageNumber, number);
             }
         }
         else
         {
-            AddKid(kids, source, pageNumber);
+            AddKid(kids, source, pageNumber, number);
         }
 
         return kids;
@@ -427,7 +435,8 @@ internal sealed class PdfStructureImporter
     /// <param name="kids">The copied kids.</param>
     /// <param name="kid">The source kid.</param>
     /// <param name="pageNumber">The parent element's source page number.</param>
-    private void AddKid(PdfArray kids, PdfValue kid, int pageNumber)
+    /// <param name="parent">The source parent element's number.</param>
+    private void AddKid(PdfArray kids, PdfValue kid, int pageNumber, int parent)
     {
         if (kid.IsNumber)
         {
@@ -441,7 +450,11 @@ internal sealed class PdfStructureImporter
 
         if (kid.IsReference && _elements.TryGetValue(kid.AsReference().Number, out var element))
         {
-            kids.Add(PdfValue.FromReference(element));
+            if (_parents[kid.AsReference().Number] == parent)
+            {
+                kids.Add(PdfValue.FromReference(element));
+            }
+
             return;
         }
 
@@ -487,7 +500,7 @@ internal sealed class PdfStructureImporter
             return;
         }
 
-        var merged = root.GetDictionary(key)?.Clone() ?? new PdfDictionary(_target);
+        var merged = root.GetDictionary(key) is { } targetMap ? targetMap.Clone() : new PdfDictionary(_target);
         for (var i = 0; i < sourceMap.Count; i++)
         {
             var name = _importer.ImportName(sourceMap.GetKeyAt(i));
@@ -498,84 +511,6 @@ internal sealed class PdfStructureImporter
         }
 
         root.Set(key, PdfValue.FromDictionary(merged));
-    }
-
-    /// <summary>Adds the copies to the target root, adds the parent tree entries and writes the root.</summary>
-    /// <param name="root">The target root.</param>
-    /// <param name="tops">The elements to add to the root's kids.</param>
-    /// <param name="entries">The new parent tree entries.</param>
-    /// <param name="nextKey">The next free parent tree key.</param>
-    private void UpdateRoot(PdfDictionary root, PdfValue[] tops, List<ParentEntry> entries, int nextKey)
-    {
-        var kids = new PdfArray(_target);
-        if (root.GetRaw(KnownName.K).AsArray() is { } existing)
-        {
-            foreach (var kid in existing.Items)
-            {
-                kids.Add(kid);
-            }
-        }
-        else if (!root.GetRaw(KnownName.K).IsNull)
-        {
-            kids.Add(root.GetRaw(KnownName.K));
-        }
-
-        foreach (var top in tops)
-        {
-            kids.Add(top);
-        }
-
-        root.Set(KnownName.K, PdfValue.FromArray(kids));
-        root.Set(KnownName.ParentTree, AppendParentEntries(root.GetRaw(KnownName.ParentTree), entries));
-        root.Set(KnownName.ParentTreeNextKey, PdfValue.FromInteger(nextKey));
-        _transaction.Replace(_targetRootId, PdfValue.FromDictionary(root));
-    }
-
-    /// <summary>Adds entries to the end of a number tree. The new keys are above every key in it.</summary>
-    /// <param name="tree">The tree as the root holds it: a reference, a direct node or null.</param>
-    /// <param name="entries">The entries, in key order.</param>
-    /// <returns>The tree value for the root.</returns>
-    private PdfValue AppendParentEntries(PdfValue tree, List<ParentEntry> entries)
-    {
-        var node = StoreReading.Resolve(_target, tree).AsDictionary()?.Clone() ?? new PdfDictionary(_target);
-        if (node.GetArray(KnownName.Kids) is { } kids)
-        {
-            PdfArray limits = new(_target, [PdfValue.FromInteger(entries[0].Key), PdfValue.FromInteger(entries[^1].Key)]);
-            PdfDictionary leaf = new(_target);
-            leaf.Set(KnownName.Limits, PdfValue.FromArray(limits));
-            leaf.Set(KnownName.Nums, PdfValue.FromArray(AppendPairs(null, entries)));
-            var extended = kids.Clone();
-            extended.Add(PdfValue.FromReference(_transaction.Add(PdfValue.FromDictionary(leaf))));
-            node.Set(KnownName.Kids, PdfValue.FromArray(extended));
-        }
-        else
-        {
-            node.Set(KnownName.Nums, PdfValue.FromArray(AppendPairs(node.GetArray(KnownName.Nums), entries)));
-        }
-
-        if (!tree.IsReference)
-        {
-            return PdfValue.FromDictionary(node);
-        }
-
-        _transaction.Replace(tree.AsReference(), PdfValue.FromDictionary(node));
-        return tree;
-    }
-
-    /// <summary>Copies a /Nums array and adds key and value pairs to its end.</summary>
-    /// <param name="existing">The current array, or null.</param>
-    /// <param name="entries">The entries to add.</param>
-    /// <returns>The new array.</returns>
-    private PdfArray AppendPairs(PdfArray? existing, List<ParentEntry> entries)
-    {
-        var numbers = existing?.Clone() ?? new PdfArray(_target);
-        foreach (var (key, value) in entries)
-        {
-            numbers.Add(PdfValue.FromInteger(key));
-            numbers.Add(value);
-        }
-
-        return numbers;
     }
 
     /// <summary>The source and target structure roots.</summary>
@@ -595,10 +530,4 @@ internal sealed class PdfStructureImporter
     /// <param name="Owner">The element that owns it.</param>
     [DebuggerDisplay("AnnotationOwner: {Number}")]
     private readonly record struct AnnotationOwner(int Number, PdfObjectId Owner);
-
-    /// <summary>A new parent tree entry.</summary>
-    /// <param name="Key">The key.</param>
-    /// <param name="Value">The value: an array of owners or one owner.</param>
-    [DebuggerDisplay("ParentEntry: {Key}")]
-    private readonly record struct ParentEntry(int Key, PdfValue Value);
 }

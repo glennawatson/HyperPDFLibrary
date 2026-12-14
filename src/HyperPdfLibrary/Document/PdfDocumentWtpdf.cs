@@ -42,8 +42,9 @@ public static class PdfDocumentWtpdf
     public static bool Withdraw(PdfDocument document, PdfWtpdfProfile profile)
     {
         ArgumentNullException.ThrowIfNull(document);
-        var removed = PdfDocumentDeclarations.Remove(document, UriOf(profile));
-        var removedWithSlash = PdfDocumentDeclarations.Remove(document, SlashUriOf(profile));
+        var addresses = AddressesOf(profile);
+        var removed = PdfDocumentDeclarations.Remove(document, addresses.Canonical);
+        var removedWithSlash = PdfDocumentDeclarations.Remove(document, addresses.Alternate);
         return removed || removedWithSlash;
     }
 
@@ -56,7 +57,7 @@ public static class PdfDocumentWtpdf
     public static void Declare(PdfDocument document, PdfWtpdfProfile profile)
     {
         ArgumentNullException.ThrowIfNull(document);
-        var uri = UriOf(profile);
+        var uri = AddressesOf(profile).Canonical;
         var report = WtpdfScan.Check(document, CancellationToken.None);
         foreach (var finding in report.Findings)
         {
@@ -71,25 +72,19 @@ public static class PdfDocumentWtpdf
         PdfDocumentDeclarations.Add(document, new(uri, []));
     }
 
-    /// <summary>Gets the address a level is declared with, which is the spelling veraPDF accepts.</summary>
+    /// <summary>Gets both accepted spellings, so that declaring and withdrawing use the same profile mapping.</summary>
     /// <param name="profile">The level.</param>
-    /// <returns>The address.</returns>
+    /// <returns>The canonical and alternate addresses.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="profile"/> is not a known level.</exception>
-    private static string UriOf(PdfWtpdfProfile profile) => profile switch
+    private static ProfileAddresses AddressesOf(PdfWtpdfProfile profile) => profile switch
     {
-        PdfWtpdfProfile.Reuse => WtpdfScan.ReuseUri,
-        PdfWtpdfProfile.Accessibility => WtpdfScan.AccessibilityUri,
+        PdfWtpdfProfile.Reuse => new(WtpdfScan.ReuseUri, WtpdfScan.ReuseUriWithSlash),
+        PdfWtpdfProfile.Accessibility => new(WtpdfScan.AccessibilityUri, WtpdfScan.AccessibilityUriWithSlash),
         _ => throw new ArgumentOutOfRangeException(nameof(profile), profile, "Not a known Well-Tagged PDF level."),
     };
 
-    /// <summary>Gets the address as the WTPDF text spells it, with a slash before the fragment.</summary>
-    /// <param name="profile">The level.</param>
-    /// <returns>The address.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="profile"/> is not a known level.</exception>
-    private static string SlashUriOf(PdfWtpdfProfile profile) => profile switch
-    {
-        PdfWtpdfProfile.Reuse => WtpdfScan.ReuseUriWithSlash,
-        PdfWtpdfProfile.Accessibility => WtpdfScan.AccessibilityUriWithSlash,
-        _ => throw new ArgumentOutOfRangeException(nameof(profile), profile, "Not a known Well-Tagged PDF level."),
-    };
+    /// <summary>The two profile addresses a reader recognises.</summary>
+    /// <param name="Canonical">The address written to new declarations.</param>
+    /// <param name="Alternate">The spelling with a slash before the fragment.</param>
+    private readonly record struct ProfileAddresses(string Canonical, string Alternate);
 }

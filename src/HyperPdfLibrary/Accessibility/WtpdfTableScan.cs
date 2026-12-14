@@ -121,7 +121,7 @@ internal static class WtpdfTableScan
         var carried = default(RentedList<SpanCarry>);
         try
         {
-            var width = -1;
+            long width = -1;
             foreach (var row in rows)
             {
                 var total = RowWidth(row, ref carried);
@@ -168,9 +168,9 @@ internal static class WtpdfTableScan
     /// <param name="row">The row.</param>
     /// <param name="carried">The cells still spanning down; updated for the next row.</param>
     /// <returns>The row's width in columns.</returns>
-    private static int RowWidth(PdfStructureElement row, ref RentedList<SpanCarry> carried)
+    private static long RowWidth(PdfStructureElement row, ref RentedList<SpanCarry> carried)
     {
-        var total = 0;
+        long total = 0;
         var kept = 0;
         for (var i = 0; i < carried.Count; i++)
         {

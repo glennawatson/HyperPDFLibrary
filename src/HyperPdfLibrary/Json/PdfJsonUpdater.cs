@@ -19,14 +19,17 @@ public static class PdfJsonUpdater
     /// <summary>The prefix of an object's key.</summary>
     private const string ObjectPrefix = "obj:";
 
-    /// <summary>The most levels of arrays and dictionaries a value may nest.</summary>
-    private const int MaximumDepth = 64;
-
     /// <summary>The entries of the qpdf array: a header, then the object table.</summary>
     private const int QpdfEntries = 2;
 
     /// <summary>The index of the object table in the qpdf array.</summary>
     private const int ObjectTable = 1;
+
+    /// <summary>The maximum JSON container depth accepted by the parser, which bounds recursion in <see cref="ReadValue"/>.</summary>
+    private const int MaxJsonDepth = 64;
+
+    /// <summary>The parsing options used for both in-memory and streamed updates.</summary>
+    private static readonly JsonDocumentOptions ParseOptions = new() { MaxDepth = MaxJsonDepth };
 
     /// <summary>Applies JSON read from a stream.</summary>
     /// <param name="document">The document to change.</param>
@@ -41,7 +44,7 @@ public static class PdfJsonUpdater
         ArgumentNullException.ThrowIfNull(source);
         try
         {
-            using var parsed = await JsonDocument.ParseAsync(source, default, cancellationToken).ConfigureAwait(false);
+            using var parsed = await JsonDocument.ParseAsync(source, ParseOptions, cancellationToken).ConfigureAwait(false);
             return Apply(document, parsed.RootElement, cancellationToken);
         }
         catch (JsonException ex)
@@ -62,7 +65,7 @@ public static class PdfJsonUpdater
     {
         try
         {
-            using var parsed = JsonDocument.Parse(json);
+            using var parsed = JsonDocument.Parse(json, ParseOptions);
             return Apply(document, parsed.RootElement, cancellationToken);
         }
         catch (JsonException ex)
@@ -81,7 +84,8 @@ public static class PdfJsonUpdater
     private static int Apply(PdfDocument document, JsonElement root, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(document);
-        if (!root.TryGetProperty(PdfJsonKeys.Qpdf, out var parts) || parts.ValueKind != JsonValueKind.Array || parts.GetArrayLength() < QpdfEntries)
+        if (!TryGetProperty(root, PdfJsonKeys.Qpdf, out var parts)
+            || parts.ValueKind != JsonValueKind.Array || parts.GetArrayLength() < QpdfEntries || parts[ObjectTable].ValueKind != JsonValueKind.Object)
         {
             throw new InvalidDataException("The JSON has no qpdf array with an object table.");
         }
@@ -110,13 +114,13 @@ public static class PdfJsonUpdater
     /// <exception cref="InvalidDataException">The object cannot be turned into a PDF object.</exception>
     private static int ApplyObject(PdfObjectStore store, PdfObjectId id, JsonElement body)
     {
-        if (body.TryGetProperty(PdfJsonKeys.Stream, out var streamJson))
+        if (TryGetProperty(body, PdfJsonKeys.Stream, out var streamJson))
         {
             StoreEditing.Replace(store, id, PdfValue.FromStream(ReadStream(store, id, streamJson)));
             return 1;
         }
 
-        if (!body.TryGetProperty(PdfJsonKeys.Value, out var value))
+        if (!TryGetProperty(body, PdfJsonKeys.Value, out var value))
         {
             throw new InvalidDataException($"Object {id.Number} has neither a value nor a stream.");
         }
@@ -127,7 +131,7 @@ public static class PdfJsonUpdater
             return 1;
         }
 
-        StoreEditing.Replace(store, id, ReadValue(store, value, 0));
+        StoreEditing.Replace(store, id, ReadValue(store, value));
         return 1;
     }
 
@@ -139,15 +143,20 @@ public static class PdfJsonUpdater
     /// <exception cref="InvalidDataException">The stream has no dictionary, or no data and none stored to keep.</exception>
     private static PdfStream ReadStream(PdfObjectStore store, PdfObjectId id, JsonElement streamJson)
     {
-        if (!streamJson.TryGetProperty(PdfJsonKeys.Dictionary, out var dictionaryJson) || dictionaryJson.ValueKind != JsonValueKind.Object)
+        if (!TryGetProperty(streamJson, PdfJsonKeys.Dictionary, out var dictionaryJson) || dictionaryJson.ValueKind != JsonValueKind.Object)
         {
             throw new InvalidDataException($"The stream in object {id.Number} has no dictionary.");
         }
 
-        var dictionary = ReadDictionary(store, dictionaryJson, 1);
+        var dictionary = ReadDictionary(store, dictionaryJson);
         if (streamJson.TryGetProperty(PdfJsonKeys.Data, out var dataJson) && dataJson.ValueKind == JsonValueKind.String)
         {
-            return new(dictionary, dataJson.GetBytesFromBase64());
+            if (!dataJson.TryGetBytesFromBase64(out var bytes))
+            {
+                throw new InvalidDataException($"The stream in object {id.Number} does not contain base64 data.");
+            }
+
+            return new(dictionary, bytes);
         }
 
         if (StoreReading.GetObject(store, id).AsStream() is { IsEncrypted: false } existing)
@@ -158,19 +167,13 @@ public static class PdfJsonUpdater
         throw new InvalidDataException($"The stream in object {id.Number} has no data and no stored data to keep.");
     }
 
-    /// <summary>Reads a value.</summary>
+    /// <summary>Reads a value from the depth-checked document.</summary>
     /// <param name="store">The object store.</param>
     /// <param name="element">The JSON.</param>
-    /// <param name="depth">How many arrays and dictionaries enclose it.</param>
     /// <returns>The value.</returns>
-    /// <exception cref="InvalidDataException">The JSON nests too deeply, or a string is not valid.</exception>
-    private static PdfValue ReadValue(PdfObjectStore store, JsonElement element, int depth)
+    /// <exception cref="InvalidDataException">A string is not valid.</exception>
+    private static PdfValue ReadValue(PdfObjectStore store, JsonElement element)
     {
-        if (depth > MaximumDepth)
-        {
-            throw new InvalidDataException("The JSON nests values too deeply.");
-        }
-
         switch (element.ValueKind)
         {
             case JsonValueKind.True or JsonValueKind.False:
@@ -185,17 +188,17 @@ public static class PdfJsonUpdater
 
             case JsonValueKind.String:
             {
-                return ReadString(store, element.GetString()!);
+                return ReadString(store, Required.Value(element.GetString()));
             }
 
             case JsonValueKind.Array:
             {
-                return PdfValue.FromArray(ReadArray(store, element, depth + 1));
+                return PdfValue.FromArray(ReadArray(store, element));
             }
 
             case JsonValueKind.Object:
             {
-                return PdfValue.FromDictionary(ReadDictionary(store, element, depth + 1));
+                return PdfValue.FromDictionary(ReadDictionary(store, element));
             }
 
             default:
@@ -242,14 +245,13 @@ public static class PdfJsonUpdater
     /// <summary>Reads an array.</summary>
     /// <param name="store">The object store.</param>
     /// <param name="element">The JSON array.</param>
-    /// <param name="depth">How many arrays and dictionaries enclose it.</param>
     /// <returns>The array.</returns>
-    private static PdfArray ReadArray(PdfObjectStore store, JsonElement element, int depth)
+    private static PdfArray ReadArray(PdfObjectStore store, JsonElement element)
     {
         var array = new PdfArray(store, element.GetArrayLength());
         foreach (var item in element.EnumerateArray())
         {
-            array.Add(ReadValue(store, item, depth));
+            array.Add(ReadValue(store, item));
         }
 
         return array;
@@ -258,17 +260,27 @@ public static class PdfJsonUpdater
     /// <summary>Reads a dictionary.</summary>
     /// <param name="store">The object store.</param>
     /// <param name="element">The JSON object.</param>
-    /// <param name="depth">How many arrays and dictionaries enclose it.</param>
     /// <returns>The dictionary.</returns>
-    private static PdfDictionary ReadDictionary(PdfObjectStore store, JsonElement element, int depth)
+    private static PdfDictionary ReadDictionary(PdfObjectStore store, JsonElement element)
     {
         var dictionary = new PdfDictionary(store);
         foreach (var property in element.EnumerateObject())
         {
-            dictionary.Set(InternName(store, property.Name), ReadValue(store, property.Value, depth));
+            dictionary.Set(InternName(store, property.Name), ReadValue(store, property.Value));
         }
 
         return dictionary;
+    }
+
+    /// <summary>Looks for a property without assuming a value in the input file is an object.</summary>
+    /// <param name="element">The input value.</param>
+    /// <param name="name">The property name.</param>
+    /// <param name="property">The property value, when present.</param>
+    /// <returns>Whether an object with this property was supplied.</returns>
+    private static bool TryGetProperty(JsonElement element, string name, out JsonElement property)
+    {
+        property = default;
+        return element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out property);
     }
 
     /// <summary>Reads an object key such as <c>obj:12 0 R</c>.</summary>

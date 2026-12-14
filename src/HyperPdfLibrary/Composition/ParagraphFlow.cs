@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Composition;
 
@@ -80,13 +81,13 @@ internal sealed class ParagraphFlow : Flowable
     internal override bool PageBreakBefore => _resolved.PageBreakBefore && _next == 0;
 
     /// <inheritdoc/>
-    internal override StructNode? Node => _laid?.Node;
+    internal override StructNode? Node => Required.Value(_laid).Node;
 
     /// <inheritdoc/>
     internal override bool OwnsTarget => Caption is not null;
 
     /// <inheritdoc/>
-    internal override string? TargetText => _laid?.PlainText;
+    internal override string? TargetText => Required.Value(_laid).PlainText;
 
     /// <summary>Gets or sets a value indicating whether the paragraph stays with the next item whatever its style says, such as a caption above its table.</summary>
     internal bool ForceKeepWithNext { get; set; }
@@ -313,7 +314,7 @@ internal sealed class ParagraphFlow : Flowable
                 note = NoteLayout.Build(_env, laid.Notes[index], cursor.Width);
             }
 
-            notes.Add(note!);
+            notes.Add(Required.Value(note));
         }
 
         return notes;

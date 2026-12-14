@@ -8,8 +8,8 @@ using HyperPdfLibrary.Accessibility;
 namespace HyperPdfLibrary.Document;
 
 /// <summary>
-/// Maps the rules of veraPDF's PDF/UA, tagged PDF, Well-Tagged PDF and WCAG profiles to HyperPdf's checks. For each rule the report
-/// says whether HyperPdf checks it, and when it does, whether a document breaks it. A rule HyperPdf does not check, or one that
+/// Maps the rules of veraPDF's PDF/UA, tagged PDF, Well-Tagged PDF and WCAG profiles to HyperPdfLibrary's checks. For each rule the report
+/// says whether HyperPdfLibrary checks it, and when it does, whether a document breaks it. A rule HyperPdfLibrary does not check, or one that
 /// needs a person, is listed apart and is never reported as passing. veraPDF remains the reference for conformance.
 /// </summary>
 public static class PdfDocumentStandards
@@ -21,7 +21,7 @@ public static class PdfDocumentStandards
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static IReadOnlyList<PdfStandardsRule> GetRules(PdfStandardsProfile profile) => StandardsRuleCatalog.For(profile);
 
-    /// <summary>Checks a document against the rules HyperPdf can decide in a profile.</summary>
+    /// <summary>Checks a document against the rules HyperPdfLibrary can decide in a profile.</summary>
     /// <param name="document">The document.</param>
     /// <param name="profile">The profile.</param>
     /// <returns>One result for each rule of the profile.</returns>
@@ -29,7 +29,7 @@ public static class PdfDocumentStandards
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static PdfStandardsRuleReport Check(PdfDocument document, PdfStandardsProfile profile) => Check(document, profile, CancellationToken.None);
 
-    /// <summary>Checks a document against the rules HyperPdf can decide in a profile.</summary>
+    /// <summary>Checks a document against the rules HyperPdfLibrary can decide in a profile.</summary>
     /// <param name="document">The document.</param>
     /// <param name="profile">The profile.</param>
     /// <param name="cancellationToken">Stops the work between elements and pages.</param>
@@ -44,7 +44,7 @@ public static class PdfDocumentStandards
         return StandardsRuleEvaluator.Evaluate(document, profile, cancellationToken);
     }
 
-    /// <summary>Checks a document against the rules HyperPdf can decide in a profile, fetching the pages the checks read asynchronously first.</summary>
+    /// <summary>Checks a document against the rules HyperPdfLibrary can decide in a profile, fetching the pages the checks read asynchronously first.</summary>
     /// <param name="document">The document.</param>
     /// <param name="profile">The profile.</param>
     /// <param name="cancellationToken">Stops the reads and the work between elements and pages.</param>

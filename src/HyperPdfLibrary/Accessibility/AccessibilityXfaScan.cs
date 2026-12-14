@@ -43,13 +43,12 @@ internal static class AccessibilityXfaScan
     internal static void Run(PdfDocument document, int? part, AccessibilityFindings findings, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (part != PdfUaClaim.Part1 || !PdfDocumentXfa.HasXfa(document))
+        if (part != PdfUaClaim.Part1 || PdfDocumentXfa.GetXfa(document) is not { } xfa)
         {
             return;
         }
 
-        var xfa = PdfDocumentXfa.GetXfa(document);
-        var packet = xfa?.Find(ConfigPacket) ?? xfa?.Find(SingleStreamPacket);
+        var packet = xfa.Find(ConfigPacket) ?? xfa.Find(SingleStreamPacket);
         if (packet is not null && AsksForDynamicRender(packet, cancellationToken))
         {
             AccessibilityFindingCollection.Add(findings, PdfAccessibilityCode.DynamicXfaForm);
@@ -66,12 +65,17 @@ internal static class AccessibilityXfaScan
         {
             using var stream = MemoryStreams.OpenRead(packet.Data.AsMemory());
             using var reader = XmlReader.Create(stream, Settings);
-            while (reader.Read())
+            while (!reader.EOF)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (reader.NodeType == XmlNodeType.Element
-                    && string.Equals(reader.LocalName, DynamicRender, StringComparison.Ordinal)
-                    && string.Equals(reader.ReadElementContentAsString().Trim(), Required, StringComparison.Ordinal))
+                if (reader.NodeType != XmlNodeType.Element || !string.Equals(reader.LocalName, DynamicRender, StringComparison.Ordinal))
+                {
+                    _ = reader.Read();
+                    continue;
+                }
+
+                // Reading element content leaves the reader on the following sibling.
+                if (string.Equals(reader.ReadElementContentAsString().Trim(), Required, StringComparison.Ordinal))
                 {
                     return true;
                 }

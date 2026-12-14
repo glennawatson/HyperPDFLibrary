@@ -4,6 +4,7 @@
 
 using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Filters;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Writing;
 
@@ -49,7 +50,7 @@ internal ref struct PdfHintBitWriter : IDisposable
 
             if (((value >> bit) & 1) != 0)
             {
-                _bytes.Array![index] |= (byte)(1 << (ByteBits - 1 - (_bitCount % ByteBits)));
+                Required.Value(_bytes.Array)[index] |= (byte)(1 << (ByteBits - 1 - (_bitCount % ByteBits)));
             }
 
             _bitCount++;

@@ -33,6 +33,23 @@ internal static class PdfAXmpTreeBuilder
     /// <summary>The language subtag written in upper case, such as the region in <c>en-GB</c>.</summary>
     private const int SecondSubtag = 2;
 
+    /// <summary>The reserved RDF syntax names, compared as case-sensitive XML local names.</summary>
+    private static readonly Dictionary<string, PdfARdfTerm> Terms = new(StringComparer.Ordinal)
+    {
+        ["li"] = PdfARdfTerm.Item,
+        ["parseType"] = PdfARdfTerm.ParseType,
+        ["Description"] = PdfARdfTerm.Description,
+        ["about"] = PdfARdfTerm.About,
+        ["resource"] = PdfARdfTerm.Resource,
+        ["RDF"] = PdfARdfTerm.Rdf,
+        ["ID"] = PdfARdfTerm.Id,
+        ["nodeID"] = PdfARdfTerm.NodeId,
+        ["datatype"] = PdfARdfTerm.Datatype,
+        ["aboutEach"] = PdfARdfTerm.AboutEach,
+        ["aboutEachPrefix"] = PdfARdfTerm.AboutEachPrefix,
+        ["bagID"] = PdfARdfTerm.BagId,
+    };
+
     /// <summary>Determines whether an attribute declares a namespace.</summary>
     /// <param name="attribute">The attribute.</param>
     /// <returns><see langword="true"/> when it does.</returns>
@@ -305,22 +322,8 @@ internal static class PdfAXmpTreeBuilder
     /// <summary>Gets the RDF term for a local name in the RDF namespace.</summary>
     /// <param name="localName">The local name.</param>
     /// <returns>The term.</returns>
-    private static PdfARdfTerm TermOf(string localName) => localName switch
-    {
-        "li" => PdfARdfTerm.Item,
-        "parseType" => PdfARdfTerm.ParseType,
-        "Description" => PdfARdfTerm.Description,
-        "about" => PdfARdfTerm.About,
-        "resource" => PdfARdfTerm.Resource,
-        "RDF" => PdfARdfTerm.Rdf,
-        "ID" => PdfARdfTerm.Id,
-        "nodeID" => PdfARdfTerm.NodeId,
-        "datatype" => PdfARdfTerm.Datatype,
-        "aboutEach" => PdfARdfTerm.AboutEach,
-        "aboutEachPrefix" => PdfARdfTerm.AboutEachPrefix,
-        "bagID" => PdfARdfTerm.BagId,
-        _ => PdfARdfTerm.Other,
-    };
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static PdfARdfTerm TermOf(string localName) => Terms.GetValueOrDefault(localName);
 
     /// <summary>Determines whether a character is whitespace to Java's <c>Character.isWhitespace</c>.</summary>
     /// <param name="character">The character.</param>

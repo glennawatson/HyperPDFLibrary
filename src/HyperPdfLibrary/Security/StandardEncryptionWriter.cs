@@ -74,7 +74,6 @@ internal static class StandardEncryptionWriter
     /// <param name="firstId">The first part of the trailer <c>/ID</c>, which revision 4 mixes into the key and <c>/U</c>.</param>
     /// <param name="fill">The random source.</param>
     /// <returns>The entries.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="revision"/> is not 4, 6 or 7.</exception>
     internal static StandardEncryptionEntries Create(
         int revision,
         string? userPassword,
@@ -85,12 +84,9 @@ internal static class StandardEncryptionWriter
         FillBytes fill)
     {
         var owner = string.IsNullOrEmpty(ownerPassword) ? userPassword : ownerPassword;
-        return revision switch
-        {
-            Revision4 => CreateLegacy(userPassword, owner, permissions, encryptMetadata, firstId),
-            Revision6 or Revision7 => CreateModern(revision, userPassword, owner, permissions, encryptMetadata, fill),
-            _ => throw new ArgumentOutOfRangeException(nameof(revision), revision, "Only revisions 4, 6 and 7 are written."),
-        };
+        return revision == Revision4
+            ? CreateLegacy(userPassword, owner, permissions, encryptMetadata, firstId)
+            : CreateModern(revision, userPassword, owner, permissions, encryptMetadata, fill);
     }
 
     /// <summary>Creates the entries of revision 4: RC4-keyed <c>/O</c> and <c>/U</c> (algorithms 3 and 5) and the MD5 file key (algorithm 2).</summary>
@@ -212,13 +208,7 @@ internal static class StandardEncryptionWriter
         var protectedKey = new byte[fileKey.Length];
         Span<byte> zeroIv = stackalloc byte[PdfSecurityHandler.AesBlock];
         zeroIv.Clear();
-        if (!AesCbcNoPadding.TryEncrypt(intermediate, zeroIv, fileKey, protectedKey))
-        {
-            using var aes = Aes.Create();
-            aes.SetKey(intermediate);
-            _ = aes.EncryptCbc(fileKey, zeroIv, protectedKey, PaddingMode.None);
-        }
-
+        AesCbcNoPadding.EncryptOrFallBack(AesCbcNoPadding.IsAccelerated, intermediate, zeroIv, fileKey, protectedKey);
         CryptographicOperations.ZeroMemory(intermediate);
         return protectedKey;
     }
@@ -242,13 +232,7 @@ internal static class StandardEncryptionWriter
         var perms = new byte[PermsLength];
         Span<byte> zeroIv = stackalloc byte[PdfSecurityHandler.AesBlock];
         zeroIv.Clear();
-        if (!AesCbcNoPadding.TryEncrypt(fileKey, zeroIv, block, perms))
-        {
-            using var aes = Aes.Create();
-            aes.SetKey(fileKey);
-            _ = aes.EncryptEcb(block, perms, PaddingMode.None);
-        }
-
+        AesCbcNoPadding.EncryptOrFallBack(AesCbcNoPadding.IsAccelerated, fileKey, zeroIv, block, perms);
         return perms;
     }
 

@@ -396,7 +396,7 @@ internal sealed class TextDevice : ITextObjectDevice
     {
         _open = true;
         _style = style;
-        _vertical = style.Font!.IsVertical;
+        _vertical = Required.Value(style.Font).IsVertical;
         _inverse = TextGeometry.Invert(style.Matrix);
         _runMarks = CurrentMarks();
         _first = Glyphs.Count;
@@ -415,7 +415,7 @@ internal sealed class TextDevice : ITextObjectDevice
         var count = Glyphs.Count - _first;
         if (count > 0)
         {
-            Runs.Add(new(_style.Font!, _style.FontSize, _style.RenderMode, _style.Matrix, _first, count, _runMarks, _style.FillColor, _style.StrokeColor));
+            Runs.Add(new(Required.Value(_style.Font), _style.FontSize, _style.RenderMode, _style.Matrix, _first, count, _runMarks, _style.FillColor, _style.StrokeColor));
         }
     }
 

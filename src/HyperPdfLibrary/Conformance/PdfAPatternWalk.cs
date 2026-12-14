@@ -32,7 +32,7 @@ internal static class PdfAPatternWalk
             return;
         }
 
-        var dictionary = pattern.Value.AsDictionary()!;
+        var dictionary = pattern.Value.RequireDictionary();
         if (dictionary.Get(KnownName.PatternType).AsInteger(-1) == PdfAPatterns.Shading)
         {
             VisitShading(state, dictionary.GetRaw(KnownName.Shading), pattern.Resources);

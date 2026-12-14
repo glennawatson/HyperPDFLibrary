@@ -60,7 +60,7 @@ internal static class LayoutListLabels
 
         Span<char> token = stackalloc char[MaxLabel];
         var read = ReadToken(text, items, line, token, out var length, out var taken);
-        return !read || taken >= line.Count || length == 0 ? default : Classify(token[..length], taken, items[line.Start + taken].Bounds.Left);
+        return !read || taken >= line.Count ? default : Classify(token[..length], taken, items[line.Start + taken].Bounds.Left);
     }
 
     /// <summary>Works out what kind of list a run of labels makes.</summary>
@@ -150,7 +150,7 @@ internal static class LayoutListLabels
         }
 
         var character = text[first.TextStart];
-        return char.IsLetterOrDigit(character) || character == '(' || IsBullet(character) || character is >= PrivateUseStart and <= PrivateUseEnd;
+        return char.IsLetterOrDigit(character) || character == '(' || IsBullet(character);
     }
 
     /// <summary>Determines whether a character is a bullet or a dash used as one.</summary>

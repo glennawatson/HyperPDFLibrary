@@ -58,7 +58,7 @@ internal sealed class IccProfileCache
     private static IccTransform? Get(PdfStream stream, int components, IccProfileCache? cache)
     {
         var transform = stream.CachedIccProfile ?? stream.PublishIccProfile(Load(stream, cache) ?? IccTransform.Unsupported);
-        return transform.Components == components ? transform : null;
+        return components > 0 && transform.Components == components ? transform : null;
     }
 
     /// <summary>Loads a stream's profile before publishing the result on that stream.</summary>

@@ -152,32 +152,6 @@ internal static class PdfTableWidths
         return widest;
     }
 
-    /// <summary>Gives the unsized columns the space left: a column that wants less than an equal share keeps what it wants and the rest split what remains.</summary>
-    /// <param name="widths">The column widths; a zero marks a column to size.</param>
-    /// <param name="natural">The wanted width of each column.</param>
-    /// <param name="remaining">The space to share.</param>
-    internal static void Share(scoped Span<float> widths, scoped ReadOnlySpan<float> natural, float remaining)
-    {
-        var pending = 0;
-        foreach (var width in widths)
-        {
-            pending += width > 0F ? 0 : 1;
-        }
-
-        while (pending > 0)
-        {
-            var share = remaining / pending;
-            var taken = TakeWanted(widths, natural, share, ref remaining);
-            if (taken == 0)
-            {
-                SetRemaining(widths, share);
-                return;
-            }
-
-            pending -= taken;
-        }
-    }
-
     /// <summary>Scales the columns down when they are wider than the page's text.</summary>
     /// <param name="widths">The column widths.</param>
     /// <param name="textWidth">The width the page leaves for text.</param>
@@ -447,41 +421,6 @@ internal static class PdfTableWidths
         }
     }
 
-    /// <summary>Sizes the unsized columns that want no more than a share to what they want.</summary>
-    /// <param name="widths">The column widths; a zero marks a column to size.</param>
-    /// <param name="natural">The wanted width of each column.</param>
-    /// <param name="share">An equal share of the space left.</param>
-    /// <param name="remaining">The space left; the widths given out come off it.</param>
-    /// <returns>The number of columns sized.</returns>
-    private static int TakeWanted(scoped Span<float> widths, scoped ReadOnlySpan<float> natural, float share, ref float remaining)
-    {
-        var taken = 0;
-        for (var c = 0; c < widths.Length; c++)
-        {
-            if (widths[c] > 0F || natural[c] > share)
-            {
-                continue;
-            }
-
-            widths[c] = natural[c];
-            remaining -= natural[c];
-            taken++;
-        }
-
-        return taken;
-    }
-
-    /// <summary>Gives every column still unsized an equal share.</summary>
-    /// <param name="widths">The column widths; a zero marks a column to size.</param>
-    /// <param name="share">The share.</param>
-    private static void SetRemaining(scoped Span<float> widths, float share)
-    {
-        for (var c = 0; c < widths.Length; c++)
-        {
-            widths[c] = widths[c] > 0F ? widths[c] : share;
-        }
-    }
-
     /// <summary>Sums a span of floats.</summary>
     /// <param name="values">The values to sum.</param>
     /// <returns>The sum.</returns>
@@ -508,11 +447,7 @@ internal static class PdfTableWidths
             reducible += Math.Max(0F, widths[c] - effectiveMin);
         }
 
-        if (reducible <= 0F)
-        {
-            return;
-        }
-
+        // A column only has slack when the total of the slack is above zero.
         for (var c = 0; c < widths.Length; c++)
         {
             var slack = Math.Max(0F, widths[c] - effectiveMin);

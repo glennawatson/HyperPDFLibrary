@@ -8,7 +8,7 @@ using HyperPdfLibrary.Document;
 namespace HyperPdfLibrary.Tests.Conformance.VeraPdf;
 
 /// <summary>
-/// Checks HyperPdf's PDF/A validator against veraPDF on veraPDF's PDF/A test files (CC BY 4.0), fetched at the commit
+/// Checks HyperPdfLibrary's PDF/A validator against veraPDF on veraPDF's PDF/A test files (CC BY 4.0), fetched at the commit
 /// <c>src/verapdf.json</c> pins by <c>src/tools/FetchVeraPdfTestFiles.cs</c>. For every file and every rule the validator checks,
 /// it must fail the rule exactly when veraPDF's recorded result does. Without the test files the test skips, unless
 /// <see cref="VeraPdfValidator.RequireVariable"/> is set, as it is in CI.
@@ -50,7 +50,7 @@ public sealed class PdfAValidatorAgreementTests
 
     /// <summary>Compares the checked rules of one report with veraPDF's result.</summary>
     /// <param name="expected">veraPDF's result.</param>
-    /// <param name="report">HyperPdf's report.</param>
+    /// <param name="report">HyperPdfLibrary's report.</param>
     /// <param name="disagreements">Receives each rule that differs.</param>
     /// <returns>The number of rules compared.</returns>
     internal static int Compare(VeraPdfRecordedResult expected, PdfAValidationReport report, List<string> disagreements)

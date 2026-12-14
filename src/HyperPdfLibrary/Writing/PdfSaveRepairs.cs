@@ -34,7 +34,7 @@ internal record struct PdfSaveRepairs : IDisposable
     private readonly int _catalogNumber;
 
     /// <summary>The object number the catalog's /Pages must name when it named nothing usable; otherwise 0.</summary>
-    private readonly int _catalogPages;
+    private int _catalogPages;
 
     /// <summary>The pages found by scanning when the page tree led to none, in object order.</summary>
     private SortedSet<int>? _scannedPages;
@@ -44,6 +44,9 @@ internal record struct PdfSaveRepairs : IDisposable
 
     /// <summary>The page tree root made as a new object, or <see langword="null"/>.</summary>
     private PdfDictionary? _madeRoot;
+
+    /// <summary>The object number of the root made, or 0.</summary>
+    private int _madeNumber;
 
     /// <summary>Initializes a new instance of the <see cref="PdfSaveRepairs"/> struct by walking the page tree once.</summary>
     /// <param name="store">The document's objects.</param>
@@ -58,17 +61,9 @@ internal record struct PdfSaveRepairs : IDisposable
             var root = store.Trailer.GetRaw(KnownName.Root);
             _catalogNumber = root.IsReference ? root.AsReference().Number : 0;
             var pages = store.Catalog.GetRaw(KnownName.Pages);
-            var pagesNumber = pages.IsReference && StoreReading.Resolve(store, pages).AsDictionary() is not null ? pages.AsReference().Number : PageTreeRootSearch.Find(store);
-            if (pagesNumber == 0)
+            if (!TryUseInlineRoot(pages, allowNewObject))
             {
-                _catalogPages = allowNewObject ? MakeRoot() : 0;
-                return;
-            }
-
-            _catalogPages = pages.IsReference && pages.AsReference().Number == pagesNumber ? 0 : pagesNumber;
-            if (Walk(pagesNumber, 0, 0) == 0)
-            {
-                RebuildFromScan(pagesNumber);
+                ReadPageTree(pages, allowNewObject);
             }
         }
         catch
@@ -78,15 +73,13 @@ internal record struct PdfSaveRepairs : IDisposable
         }
     }
 
+    /// <summary>Gets one more than the highest number an object to be written may have, the one the repairs made included.</summary>
+    internal readonly int NumberLimit => _madeRoot is null ? _store.Size : _madeNumber + 1;
+
     /// <summary>Returns the temporary page-tree table without recycling repaired result objects.</summary>
     public void Dispose()
     {
         var nodes = _nodes;
-        if (nodes is null)
-        {
-            return;
-        }
-
         var keep = nodes.EnsureCapacity(0) <= MaxKeptNodes;
         nodes.Clear();
         if (keep)
@@ -95,13 +88,13 @@ internal record struct PdfSaveRepairs : IDisposable
         }
     }
 
-    /// <summary>Gets the object the repairs made, when its number is asked for; it takes the number one past the document's objects.</summary>
+    /// <summary>Gets the object the repairs made, when its number is asked for.</summary>
     /// <param name="number">The object number.</param>
     /// <param name="value">The object.</param>
     /// <returns><see langword="true"/> when the repairs made that object.</returns>
     internal bool TryGetNewObject(int number, out PdfValue value)
     {
-        value = _madeRoot is not null && number == _store.Size ? PdfValue.FromDictionary(_madeRoot) : default;
+        value = _madeRoot is not null && number == _madeNumber ? PdfValue.FromDictionary(_madeRoot) : default;
         return !value.IsNull;
     }
 
@@ -111,9 +104,10 @@ internal record struct PdfSaveRepairs : IDisposable
     /// <returns>The value itself when it needs no fix; otherwise a fixed copy.</returns>
     internal PdfValue Fix(int number, PdfValue value)
     {
+        value = InCatalogPlace(number, value);
         if (value.Kind == PdfKind.Stream && (number == _catalogNumber || _nodes.ContainsKey(number)))
         {
-            value = WithoutData(value.AsStream()!, number);
+            value = WithoutData(value.RequireStream(), number);
         }
 
         if (value.Kind != PdfKind.Dictionary || value.AsDictionary() is not { } source)
@@ -131,12 +125,20 @@ internal record struct PdfSaveRepairs : IDisposable
 
         if (_nodes.TryGetValue(number, out var node))
         {
-            FixNode(source, ref copy, number, node);
+            // Inherited attributes are copied in first, so the checks below see them.
             FixScanned(source, ref copy, number);
+            FixNode(copy ?? source, ref copy, number, node);
         }
 
         return copy is null ? value : PdfValue.FromDictionary(copy);
     }
+
+    /// <summary>Determines whether a dictionary's entry for an inheritable key is one that will be there once written.</summary>
+    /// <param name="dictionary">The page or page tree node.</param>
+    /// <param name="key">The key.</param>
+    /// <returns><see langword="true"/> for a dictionary under /Resources, or any object under another key.</returns>
+    private static bool Supplies(PdfDictionary dictionary, KnownName key) =>
+        key == KnownName.Resources ? dictionary.GetDictionary(key) is not null : !dictionary.Get(key).IsNull;
 
     /// <summary>Finds an inheritable entry in a page's old ancestors.</summary>
     /// <param name="page">The page dictionary.</param>
@@ -147,7 +149,7 @@ internal record struct PdfSaveRepairs : IDisposable
         var parent = page.GetDictionary(KnownName.Parent);
         for (var depth = 0; parent is not null && depth < PdfLimits.MaxPageTreeDepth; depth++)
         {
-            if (!parent.GetRaw(key).IsNull)
+            if (Supplies(parent, key))
             {
                 return parent.GetRaw(key);
             }
@@ -172,6 +174,21 @@ internal record struct PdfSaveRepairs : IDisposable
         {
             FlattenInherited(source, ref copy, number);
         }
+    }
+
+    /// <summary>Puts the catalog where /Root points when that object is only another reference, which needs repair to open.</summary>
+    /// <param name="number">The object number.</param>
+    /// <param name="value">The object's value.</param>
+    /// <returns>The catalog for a /Root that pointed elsewhere; otherwise the value given.</returns>
+    private PdfValue InCatalogPlace(int number, PdfValue value)
+    {
+        if (number != _catalogNumber || !value.IsReference)
+        {
+            return value;
+        }
+
+        PdfOpenContext.Report(_store.Context, PdfDiagnosticCode.FixedOnSave, "/Root reached the catalog through another reference, so the catalog was written in its place.", number, -1);
+        return StoreReading.Resolve(_store, value);
     }
 
     /// <summary>Makes a plain dictionary of a catalog, page tree node or page that was read as a stream, dropping the entries that only a stream has.</summary>
@@ -200,6 +217,59 @@ internal record struct PdfSaveRepairs : IDisposable
         }
     }
 
+    /// <summary>Walks the page tree the catalog names, or the one found when it names none, rebuilding a tree that leads to no page.</summary>
+    /// <param name="pages">The catalog's /Pages.</param>
+    /// <param name="allowNewObject">Whether a new root may be made for a file with no page tree node.</param>
+    private void ReadPageTree(PdfValue pages, bool allowNewObject)
+    {
+        var pagesNumber = pages.IsReference && StoreReading.Resolve(_store, pages).AsDictionary() is not null ? pages.AsReference().Number : PageTreeRootSearch.Find(_store);
+        if (pagesNumber == 0)
+        {
+            _catalogPages = allowNewObject ? MakeRoot() : 0;
+            return;
+        }
+
+        _catalogPages = pages.IsReference && pages.AsReference().Number == pagesNumber ? 0 : pagesNumber;
+        if (Walk(pagesNumber, 0, 0, false) == 0)
+        {
+            RebuildFromScan(pagesNumber);
+        }
+    }
+
+    /// <summary>
+    /// Takes a page tree that a damaged catalog holds inside itself, as the reader does. A writer that numbers the whole file
+    /// makes it an object of its own, which ISO 32000 requires; another leaves it where it is.
+    /// </summary>
+    /// <param name="pages">The catalog's /Pages.</param>
+    /// <param name="allowNewObject">Whether a new object may be made.</param>
+    /// <returns><see langword="true"/> when the inline tree was taken.</returns>
+    private bool TryUseInlineRoot(PdfValue pages, bool allowNewObject)
+    {
+        if (pages.IsReference || pages.AsDictionary() is not { } inline || inline.IsName(KnownName.Type, KnownName.Page)
+            || inline.GetArray(KnownName.Kids) is not { } kids)
+        {
+            return false;
+        }
+
+        // A writer that makes no object only needs a number that no node walked has.
+        var root = allowNewObject ? UnreferencedNumber.FindPastEnd(_store) : _store.Size;
+        var count = WalkKids(kids, root, 0, Supplies(inline, KnownName.Resources));
+        if (count == 0 || !allowNewObject)
+        {
+            // The pages keep the parents they name. For a tree that leads to none, the reader scans for pages, and so does this.
+            _nodes.Clear();
+            _catalogPages = count == 0 && allowNewObject ? MakeRoot() : 0;
+            return true;
+        }
+
+        _nodes[root] = new(false, 0, count);
+        _madeNumber = root;
+        _madeRoot = inline;
+        _catalogPages = root;
+        PdfOpenContext.Report(_store.Context, PdfDiagnosticCode.FixedOnSave, "The catalog held the page tree inside itself, so it was made an object of its own.", 0, -1);
+        return true;
+    }
+
     /// <summary>
     /// Makes a page tree of the pages found by scanning, for a file whose own page tree leads to none: they become the kids
     /// of the root node, and (in <see cref="Fix"/>) take on the attributes they inherited from their old parents.
@@ -226,7 +296,7 @@ internal record struct PdfSaveRepairs : IDisposable
     /// <returns>The new object's number, or 0 when the file has no pages.</returns>
     private int MakeRoot()
     {
-        var root = _store.Size;
+        var root = UnreferencedNumber.FindPastEnd(_store);
         ScanPages(root);
         if (_scannedPages is not { Count: > 0 })
         {
@@ -237,6 +307,7 @@ internal record struct PdfSaveRepairs : IDisposable
         node.Add(KnownName.Type, PdfValue.FromName(KnownName.Pages));
         node.Add(KnownName.Kids, PdfValue.FromArray(ScannedKids()));
         node.Add(KnownName.Count, PdfValue.FromInteger(_scannedPages.Count));
+        _madeNumber = root;
         _madeRoot = node;
         _nodes[root] = new(false, 0, _scannedPages.Count);
         PdfOpenContext.Report(_store.Context, PdfDiagnosticCode.FixedOnSave, "The file had no page tree, so one was made from the pages found.", 0, -1);
@@ -258,7 +329,8 @@ internal record struct PdfSaveRepairs : IDisposable
     /// <param name="root">The object number of the page tree root.</param>
     private void AddScannedPage(int number, int root)
     {
-        if (number == root || StoreReading.GetObject(_store, new(number, 0)).AsDictionary() is not { } page || !page.IsName(KnownName.Type, KnownName.Page))
+        // The catalog is never one of the pages, whatever it says its type is.
+        if (number == root || number == _catalogNumber || StoreReading.GetObject(_store, new(number, 0)).AsDictionary() is not { } page || !page.IsName(KnownName.Type, KnownName.Page))
         {
             return;
         }
@@ -271,12 +343,7 @@ internal record struct PdfSaveRepairs : IDisposable
     /// <returns>The array.</returns>
     private PdfArray ScannedKids()
     {
-        var pages = _scannedPages;
-        if (pages is null)
-        {
-            return new(_store, 0);
-        }
-
+        var pages = Required.Value(_scannedPages);
         var kids = new PdfArray(_store, pages.Count);
         foreach (var number in pages)
         {
@@ -295,7 +362,7 @@ internal record struct PdfSaveRepairs : IDisposable
         ReadOnlySpan<KnownName> keys = [KnownName.Resources, KnownName.MediaBox, KnownName.CropBox, KnownName.Rotate];
         foreach (var key in keys)
         {
-            if (source.GetRaw(key).IsNull && InheritedValue(source, key) is { IsNull: false } value)
+            if (!Supplies(source, key) && InheritedValue(source, key) is { IsNull: false } value)
             {
                 Edit(source, ref copy, number, "A page's inherited attributes were copied into it when the page tree was rebuilt.").Set(key, value);
             }
@@ -306,31 +373,73 @@ internal record struct PdfSaveRepairs : IDisposable
     /// <param name="number">The node's object number.</param>
     /// <param name="parent">The number of the node that lists it, or 0.</param>
     /// <param name="depth">The depth.</param>
+    /// <param name="inlineResources">Whether a node written inline above this one holds /Resources.</param>
     /// <returns>The pages in and below the node, counting a page as one.</returns>
-    private int Walk(int number, int parent, int depth)
+    private int Walk(int number, int parent, int depth, bool inlineResources)
     {
         if (depth > PdfLimits.MaxPageTreeDepth || _nodes.ContainsKey(number) || StoreReading.GetObject(_store, new(number, 0)).AsDictionary() is not { } node)
         {
             return 0;
         }
 
-        if (node.GetArray(KnownName.Kids) is not { } kids || node.IsName(KnownName.Type, KnownName.Page))
+        // The catalog's /Type is rewritten by the save, so its /Kids alone says what it is in the tree.
+        if (node.GetArray(KnownName.Kids) is not { } kids || (number != _catalogNumber && node.IsName(KnownName.Type, KnownName.Page)))
         {
-            _nodes[number] = new(true, parent, 1);
+            _nodes[number] = new(true, parent, 1) { InlineResources = inlineResources };
             return 1;
         }
 
         // Added first, so a loop back to this node stops here.
-        _nodes[number] = new(false, parent, 0);
+        _nodes[number] = new(false, parent, 0) { InlineResources = inlineResources };
+        var pages = WalkKids(kids, number, depth, false);
+        _nodes[number] = new(false, parent, pages) { InlineResources = inlineResources };
+        return pages;
+    }
+
+    /// <summary>
+    /// Walks the kids of a node as the reader does, so that a node or page a damaged file wrote inside /Kids counts like one
+    /// with its own number, and the tree is not mistaken for one that leads to no page.
+    /// </summary>
+    /// <param name="kids">The kids.</param>
+    /// <param name="number">The number of the object that holds them.</param>
+    /// <param name="depth">The depth of the node that lists them.</param>
+    /// <param name="inlineResources">Whether a node written inline between the kids and that object holds /Resources.</param>
+    /// <returns>The pages in and below the kids.</returns>
+    private int WalkKids(PdfArray kids, int number, int depth, bool inlineResources)
+    {
         var pages = 0;
         for (var i = 0; i < kids.Count; i++)
         {
             var kid = kids.GetRaw(i);
-            pages += kid.IsReference ? Walk(kid.AsReference().Number, number, depth + 1) : 0;
+            pages += kid.IsReference
+                ? Walk(kid.AsReference().Number, number, depth + 1, inlineResources)
+                : WalkInline(kid.AsDictionary(), number, depth + 1, inlineResources);
         }
 
-        _nodes[number] = new(false, parent, pages);
         return pages;
+    }
+
+    /// <summary>Walks a node or page written inside a /Kids array.</summary>
+    /// <param name="node">The dictionary, or <see langword="null"/> when the entry is something else.</param>
+    /// <param name="number">The number of the object that holds it.</param>
+    /// <param name="depth">Its depth.</param>
+    /// <param name="inlineResources">Whether a node written inline above it holds /Resources.</param>
+    /// <returns>The pages in and below it.</returns>
+    private int WalkInline(PdfDictionary? node, int number, int depth, bool inlineResources)
+    {
+        if (node is null || depth > PdfLimits.MaxPageTreeDepth)
+        {
+            return 0;
+        }
+
+        // The reader takes an inline dictionary with no kids as a page only when it says it is one.
+        var isPage = node.IsName(KnownName.Type, KnownName.Page);
+        if (node.GetArray(KnownName.Kids) is not { } kids || isPage)
+        {
+            return isPage ? 1 : 0;
+        }
+
+        return WalkKids(kids, number, depth, inlineResources || Supplies(node, KnownName.Resources));
     }
 
     /// <summary>Fixes a page tree node or a page.</summary>
@@ -340,13 +449,19 @@ internal record struct PdfSaveRepairs : IDisposable
     /// <param name="node">What the walk found about the object.</param>
     private void FixNode(PdfDictionary source, ref PdfDictionary? copy, int number, in TreeNode node)
     {
-        SetName(source, ref copy, KnownName.Type, node.IsPage ? KnownName.Page : KnownName.Pages, number);
+        // A damaged file may also use its catalog as a page or page tree node; it stays typed as the catalog, so that one save
+        // does not change on the next.
+        if (number != _catalogNumber)
+        {
+            SetName(source, ref copy, KnownName.Type, node.IsPage ? KnownName.Page : KnownName.Pages, number);
+        }
+
         FixParent(source, ref copy, number, node.Parent);
         FixBox(source, ref copy, KnownName.MediaBox, number);
         FixBox(source, ref copy, KnownName.CropBox, number);
+        FixResources(source, ref copy, number, node);
         if (node.IsPage)
         {
-            FixResources(source, ref copy, number, node.Parent);
             return;
         }
 
@@ -356,22 +471,34 @@ internal record struct PdfSaveRepairs : IDisposable
         }
     }
 
-    /// <summary>Gives a page that has no /Resources, own or inherited, an empty resource dictionary, because ISO 32000 requires the entry.</summary>
-    /// <param name="source">The page dictionary.</param>
+    /// <summary>
+    /// Removes a /Resources that is no dictionary, and gives a page left with none, own or inherited, an empty one, because
+    /// ISO 32000 requires the entry.
+    /// </summary>
+    /// <param name="source">The object's dictionary.</param>
     /// <param name="copy">The copy, made when the first fix is needed.</param>
-    /// <param name="number">The page's object number.</param>
-    /// <param name="parent">The number of the node that lists the page.</param>
-    private void FixResources(PdfDictionary source, ref PdfDictionary? copy, int number, int parent)
+    /// <param name="number">The object number.</param>
+    /// <param name="node">What the walk found about the object.</param>
+    private void FixResources(PdfDictionary source, ref PdfDictionary? copy, int number, in TreeNode node)
     {
-        // A page keeps what its old /Parent chain gave it only when the tree was rebuilt from a scan, which copies those values in.
-        // Otherwise its /Parent is set to the node that lists it, so only that node and its ancestors supply resources.
-        var keepsOldParents = _scannedPages?.Contains(number) == true && !InheritedValue(source, KnownName.Resources).IsNull;
-        if (!source.GetRaw(KnownName.Resources).IsNull || keepsOldParents || TreeHasResources(parent))
+        // A reference to a missing object is dropped by the writer, so it counts as no entry already.
+        if (Supplies(source, KnownName.Resources))
         {
             return;
         }
 
-        Edit(source, ref copy, number, "A page had no /Resources, which a page needs, so an empty one was added.").Set(KnownName.Resources, PdfValue.FromDictionary(new(_store)));
+        // A page's /Parent is set to the node that lists it, so only that node and its ancestors supply resources. What a page
+        // rebuilt from a scan inherited from its old parents was copied into it already.
+        if (node.IsPage && !node.InlineResources && !TreeHasResources(node.Parent))
+        {
+            Edit(source, ref copy, number, "A page had no /Resources, which a page needs, so an empty one was added.").Set(KnownName.Resources, PdfValue.FromDictionary(new(_store)));
+            return;
+        }
+
+        if (!source.GetRaw(KnownName.Resources).IsNull)
+        {
+            _ = Edit(source, ref copy, number, "A /Resources that was no dictionary was removed.").Remove(KnownName.Resources);
+        }
     }
 
     /// <summary>Determines whether a page tree node, or one of its ancestors in the tree, holds /Resources for the pages below.</summary>
@@ -381,12 +508,14 @@ internal record struct PdfSaveRepairs : IDisposable
     {
         for (var depth = 0; node != 0 && depth < PdfLimits.MaxPageTreeDepth; depth++)
         {
-            if (StoreReading.GetObject(_store, new(node, 0)).AsDictionary() is { } dictionary && !dictionary.GetRaw(KnownName.Resources).IsNull)
+            if (_nodes[node].InlineResources
+                || (StoreReading.GetObject(_store, new(node, 0)).AsDictionary() is { } dictionary && Supplies(dictionary, KnownName.Resources)))
             {
                 return true;
             }
 
-            node = _nodes.TryGetValue(node, out var found) ? found.Parent : 0;
+            // Every parent was walked before the entries it lists, so it has an entry.
+            node = _nodes[node].Parent;
         }
 
         return false;
@@ -423,12 +552,12 @@ internal record struct PdfSaveRepairs : IDisposable
     /// <param name="number">The page's object number.</param>
     private void FixBox(PdfDictionary source, ref PdfDictionary? copy, KnownName key, int number)
     {
-        var state = PageBoxes.Inspect(source, key);
-        if (state == PageBoxes.BoxState.Swapped && PageBoxes.Corrected(source, key) is { } corrected)
+        // A box is corrected only when its corners are swapped.
+        if (PageBoxes.Corrected(source, key) is { } corrected)
         {
             Edit(source, ref copy, number, "A page box had its corners the wrong way round.").Set(key, PdfValue.FromArray(corrected));
         }
-        else if (state == PageBoxes.BoxState.Unusable)
+        else if (PageBoxes.Inspect(source, key) == PageBoxes.BoxState.Unusable)
         {
             ReplaceUnusable(source, ref copy, key, number);
         }
@@ -507,5 +636,9 @@ internal record struct PdfSaveRepairs : IDisposable
     /// <param name="IsPage">Whether the object is a page.</param>
     /// <param name="Parent">The number of the node that lists it, or 0 for the root.</param>
     /// <param name="Pages">The pages in and below it.</param>
-    private readonly record struct TreeNode(bool IsPage, int Parent, int Pages);
+    private readonly record struct TreeNode(bool IsPage, int Parent, int Pages)
+    {
+        /// <summary>Gets a value indicating whether a node written inline above this one holds /Resources.</summary>
+        public bool InlineResources { get; init; }
+    }
 }

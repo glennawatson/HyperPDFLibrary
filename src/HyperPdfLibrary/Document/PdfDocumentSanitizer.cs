@@ -2,7 +2,6 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using HyperPdfLibrary.Annotations;
 using HyperPdfLibrary.Conformance;
 using HyperPdfLibrary.Editing;
 using HyperPdfLibrary.Objects;
@@ -45,42 +44,54 @@ public static class PdfDocumentSanitizer
     /// <summary>Tells whether an action runs a script.</summary>
     /// <param name="action">The action, or <see langword="null"/>.</param>
     /// <returns><see langword="true"/> when it is a JavaScript action.</returns>
-    private static bool IsScript(PdfDictionary? action) => action is not null && action.GetName(KnownName.S).Is(KnownName.JavaScript);
+    private static bool IsScript(PdfDictionary? action) => action?.IsName(KnownName.S, KnownName.JavaScript) == true;
 
     /// <summary>Takes the actions that run scripts out of a dictionary: its action, and the ones among its triggers.</summary>
     /// <param name="owner">The catalog, page, link or form field.</param>
     /// <param name="tally">Counts what is removed.</param>
-    private static void StripScripts(PdfDictionary owner, SanitizeTally tally)
+    /// <returns>Whether the owner changed.</returns>
+    private static bool StripScripts(PdfDictionary owner, SanitizeTally tally)
     {
-        if (IsScript(owner.GetDictionary(KnownName.A)) && owner.Remove(KnownName.A))
+        var removedAction = IsScript(owner.GetDictionary(KnownName.A));
+        if (removedAction)
         {
+            _ = owner.Remove(KnownName.A);
             tally.Scripts++;
         }
 
         if (owner.GetDictionary(KnownName.AA) is not { } triggers)
         {
-            return;
+            return removedAction;
         }
 
-        var scripts = new List<PdfName>();
+        PdfDictionary? kept = null;
         for (var i = 0; i < triggers.Count; i++)
         {
-            if (IsScript(triggers.GetDictionary(triggers.GetKeyAt(i))))
+            var key = triggers.GetKeyAt(i);
+            if (!IsScript(triggers.GetDictionary(key)))
             {
-                scripts.Add(triggers.GetKeyAt(i));
+                continue;
             }
-        }
 
-        foreach (var key in scripts)
-        {
-            _ = triggers.Remove(key);
+            kept ??= triggers.Clone();
+            _ = kept.Remove(key);
             tally.Scripts++;
         }
 
-        if (triggers.Count == 0)
+        if (kept is { Count: > 0 })
+        {
+            owner.Set(KnownName.AA, PdfValue.FromDictionary(kept));
+        }
+        else if (kept is null && triggers.Count > 0)
+        {
+            return removedAction;
+        }
+        else
         {
             _ = owner.Remove(KnownName.AA);
         }
+
+        return true;
     }
 
     /// <summary>Does the whole pass inside the open transaction.</summary>
@@ -100,11 +111,13 @@ public static class PdfDocumentSanitizer
         }
 
         SanitizeCatalog(transaction, edit);
+        List<PdfPageSlot>? direct = null;
         for (var index = 0; index < document.PageCount; index++)
         {
-            SanitizePage(document, PdfDocumentPages.GetPage(document, index), edit);
+            SanitizePage(transaction, PdfDocumentPages.GetPage(document, index), edit, ref direct);
         }
 
+        PdfDocumentPageOperations.FinishEdited(document, transaction, direct);
         if (edit.Options.Metadata)
         {
             PdfDocumentMetadataEditing.SetMetadata(document, Cleared);
@@ -121,9 +134,10 @@ public static class PdfDocumentSanitizer
         var catalog = document.Catalog.Clone();
         if (options.Scripts)
         {
-            StripScripts(catalog, edit.Tally);
-            if (IsScript(catalog.GetDictionary(KnownName.OpenAction)) && catalog.Remove(KnownName.OpenAction))
+            _ = StripScripts(catalog, edit.Tally);
+            if (IsScript(catalog.GetDictionary(KnownName.OpenAction)))
             {
+                _ = catalog.Remove(KnownName.OpenAction);
                 edit.Tally.Scripts++;
             }
         }
@@ -158,63 +172,105 @@ public static class PdfDocumentSanitizer
     }
 
     /// <summary>Takes what the options name out of a page and its notes.</summary>
-    /// <param name="document">The document.</param>
+    /// <param name="transaction">The transaction that owns the edited objects.</param>
     /// <param name="page">The page.</param>
     /// <param name="edit">The document, the options and the tally.</param>
-    private static void SanitizePage(PdfDocument document, PdfPage page, SanitizeEdit edit)
+    /// <param name="direct">Page slots for any inline pages changed.</param>
+    private static void SanitizePage(PdfEditTransaction transaction, PdfPage page, SanitizeEdit edit, ref List<PdfPageSlot>? direct)
     {
-        var store = document.Objects;
-        var dictionary = PdfPageAnnotations.GetPageDictionary(store, page);
-        if (edit.Options.Scripts)
+        var dictionary = PdfDocumentPageOperations.CloneForEdit(transaction, page);
+        var changed = edit.Options.Scripts && StripScripts(dictionary, edit.Tally);
+        changed |= edit.Options.Metadata && dictionary.Remove(KnownName.PieceInfo);
+        changed |= SanitizeAnnotations(transaction, dictionary, edit);
+        if (changed)
         {
-            StripScripts(dictionary, edit.Tally);
-        }
-
-        if (edit.Options.Metadata)
-        {
-            _ = dictionary.Remove(KnownName.PieceInfo);
-        }
-
-        if (PdfPageAnnotations.GetArray(store, page) is not { } notes)
-        {
-            return;
-        }
-
-        for (var i = notes.Count - 1; i >= 0; i--)
-        {
-            if (notes.GetDictionary(i) is { } note)
-            {
-                SanitizeNote(store, page, i, note, edit);
-            }
+            PdfDocumentPageOperations.StoreEdited(edit.Document, transaction, page, dictionary, ref direct);
         }
     }
 
+    /// <summary>Edits the page's notes without replacing an unchanged annotation array.</summary>
+    /// <param name="transaction">The transaction holding the changes.</param>
+    /// <param name="page">The editable page dictionary.</param>
+    /// <param name="edit">The document, options and removal counts.</param>
+    /// <returns>Whether the page's direct annotations entry changed.</returns>
+    private static bool SanitizeAnnotations(PdfEditTransaction transaction, PdfDictionary page, SanitizeEdit edit)
+    {
+        if (page.GetArray(KnownName.Annots) is not { } notes)
+        {
+            return false;
+        }
+
+        var copy = notes.Clone();
+        var changed = false;
+        for (var i = copy.Count - 1; i >= 0; i--)
+        {
+            if (copy.GetDictionary(i) is { } note)
+            {
+                changed |= SanitizeNote(transaction, copy, i, note, edit);
+            }
+        }
+
+        if (!changed)
+        {
+            return false;
+        }
+
+        var raw = page.GetRaw(KnownName.Annots);
+        if (raw.IsReference)
+        {
+            transaction.Replace(raw.AsReference(), PdfValue.FromArray(copy));
+            return false;
+        }
+
+        page.Set(KnownName.Annots, PdfValue.FromArray(copy));
+        return true;
+    }
+
     /// <summary>Removes a note when the options ask for it, or takes the scripts out of it.</summary>
-    /// <param name="store">The document's objects.</param>
-    /// <param name="page">The page.</param>
+    /// <param name="transaction">The transaction that owns the edited objects.</param>
+    /// <param name="notes">The editable copy of the annotation array.</param>
     /// <param name="index">The note's place on the page.</param>
     /// <param name="note">The note.</param>
     /// <param name="edit">The document, the options and the tally.</param>
-    private static void SanitizeNote(PdfObjectStore store, PdfPage page, int index, PdfDictionary note, SanitizeEdit edit)
+    /// <returns>Whether the containing array changed.</returns>
+    private static bool SanitizeNote(PdfEditTransaction transaction, PdfArray notes, int index, PdfDictionary note, SanitizeEdit edit)
     {
         var subtype = note.GetName(KnownName.Subtype);
-        if (edit.Options.Attachments && subtype.Is(KnownName.FileAttachment) && PdfPageAnnotations.RemoveAt(store, page, index))
+        if (edit.Options.Attachments && subtype.Is(KnownName.FileAttachment))
         {
+            notes.RemoveAt(index);
             edit.Tally.Attachments++;
-            return;
+            return true;
         }
 
         var markup = !subtype.Is(KnownName.Link) && !subtype.Is(KnownName.Widget);
-        if (edit.Options.Comments && markup && PdfPageAnnotations.RemoveAt(store, page, index))
+        if (edit.Options.Comments && markup)
         {
+            notes.RemoveAt(index);
             edit.Tally.Comments++;
-            return;
+            return true;
         }
 
-        if (edit.Options.Scripts)
+        if (!edit.Options.Scripts)
         {
-            StripScripts(note, edit.Tally);
+            return false;
         }
+
+        var copy = note.Clone();
+        if (!StripScripts(copy, edit.Tally))
+        {
+            return false;
+        }
+
+        var raw = notes.GetRaw(index);
+        if (raw.IsReference)
+        {
+            transaction.Replace(raw.AsReference(), PdfValue.FromDictionary(copy));
+            return false;
+        }
+
+        notes.SetAt(index, PdfValue.FromDictionary(copy));
+        return true;
     }
 
     /// <summary>The state of one sanitising pass.</summary>

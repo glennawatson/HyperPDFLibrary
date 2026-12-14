@@ -4,6 +4,7 @@
 
 using System.Buffers;
 using System.Diagnostics;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Barcodes;
 
@@ -53,11 +54,11 @@ internal ref struct LinearModules
         Reserve(bits.Length);
         foreach (var bit in bits)
         {
-            _modules![_count] = bit == '1';
+            Required.Value(_modules)[_count] = bit == '1';
             _count++;
         }
 
-        _nextIsSpace = _modules![_count - 1];
+        _nextIsSpace = Required.Value(_modules)[_count - 1];
     }
 
     /// <summary>Makes the barcode and returns the buffer to the pool.</summary>
@@ -67,7 +68,7 @@ internal ref struct LinearModules
     internal PdfBarcode ToBarcode(PdfBarcodeSymbology symbology, string text)
     {
         var modules = _modules.AsSpan(0, _count).ToArray();
-        ArrayPool<bool>.Shared.Return(_modules!);
+        ArrayPool<bool>.Shared.Return(Required.Value(_modules));
         _modules = null;
         return new(symbology, text, modules.Length, modules);
     }

@@ -104,6 +104,18 @@ internal static class PdfAClaimGuard
     internal static ValueTask<PdfAClaimOutcome?> CheckOutputAsync(PdfDocument written, byte[] output, CancellationToken cancellationToken) =>
         ConcludeAsync(written.Objects, output, ValidateOpened(written, cancellationToken), cancellationToken);
 
+    /// <summary>
+    /// Removes the claim from a document that is about to be written so that it cannot be opened without a password or
+    /// certificate. Every PDF/A part forbids encryption, so the claim would be false and the file could not be checked.
+    /// </summary>
+    /// <param name="store">The objects being written.</param>
+    /// <returns>The removal, or <see langword="null"/> when the document claims no level the standards define.</returns>
+    /// <exception cref="PdfException">The document's XMP packet cannot be edited.</exception>
+    internal static PdfAClaimCheck? RemoveFromLocked(PdfObjectStore store) =>
+        PdfALevels.FromClaim(PdfAClaimReading.ReadClaim(store)) is { } level
+            ? Finish(store, EncryptedReport(level), PdfAClaimRepairs.Unreadable(level)).Check
+            : null;
+
     /// <summary>Settles a report: passed, repaired, or the claim removed.</summary>
     /// <param name="store">The objects being written.</param>
     /// <param name="output">The file the writer produced.</param>
@@ -167,7 +179,7 @@ internal static class PdfAClaimGuard
             using var written = PdfDocumentReader.Open(output, null);
             return ValidateOpened(written, cancellationToken);
         }
-        catch (PdfException exception) when (exception.Error == PdfError.Password)
+        catch (PdfException exception) when (PdfAClaimRepairs.IsLocked(exception))
         {
             // A file kept encrypted with an open password cannot be read back, and every PDF/A part forbids encryption,
             // so its claim is false (ISO 19005-1 to 4, §6.1.3).
@@ -188,18 +200,9 @@ internal static class PdfAClaimGuard
     private static PdfAValidationReport EncryptedReport(PdfALevel level)
     {
         var specification = PdfALevels.Specification(level);
-        foreach (var (rule, clause, test) in PdfARuleCatalog.For(level))
-        {
-            if (rule != PdfARule.Encryption)
-            {
-                continue;
-            }
-
-            PdfARuleResult result = new(specification, clause, test, PdfARuleCatalog.Describe(rule), 1, PdfAContexts.Trailer);
-            return new(level, [result], [result], []);
-        }
-
-        return new(level, [], [], []);
+        var reference = PdfARuleCatalog.EncryptionReference(PdfARuleCatalog.For(level));
+        PdfARuleResult result = new(specification, reference.Clause, reference.Test, PdfARuleCatalog.Describe(reference.Rule), 1, PdfAContexts.Trailer);
+        return new(level, [result], [result], []);
     }
 
     /// <summary>Removes the identification properties from the catalog's XMP packet.</summary>

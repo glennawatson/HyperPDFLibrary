@@ -7,6 +7,7 @@ using System.Buffers.Binary;
 using System.Formats.Asn1;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Security;
 
@@ -105,7 +106,7 @@ internal ref struct DerWriter
     internal void Begin(byte tag)
     {
         Reserve(TagAndLengthBytes);
-        _buffer![_length] = tag;
+        Required.Value(_buffer)[_length] = tag;
         _length++;
         _marks[_depth] = _length;
         _depth++;
@@ -194,7 +195,7 @@ internal ref struct DerWriter
     {
         var start = _length;
         WriteEncoded(encoded);
-        _buffer![start] = tag;
+        Required.Value(_buffer)[start] = tag;
     }
 
     /// <summary>Copies the bytes written into a new array.</summary>
@@ -310,7 +311,7 @@ internal ref struct DerWriter
     private void WritePrimitive(byte tag, scoped ReadOnlySpan<byte> contents)
     {
         Reserve(contents.Length + PrimitiveOverhead);
-        var buffer = _buffer!;
+        var buffer = Required.Value(_buffer);
         buffer[_length] = tag;
         _length++;
         WriteLength(contents.Length);
@@ -322,7 +323,7 @@ internal ref struct DerWriter
     /// <param name="length">The length.</param>
     private void WriteLength(int length)
     {
-        var buffer = _buffer!;
+        var buffer = Required.Value(_buffer);
         if (length <= MaxShortLength)
         {
             buffer[_length] = (byte)length;
@@ -347,13 +348,13 @@ internal ref struct DerWriter
     {
         if (content <= MaxShortLength)
         {
-            _buffer![lengthAt] = (byte)content;
+            Required.Value(_buffer)[lengthAt] = (byte)content;
             return;
         }
 
         var extra = ExtraLengthBytes(content);
         Reserve(extra);
-        var buffer = _buffer!;
+        var buffer = Required.Value(_buffer);
         buffer.AsSpan(lengthAt + 1, content).CopyTo(buffer.AsSpan(lengthAt + 1 + extra));
         _length += extra;
         buffer[lengthAt] = (byte)(LongForm | extra);
@@ -367,7 +368,7 @@ internal ref struct DerWriter
     /// <param name="more">The bytes about to be written.</param>
     private void Reserve(int more)
     {
-        var buffer = _buffer!;
+        var buffer = Required.Value(_buffer);
         if (_length + more <= buffer.Length)
         {
             return;

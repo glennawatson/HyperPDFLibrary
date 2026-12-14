@@ -27,16 +27,28 @@ internal static class PdfAConversionSubstitute
     /// <returns><see langword="null"/> when embedded, else the end of a sentence saying why not.</returns>
     internal static string? Embed(PdfAConversionSession session, PdfObjectId id, PdfDictionary font, HashSet<int>? used, bool usageUnknown)
     {
-        var store = session.Store;
-        var standard = PdfAFontEmbedding.Substitutable(store, font);
+        var standard = PdfAFontEmbedding.Substitutable(session.Store, font);
         if (standard == StandardFont.None)
         {
             return "no matching font is available to embed.";
         }
 
         var face = PdfAFontEmbedding.FaceOf(standard);
-        var faceName = BundledFaces.ResourceName(face.Family, face.Bold, face.Italic);
-        if (BundledFaces.Program(PdfFontResources.For(font), face.Family, face.Bold, face.Italic) is not { } bytes || !TrueTypeProgram.TryParse(bytes, out var program))
+        return EmbedProgram(session, id, font, standard, BundledFaces.Program(PdfFontResources.For(font), face.Family, face.Bold, face.Italic), used, usageUnknown);
+    }
+
+    /// <summary>Checks and embeds a substitute program without changing the font if the program is unusable.</summary>
+    /// <param name="session">The conversion.</param>
+    /// <param name="id">The font object to replace.</param>
+    /// <param name="font">The original font dictionary.</param>
+    /// <param name="standard">The standard font whose widths must be preserved.</param>
+    /// <param name="bytes">The selected program, or null when unavailable.</param>
+    /// <param name="used">The character codes shown visibly.</param>
+    /// <param name="usageUnknown">Whether any code in the declared range might be used.</param>
+    /// <returns>A refusal reason, or null on success.</returns>
+    internal static string? EmbedProgram(PdfAConversionSession session, PdfObjectId id, PdfDictionary font, StandardFont standard, byte[]? bytes, HashSet<int>? used, bool usageUnknown)
+    {
+        if (bytes is null || !TrueTypeProgram.TryParse(bytes, out var program))
         {
             return "the matching open font in the library is damaged.";
         }
@@ -64,8 +76,9 @@ internal static class PdfAConversionSubstitute
             return "the matching open font could not be prepared.";
         }
 
-        var name = PdfAConversionFontWriter.SubsetName(faceName, plan.Glyphs);
-        PdfAConversionFontWriter.Write(store, id, new(name, face, standard, program, subset, plan));
+        var face = PdfAFontEmbedding.FaceOf(standard);
+        var name = PdfAConversionFontWriter.SubsetName(BundledFaces.ResourceName(face.Family, face.Bold, face.Italic), plan.Glyphs);
+        PdfAConversionFontWriter.Write(session.Store, id, new(name, face, standard, program, subset, plan));
         return null;
     }
 }

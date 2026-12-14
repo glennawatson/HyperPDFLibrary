@@ -218,11 +218,12 @@ internal static class PlanBuilder
             return false;
         }
 
-        foreach (var feature in overrides)
+        for (var i = overrides.Count - 1; i >= 0; i--)
         {
-            if (feature.Value == 0 && OtTag.Of(feature.Tag) == tag)
+            var feature = overrides[i];
+            if (OtTag.Of(feature.Tag) == tag)
             {
-                return true;
+                return feature.Value == 0;
             }
         }
 

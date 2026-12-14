@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Security.Cryptography.X509Certificates;
-using HyperPdf.Core.Signatures;
 using HyperPdfLibrary.Signatures;
 
 namespace HyperPdfLibrary.Tests.Signatures;
@@ -43,7 +42,7 @@ public sealed class EcSignatureValidationTests
     /// <summary>Gets the encoded id-sha256 OID.</summary>
     private static byte[] Sha256 => [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01];
 
-    /// <summary>Independent signatures on every listed curve validate in the library and the viewer.</summary>
+    /// <summary>Independent signatures on every listed curve validate.</summary>
     /// <param name="name">The signature file.</param>
     /// <param name="certificate">The signer's certificate file.</param>
     /// <param name="digest">The digest the signature uses.</param>
@@ -67,7 +66,6 @@ public sealed class EcSignatureValidationTests
         using var root = EcSignatures.Certificate(certificate);
         var file = EcSignatures.Sign(EcSignatures.Signature(name));
         var report = SignatureFixtures.Validate(file, root)[0];
-        var viewer = SignatureFixtures.ViewerCheck(file, root);
 
         using (Assert.Multiple())
         {
@@ -76,11 +74,10 @@ public sealed class EcSignatureValidationTests
             await Assert.That(report.SignatureValid).IsTrue();
             await Assert.That(report.Cms.Digest).IsEqualTo(digest);
             await Assert.That(report.Cms.Signer!.Thumbprint).IsEqualTo(root.Thumbprint);
-            await Assert.That(viewer.Integrity).IsEqualTo(SignatureIntegrity.Intact);
         }
     }
 
-    /// <summary>Changing one signed byte fails each independent signature in the library and the viewer.</summary>
+    /// <summary>Changing one signed byte fails each independent signature.</summary>
     /// <param name="name">The signature file.</param>
     /// <param name="certificate">The signer's certificate file.</param>
     /// <param name="digest">The digest the signature uses.</param>
@@ -106,7 +103,6 @@ public sealed class EcSignatureValidationTests
             await Assert.That(report.Cms.Status).IsEqualTo(PdfCmsStatus.Checked);
             await Assert.That(report.DigestValid).IsFalse();
             await Assert.That(report.SignatureValid).IsFalse();
-            await Assert.That(SignatureFixtures.ViewerCheck(file, root).Integrity).IsEqualTo(SignatureIntegrity.Invalid);
         }
     }
 
@@ -125,7 +121,6 @@ public sealed class EcSignatureValidationTests
         {
             await Assert.That(report.Cms.Status).IsEqualTo(PdfCmsStatus.Checked);
             await Assert.That(report.SignatureValid).IsFalse();
-            await Assert.That(SignatureFixtures.ViewerCheck(file, root).Integrity).IsEqualTo(SignatureIntegrity.Invalid);
         }
     }
 
@@ -149,15 +144,12 @@ public sealed class EcSignatureValidationTests
         using var root = EcSignatures.Certificate(certificate);
         var file = EcSignatures.Sign(EcSignatures.Signature(name));
         var report = SignatureFixtures.Validate(file, root)[0];
-        var viewer = SignatureFixtures.ViewerCheck(file, root);
 
         using (Assert.Multiple())
         {
             await Assert.That(report.Cms.Status).IsEqualTo(PdfCmsStatus.CurveDigestNotAllowed);
             await Assert.That(report.SignatureValid).IsFalse();
             await Assert.That(report.Cms.Detail).Contains("does not allow");
-            await Assert.That(viewer.Integrity).IsEqualTo(SignatureIntegrity.CurveDigestNotAllowed);
-            await Assert.That(viewer.Summary).Contains("not valid");
         }
     }
 
@@ -169,14 +161,12 @@ public sealed class EcSignatureValidationTests
         using var root = EcSignatures.Certificate("explicit.crt");
         var file = EcSignatures.Sign(EcSignatures.Signature("explicit-sha256.p7s"));
         var report = SignatureFixtures.Validate(file, root)[0];
-        var viewer = SignatureFixtures.ViewerCheck(file, root);
 
         using (Assert.Multiple())
         {
             await Assert.That(report.Cms.Status).IsEqualTo(PdfCmsStatus.UnnamedCurve);
             await Assert.That(report.SignatureValid).IsFalse();
             await Assert.That(report.Cms.Detail).Contains("named curve");
-            await Assert.That(viewer.Integrity).IsEqualTo(SignatureIntegrity.UnnamedCurve);
         }
     }
 
@@ -192,14 +182,11 @@ public sealed class EcSignatureValidationTests
         var signature = EcSignatures.Replace(EcSignatures.Signature("p256-sha256.p7s"), EcdsaSha256, EcdsaSha384);
         var file = EcSignatures.Sign(signature);
         var report = SignatureFixtures.Validate(file, root)[0];
-        var viewer = SignatureFixtures.ViewerCheck(file, root);
 
         using (Assert.Multiple())
         {
             await Assert.That(report.Cms.Status).IsEqualTo(PdfCmsStatus.DigestMismatch);
             await Assert.That(report.SignatureValid).IsFalse();
-            await Assert.That(viewer.Integrity).IsEqualTo(SignatureIntegrity.DigestMismatch);
-            await Assert.That(viewer.Summary).Contains("different digest");
         }
     }
 
@@ -223,7 +210,6 @@ public sealed class EcSignatureValidationTests
         {
             await Assert.That(report.Cms.Status).IsEqualTo(PdfCmsStatus.CurveDigestNotAllowed);
             await Assert.That(report.SignatureValid).IsFalse();
-            await Assert.That(SignatureFixtures.ViewerCheck(file, root).Integrity).IsEqualTo(SignatureIntegrity.CurveDigestNotAllowed);
         }
     }
 
@@ -248,7 +234,6 @@ public sealed class EcSignatureValidationTests
         {
             await Assert.That(report.Cms.Status).IsEqualTo(PdfCmsStatus.Unsupported);
             await Assert.That(report.SignatureValid).IsFalse();
-            await Assert.That(SignatureFixtures.ViewerCheck(file, root).Integrity).IsEqualTo(SignatureIntegrity.Unsupported);
         }
     }
 

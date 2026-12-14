@@ -51,8 +51,8 @@ internal static class PdfASimpleWidths
             return false;
         }
 
-        var index = (int)(code - first);
-        width = index < widths.Count && widths.Get(index) is { IsNumber: true } entry ? entry.AsNumber() : null;
+        var index = (ulong)code - (ulong)first;
+        width = index < (ulong)widths.Count && widths.Get((int)index) is { IsNumber: true } entry ? entry.AsNumber() : null;
         return true;
     }
 }

@@ -78,7 +78,7 @@ public static class PdfAppearances
         var offset = 0;
         foreach (var length in lengths)
         {
-            if (length <= 0 || offset + length > points.Length)
+            if (length <= 0 || length > points.Length - offset)
             {
                 return;
             }

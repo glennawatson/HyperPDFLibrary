@@ -49,7 +49,7 @@ internal static class Pdf20ConversionSource
             return Refused(
                 Pdf20ConversionSession.Specification,
                 "7.6.1",
-                "The document is protected with a password. PDF 2.0 deprecates the older kinds of protection, and HyperPDF cannot write the newest kind yet, "
+                "The document is protected with a password. PDF 2.0 deprecates the older kinds of protection, and this program cannot write the newest kind yet, "
                 + "so the copy would lose its protection. Remove the protection first, then save the copy.");
         }
 
@@ -74,7 +74,7 @@ internal static class Pdf20ConversionSource
         }
 
         var fields = store.Catalog.GetDictionary(KnownName.AcroForm)?.GetArray(KnownName.Fields);
-        return fields is not null && SignaturePresence.HasSignedField(fields, 0);
+        return fields is not null && SignaturePresence.HasSignedField(fields);
     }
 
     /// <summary>Refuses a file that claims PDF/A-1, 2 or 3, or a PDF/X edition older than PDF/X-6.</summary>

@@ -5,6 +5,7 @@
 using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Annotations;
 using HyperPdfLibrary.Compat;
+using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.PageObjects;
@@ -60,7 +61,15 @@ public static class PdfPageContentApplication
     internal static void CommitToPage(PdfPageContent state)
     {
         var store = state.Document.Objects;
-        var current = PdfPageAnnotations.GetPageDictionary(store, state.Page!);
+        var page = Required.Value(state.Page);
+        if (!page.Id.IsValid)
+        {
+            // A page written inside the page tree is given an object of its own, as only an object can be replaced.
+            PdfDocumentPageOperations.MakePagesIndirect(state.Document);
+            page = PdfDocumentPages.GetPage(state.Document, page.Index);
+        }
+
+        var current = PdfPageAnnotations.GetPageDictionary(store, page);
         var copy = current.Clone();
         var bytes = PdfPageContentWriter.Regenerate(state, state.ApplyMode);
         var contents = StoreEditing.Add(store, PdfValue.FromStream(PdfPageContentApplication.CreateStream(new(store, 1), bytes)));
@@ -70,7 +79,7 @@ public static class PdfPageContentApplication
             copy.Set(KnownName.Resources, PdfValue.FromDictionary(resources));
         }
 
-        StoreEditing.Replace(store, state.Page!.Id, PdfValue.FromDictionary(copy));
+        StoreEditing.Replace(store, page.Id, PdfValue.FromDictionary(copy));
     }
 
     /// <summary>Stores the regenerated content as a new form XObject.</summary>
@@ -80,7 +89,7 @@ public static class PdfPageContentApplication
     internal static PdfValue CommitAsForm(PdfPageContent state, PdfObjectStore store)
     {
         var bytes = PdfPageContentWriter.Regenerate(state);
-        var dictionary = state.FormObject!.Stream.Dictionary.Clone();
+        var dictionary = Required.Value(state.FormObject).Stream.Dictionary.Clone();
         _ = dictionary.Remove(KnownName.Filter);
         _ = dictionary.Remove(KnownName.DecodeParms);
         _ = dictionary.Remove(KnownName.Length);

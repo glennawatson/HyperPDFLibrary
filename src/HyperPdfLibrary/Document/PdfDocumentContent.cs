@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Buffers;
+using HyperPdfLibrary.Annotations;
 using HyperPdfLibrary.Filters;
 using HyperPdfLibrary.Objects;
 
@@ -89,7 +90,7 @@ cancellationToken);
     public static PdfAnnotationContent ScanAnnotations(PdfDocument document, int pageIndex)
     {
         var content = PdfAnnotationContent.None;
-        if ((uint)pageIndex >= (uint)document.PageCount || PdfDocumentPages.GetPage(document, pageIndex).Dictionary.GetArray(KnownName.Annots) is not { } annots)
+        if (GetAnnotations(document, pageIndex) is not { } annots)
         {
             return content;
         }
@@ -122,15 +123,8 @@ cancellationToken);
     public static void GetWidgetScripts(PdfDocument document, int pageIndex, List<string> output)
     {
         ArgumentNullException.ThrowIfNull(output);
-        if ((uint)pageIndex >= (uint)document.PageCount || PdfDocumentPages.GetPage(document, pageIndex).Dictionary.GetArray(KnownName.Annots) is not { } annots)
-        {
-            return;
-        }
-
-        for (var i = 0; i < annots.Count; i++)
-        {
-            PdfDocumentContent.AddWidgetScripts(annots.GetDictionary(i), output);
-        }
+        var visitor = new ScriptCollector(output);
+        _ = VisitWidgetScripts(document, pageIndex, ref visitor, CancellationToken.None);
     }
 
     /// <summary>Hands each field script of a page to a visitor as characters, stopping when the visitor says so.</summary>
@@ -140,11 +134,13 @@ cancellationToken);
     /// <param name="visitor">The visitor.</param>
     /// <param name="cancellationToken">Cancels annotation walking and script decoding.</param>
     /// <returns><see langword="true"/> when the visitor stopped the walk.</returns>
-    internal static bool VisitWidgetScripts<TVisitor>(PdfDocument document, int pageIndex, ref TVisitor visitor, CancellationToken cancellationToken)
+    /// <exception cref="ArgumentNullException"><paramref name="document"/> is <see langword="null"/>.</exception>
+    public static bool VisitWidgetScripts<TVisitor>(PdfDocument document, int pageIndex, ref TVisitor visitor, CancellationToken cancellationToken)
         where TVisitor : struct, IWidgetScriptVisitor
     {
+        ArgumentNullException.ThrowIfNull(document);
         cancellationToken.ThrowIfCancellationRequested();
-        if ((uint)pageIndex >= (uint)document.PageCount || PdfDocumentPages.GetPage(document, pageIndex).Dictionary.GetArray(KnownName.Annots) is not { } annots)
+        if (GetAnnotations(document, pageIndex) is not { } annots)
         {
             return false;
         }
@@ -163,6 +159,13 @@ cancellationToken);
 
         return false;
     }
+
+    /// <summary>Finds the current annotation array, including changes made since the page tree was cached.</summary>
+    /// <param name="document">The document.</param>
+    /// <param name="pageIndex">The page index.</param>
+    /// <returns>The array, or null for a missing page or annotations.</returns>
+    internal static PdfArray? GetAnnotations(PdfDocument document, int pageIndex) =>
+        (uint)pageIndex < (uint)document.PageCount ? PdfPageAnnotations.GetArray(document.Objects, PdfDocumentPages.GetPage(document, pageIndex)) : null;
 
     /// <summary>Visits the keystroke, format, validate and calculate scripts of one /AA dictionary.</summary>
     /// <typeparam name="TVisitor">The visitor type.</typeparam>
@@ -191,7 +194,7 @@ cancellationToken);
         return script.Kind switch
         {
             PdfKind.String => PdfDocumentContent.VisitBytes(script.AsStringBytes(), ref visitor, cancellationToken),
-            PdfKind.Stream => PdfDocumentContent.VisitStream(script.AsStream()!, ref visitor, cancellationToken),
+            PdfKind.Stream => PdfDocumentContent.VisitStream(script.RequireStream(), ref visitor, cancellationToken),
             _ => false,
         };
     }
@@ -324,22 +327,6 @@ cancellationToken);
         _ => PdfAnnotationContent.None,
     };
 
-    /// <summary>Appends the scripts of one annotation when it is a form widget.</summary>
-    /// <param name="annotation">The annotation, or <see langword="null"/>.</param>
-    /// <param name="output">The list receiving each non-empty script.</param>
-    private static void AddWidgetScripts(PdfDictionary? annotation, List<string> output)
-    {
-        if (annotation is null || !annotation.IsName(KnownName.Subtype, KnownName.Widget) || PdfDocumentContent.GetAdditionalActions(annotation) is not { } actions)
-        {
-            return;
-        }
-
-        PdfDocumentContent.AddScript(actions, KnownName.K, output);
-        PdfDocumentContent.AddScript(actions, KnownName.F, output);
-        PdfDocumentContent.AddScript(actions, KnownName.V, output);
-        PdfDocumentContent.AddScript(actions, KnownName.C, output);
-    }
-
     /// <summary>Finds a field's /AA dictionary, inherited from its parents.</summary>
     /// <param name="field">The field or widget.</param>
     /// <returns>The dictionary, or <see langword="null"/>.</returns>
@@ -359,22 +346,15 @@ cancellationToken);
         return null;
     }
 
-    /// <summary>Appends the JavaScript of one additional action, when it has some.</summary>
-    /// <param name="actions">The /AA dictionary.</param>
-    /// <param name="key">The action's key.</param>
-    /// <param name="output">The list receiving the script.</param>
-    private static void AddScript(PdfDictionary actions, KnownName key, List<string> output)
+    /// <summary>Collects non-empty widget scripts in visitation order.</summary>
+    /// <param name="output">The caller's list.</param>
+    private readonly struct ScriptCollector(List<string> output) : IWidgetScriptVisitor
     {
-        var script = actions.GetDictionary(key)?.Get(KnownName.JS) ?? default;
-        var text = script.Kind switch
+        /// <inheritdoc/>
+        bool IWidgetScriptVisitor.Visit(ReadOnlySpan<char> script)
         {
-            PdfKind.String => PdfText.Decode(script.AsStringBytes()),
-            PdfKind.Stream => PdfText.Decode(script.AsStream()!.DecodeToArray()),
-            _ => string.Empty,
-        };
-        if (text.Length > 0)
-        {
-            output.Add(text);
+            output.Add(script.ToString());
+            return false;
         }
     }
 }

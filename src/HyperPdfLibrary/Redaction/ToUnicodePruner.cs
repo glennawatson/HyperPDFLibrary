@@ -19,72 +19,63 @@ internal static class ToUnicodePruner
     /// <param name="cancellationToken">Checked once per page.</param>
     internal static void Run(PdfDocument document, RedactionTally tally, CancellationToken cancellationToken)
     {
-        if (tally.RemovedCodes.Count == 0)
+        var unusedByMap = new Dictionary<PdfObjectId, HashSet<int>>();
+        foreach (var (font, codes) in tally.RemovedCodes)
+        {
+            var id = font.GetRaw(KnownName.ToUnicode).AsReference();
+            if (id.IsValid)
+            {
+                ref var unused = ref CollectionsMarshal.GetValueRefOrAddDefault(unusedByMap, id, out _);
+                (unused ??= []).UnionWith(codes);
+            }
+        }
+
+        if (unusedByMap.Count == 0)
         {
             return;
         }
 
-        var stillUsed = new Dictionary<PdfDictionary, HashSet<int>>();
         for (var page = 0; page < document.PageCount; page++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Collect(PdfPageContentReader.Read(document, page, cancellationToken), tally.RemovedCodes, stillUsed);
+            PreserveUsedCodes(PdfPageContentReader.Read(document, page, cancellationToken), unusedByMap);
         }
 
-        foreach (var (font, codes) in tally.RemovedCodes)
+        foreach (var (id, unused) in unusedByMap)
         {
-            var unused = new HashSet<int>(codes);
-            if (stillUsed.TryGetValue(font, out var used))
-            {
-                unused.ExceptWith(used);
-            }
-
-            Prune(document.Objects, font, unused, tally);
+            Prune(document.Objects, id, unused, tally);
         }
     }
 
-    /// <summary>Collects the codes that text still shows in fonts of interest, in a content and in the forms it paints.</summary>
+    /// <summary>Retains codes still shown by any font sharing a map, including text inside forms.</summary>
     /// <param name="content">The content.</param>
-    /// <param name="fonts">The fonts of interest.</param>
-    /// <param name="used">Receives the codes still shown.</param>
-    private static void Collect(PdfPageContent content, Dictionary<PdfDictionary, HashSet<int>> fonts, Dictionary<PdfDictionary, HashSet<int>> used)
+    /// <param name="unusedByMap">Codes that may still be removed from each map.</param>
+    private static void PreserveUsedCodes(PdfPageContent content, Dictionary<PdfObjectId, HashSet<int>> unusedByMap)
     {
         foreach (var item in content.Objects)
         {
-            if (item is PdfTextObject { Font: { } font } text && fonts.ContainsKey(font.Dictionary))
+            if (item is PdfTextObject { Font: { } font } text && unusedByMap.TryGetValue(font.Dictionary.GetRaw(KnownName.ToUnicode).AsReference(), out var unused))
             {
-                AddCodes(text, used, font.Dictionary);
+                foreach (var glyph in text.Glyphs)
+                {
+                    _ = unused.Remove(glyph.Code);
+                }
             }
             else if (item is PdfFormObject form)
             {
-                Collect(form.GetContent(), fonts, used);
+                PreserveUsedCodes(form.GetContent(), unusedByMap);
             }
-        }
-    }
-
-    /// <summary>Adds the codes of a text object.</summary>
-    /// <param name="text">The text object.</param>
-    /// <param name="used">Receives the codes.</param>
-    /// <param name="font">The font dictionary.</param>
-    private static void AddCodes(PdfTextObject text, Dictionary<PdfDictionary, HashSet<int>> used, PdfDictionary font)
-    {
-        ref var codes = ref CollectionsMarshal.GetValueRefOrAddDefault(used, font, out _);
-        codes ??= [];
-        foreach (var glyph in text.Glyphs)
-        {
-            _ = codes.Add(glyph.Code);
         }
     }
 
     /// <summary>Rewrites one font's /ToUnicode map.</summary>
     /// <param name="store">The document's objects.</param>
-    /// <param name="font">The font dictionary.</param>
+    /// <param name="id">The map's object identifier.</param>
     /// <param name="unused">The codes to drop.</param>
     /// <param name="tally">Receives the count.</param>
-    private static void Prune(PdfObjectStore store, PdfDictionary font, HashSet<int> unused, RedactionTally tally)
+    private static void Prune(PdfObjectStore store, PdfObjectId id, HashSet<int> unused, RedactionTally tally)
     {
-        var id = font.GetRaw(KnownName.ToUnicode).AsReference();
-        if (unused.Count == 0 || !id.IsValid || font.Get(KnownName.ToUnicode).AsStream() is not { } map)
+        if (unused.Count == 0 || StoreReading.GetObject(store, id).AsStream() is not { } map)
         {
             return;
         }

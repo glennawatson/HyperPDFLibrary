@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Editing;
 using HyperPdfLibrary.Objects;
 
@@ -22,8 +23,8 @@ internal sealed class NormalisationEdit
     /// <summary>The transaction, started on first use.</summary>
     private PdfEditTransaction? _transaction;
 
-    /// <summary>Whether this edit started the transaction, so it commits or rolls it back.</summary>
-    private bool _owned;
+    /// <summary>The transaction this edit must finish, or null when the caller owns it.</summary>
+    private PdfEditTransaction? _owned;
 
     /// <summary>Initializes a new instance of the <see cref="NormalisationEdit"/> class.</summary>
     /// <param name="store">The objects the edit changes.</param>
@@ -38,37 +39,24 @@ internal sealed class NormalisationEdit
     /// <summary>Commits the transaction when this edit started it.</summary>
     internal void Commit()
     {
-        if (!_owned || _transaction is null)
+        if (Pages > 0)
         {
-            return;
+            Transaction.AddKinds(PdfChangeKinds.PageChanges);
         }
 
-        _transaction.AddKinds(PdfChangeKinds.PageChanges);
-        _transaction.Commit();
+        _owned?.Commit();
     }
 
     /// <summary>Rolls the transaction back when this edit started it.</summary>
-    internal void Rollback()
-    {
-        if (_owned)
-        {
-            _transaction?.Rollback();
-        }
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void Rollback() => _owned?.Rollback();
 
     /// <summary>Joins the open transaction, or starts one.</summary>
     /// <returns>The transaction.</returns>
     private PdfEditTransaction JoinOrBegin()
     {
-        lock (_store.Gate)
-        {
-            if (StoreTransactions.GetCurrentTransaction(_store) is { } open)
-            {
-                return open;
-            }
-
-            _owned = true;
-            return StoreTransactions.BeginTransaction(_store, Label);
-        }
+        var transaction = PdfGuardTransactions.JoinOrBegin(_store, Label, out var owned);
+        _owned = owned ? transaction : null;
+        return transaction;
     }
 }

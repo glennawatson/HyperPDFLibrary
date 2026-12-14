@@ -82,4 +82,9 @@ internal sealed class SkiaRenderImage : IPdfRenderImage
     /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Dispose() => Interlocked.Exchange(ref _native, null)?.Dispose();
+
+    /// <summary>Takes ownership of an image returned by a native factory.</summary>
+    /// <param name="image">The factory result, or null when it could not allocate the image.</param>
+    /// <returns>The managed owner, or null when there is no image.</returns>
+    internal static SkiaRenderImage? TakeOwnership(SKImage? image) => image is null ? null : new(image);
 }

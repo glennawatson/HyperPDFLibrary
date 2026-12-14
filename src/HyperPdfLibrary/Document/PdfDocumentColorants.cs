@@ -50,9 +50,9 @@ public static class PdfDocumentColorants
     /// <returns>The colorants.</returns>
     private static PdfColorant[] Collect(PdfDocument document, int pageIndex, CancellationToken cancellationToken)
     {
+        ObjectDisposedException.ThrowIf(document.IsDisposed, document);
         ArgumentOutOfRangeException.ThrowIfNegative(pageIndex);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(pageIndex, document.PageCount);
-        ObjectDisposedException.ThrowIf(document.IsDisposed, document);
         cancellationToken.ThrowIfCancellationRequested();
         var collector = new PageColorantCollector();
 
@@ -63,14 +63,7 @@ public static class PdfDocumentColorants
         {
             ContentExecution.RunPage(interpreter, PdfDocumentPages.GetPage(document, pageIndex));
         }
-        catch (Exception ex) when (ex is InvalidDataException or
-        PdfException or
-        ArgumentException or
-        InvalidOperationException or
-        IndexOutOfRangeException or
-        NotSupportedException or
-        FormatException or
-        OverflowException)
+        catch (Exception ex) when (ContentExecution.IsRecoverable(ex))
         {
             // The colorants painted before damaged content stops the walk are still listed.
         }

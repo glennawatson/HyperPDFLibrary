@@ -62,10 +62,10 @@ internal sealed class ImageRecoder
     private PdfOptimizeOptions _options;
 
     /// <summary>The document's image codec.</summary>
-    private PdfDrawingServices _drawingServices = null!;
+    private PdfDrawingServices? _drawingServices;
 
     /// <summary>The source store that owns encoding scratch when no shared service pool was selected.</summary>
-    private PdfObjectStore _scratchStore = null!;
+    private PdfObjectStore? _scratchStore;
 
     /// <summary>Whether the document may hold JPEG 2000 images: false for PDF/A-1.</summary>
     private bool _allowJpx;
@@ -80,7 +80,10 @@ internal sealed class ImageRecoder
     private byte[]? _encodedBytes;
 
     /// <summary>Gets the optional host codec used to resample images.</summary>
-    private IPdfImageCodec? Codec => _drawingServices.Images;
+    private IPdfImageCodec? Codec => Required.Value(_drawingServices).Images;
+
+    /// <summary>Gets the store that owns encoding scratch.</summary>
+    private PdfObjectStore ScratchStore => Required.Value(_scratchStore);
 
     /// <summary>Sets what the recoder works with, so one recoder serves every run of a session.</summary>
     /// <param name="options">The options.</param>
@@ -104,8 +107,8 @@ internal sealed class ImageRecoder
     {
         ReleaseOutput();
         _options = default;
-        _drawingServices = null!;
-        _scratchStore = null!;
+        _drawingServices = null;
+        _scratchStore = null;
         _cancellationToken = default;
     }
 
@@ -226,14 +229,14 @@ internal sealed class ImageRecoder
         var codings = Codings(isMask);
         if (codec != CodecKind.Jpeg && MonochromeTarget(use, size, image.Dictionary, isMask) is { } target)
         {
-            var shrunk = BilevelRecoder.Downsample(image, size, target, codings, Codec, _scratchStore.ScratchPools, _cancellationToken);
+            var shrunk = BilevelRecoder.Downsample(image, size, target, codings, Codec, ScratchStore.ScratchPools, _cancellationToken);
             if (shrunk.Stream is not null)
             {
                 return shrunk;
             }
         }
 
-        return codings.IsAnyEnabled ? BilevelRecoder.Recode(image, codec, size, codings, _scratchStore.ScratchPools, _cancellationToken) : ImageOutcome.Unchanged;
+        return codings.IsAnyEnabled ? BilevelRecoder.Recode(image, codec, size, codings, ScratchStore.ScratchPools, _cancellationToken) : ImageOutcome.Unchanged;
     }
 
     /// <summary>Works out the size to shrink a 1-bit image to, when it is drawn well above the black-and-white target resolution.</summary>
@@ -357,7 +360,7 @@ internal sealed class ImageRecoder
             var data = samples.WrittenSpan[..needed];
             if (size.Components == 1 && job.Codings.IsAnyEnabled && BilevelEncoder.IsBlackAndWhite(data))
             {
-                return BilevelRecoder.PackAndCode(job.Image, data, size, job.Codings, _scratchStore.ScratchPools, _cancellationToken);
+                return BilevelRecoder.PackAndCode(job.Image, data, size, job.Codings, ScratchStore.ScratchPools, _cancellationToken);
             }
 
             if (_allowJpx && _options.ImageCodec == PdfOptimizeImageCodec.Jpeg2000)
@@ -538,9 +541,10 @@ internal sealed class ImageRecoder
     /// <returns>A stream borrowing those bytes while the writer serializes it.</returns>
     private PdfStream RetainOutput(PdfDictionary dictionary, ref PooledBuffer output)
     {
-        _encodedBytes = output.TakeArray(out var length);
+        // Only accepted encodings are retained, and they are never empty, so the array is always taken.
+        _encodedBytes = Required.Value(output.TakeArray(out var length));
         dictionary.Set(KnownName.Length, PdfValue.FromInteger(length));
-        return new(dictionary, _encodedBytes ?? [], 0, length, default, false);
+        return new(dictionary, _encodedBytes, 0, length, default, false);
     }
 
     /// <summary>Returns the preceding image's bytes after its writer chunk has been produced.</summary>

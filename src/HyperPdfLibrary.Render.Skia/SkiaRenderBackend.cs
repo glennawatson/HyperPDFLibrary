@@ -60,22 +60,28 @@ public sealed class SkiaRenderBackend : IPdfRenderBackend
     public IPdfRenderImage? CreateImage(PdfImageData data)
     {
         ArgumentNullException.ThrowIfNull(data);
-        if (data.Width <= 0 || data.Height <= 0 || data.Pixels.Length == 0)
+        if (data.Width <= 0 || data.Height <= 0)
         {
             return null;
         }
 
         var info = ImageInfo(data);
-        var rowBytes = data.Width * info.BytesPerPixel;
+        var requiredRow = (long)data.Width * info.BytesPerPixel;
+        if (requiredRow > data.Pixels.Length / data.Height)
+        {
+            return null;
+        }
+
+        var rowBytes = (int)requiredRow;
         if (!data.IsPinned)
         {
-            return new SkiaRenderImage(SKImage.FromPixelCopy(info, data.Pixels, rowBytes));
+            return SkiaRenderImage.TakeOwnership(SKImage.FromPixelCopy(info, data.Pixels, rowBytes));
         }
 
         // The decoder allocated this array on the pinned object heap. The native release context retains its lifetime.
         using var pixmap = new SKPixmap(info, Marshal.UnsafeAddrOfPinnedArrayElement(data.Pixels, 0), rowBytes);
         var native = SKImage.FromPixels(pixmap, ReleasePixels, data.Pixels);
-        return native is null ? null : new SkiaRenderImage(native);
+        return SkiaRenderImage.TakeOwnership(native);
     }
 
     /// <inheritdoc/>
@@ -158,7 +164,7 @@ public sealed class SkiaRenderBackend : IPdfRenderBackend
 
     /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-public PatternCell ComposeTile(IPdfRenderPicture cell, PdfRectangle box, float stepX, float stepY, float scale) =>
+    public PatternCell ComposeTile(IPdfRenderPicture cell, PdfRectangle box, float stepX, float stepY, float scale) =>
         Session.TileComposer.Compose(SkiaResources.Picture(cell), box, stepX, stepY, scale);
 
     /// <summary>Converts a managed raster layout.</summary>
@@ -189,7 +195,7 @@ public PatternCell ComposeTile(IPdfRenderPicture cell, PdfRectangle box, float s
                 pixels.Slice(row * rowBytes, visibleRow).CopyTo(packed.AsSpan(row * visibleRow, visibleRow));
             }
 
-            fixed (byte* pointer = packed)
+            fixed (byte* pointer = packed.AsSpan())
             {
                 return new(SKImage.FromPixelCopy(info, (nint)pointer, visibleRow));
             }

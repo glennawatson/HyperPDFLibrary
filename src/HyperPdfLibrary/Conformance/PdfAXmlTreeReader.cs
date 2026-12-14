@@ -66,37 +66,26 @@ internal static class PdfAXmlTreeReader
     /// <param name="open">The open elements, innermost on top.</param>
     private static void Add(XmlReader reader, Stack<PdfAXmlNode> open)
     {
-        switch (reader.NodeType)
+        if (reader.NodeType == XmlNodeType.Element)
         {
-            case XmlNodeType.Element:
+            var element = ReadElement(reader);
+            open.Peek().Children.Add(element);
+            if (!reader.IsEmptyElement)
             {
-                var element = ReadElement(reader);
-                open.Peek().Children.Add(element);
-                if (!reader.IsEmptyElement)
-                {
-                    open.Push(element);
-                }
-
-                break;
+                open.Push(element);
             }
-
-            case XmlNodeType.EndElement:
-            {
-                _ = open.Pop();
-                break;
-            }
-
-            case XmlNodeType.Text or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace:
-            {
-                AddText(open.Peek(), reader.Value);
-                break;
-            }
-
-            default:
-            {
-                AddOther(reader, open.Peek());
-                break;
-            }
+        }
+        else if (reader.NodeType == XmlNodeType.EndElement)
+        {
+            _ = open.Pop();
+        }
+        else if (reader.NodeType is XmlNodeType.Text or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
+        {
+            AddText(open.Peek(), reader.Value);
+        }
+        else
+        {
+            AddOther(reader, open.Peek());
         }
     }
 

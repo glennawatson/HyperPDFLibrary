@@ -48,21 +48,15 @@ internal sealed class ImageDecode
     /// <summary>Waits without holding a thread until the decode has finished.</summary>
     /// <param name="cancellationToken">Stops this wait only.</param>
     /// <returns>A task that completes when the decode has finished.</returns>
-    internal Task WaitAsync(CancellationToken cancellationToken)
+    internal Task WaitAsync(CancellationToken cancellationToken) =>
+        Volatile.Read(ref _finished) != 0 ? Task.CompletedTask : RegisterWait(cancellationToken);
+
+    /// <summary>Registers a waiter, including when decoding finished between the caller's check and registration.</summary>
+    /// <param name="cancellationToken">Stops this wait without cancelling the decode.</param>
+    /// <returns>The shared completion or a cancellable wait on it.</returns>
+    internal Task RegisterWait(CancellationToken cancellationToken)
     {
-        if (Volatile.Read(ref _finished) != 0)
-        {
-            return Task.CompletedTask;
-        }
-
-        var completion = Volatile.Read(ref _completion);
-        if (completion is null)
-        {
-            var created = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            completion = Interlocked.CompareExchange(ref _completion, created, null) ?? created;
-        }
-
-        // Completion can precede publication; either this check or Complete observes the other side's publication.
+        var completion = LazyInitializer.EnsureInitialized(ref _completion, static () => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
         if (Volatile.Read(ref _finished) != 0)
         {
             _ = completion.TrySetResult();

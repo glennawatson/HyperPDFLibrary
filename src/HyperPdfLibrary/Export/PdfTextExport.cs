@@ -146,13 +146,8 @@ public static class PdfTextExport
     /// <returns>The emphasis; none for generated text.</returns>
     private static TextEmphasis EmphasisOf(PdfTextPage page, int textIndex)
     {
-        var index = page.CharIndexFromTextIndex(textIndex);
-        if (index < 0)
-        {
-            return TextEmphasis.None;
-        }
-
-        var style = page.GetCharStyle(index);
+        // Every index into the text has a character, including the spaces the text layer generates.
+        var style = page.GetCharStyle(page.CharIndexFromTextIndex(textIndex));
         var result = style.IsBold ? TextEmphasis.Bold : TextEmphasis.None;
         result |= (style.FontFlags & FontFlags.Italic) != 0 ? TextEmphasis.Italic : TextEmphasis.None;
         return result | ((style.Decorations & PdfTextDecorations.Underline) != 0 ? TextEmphasis.Underline : TextEmphasis.None);

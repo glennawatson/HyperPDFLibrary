@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Editing;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Forms;
 
@@ -101,7 +102,7 @@ public static class PdfFormFieldRenaming
         cancellationToken.ThrowIfCancellationRequested();
         var run = new RenameRun(document, name, requested, partialOnly, cancellationToken);
         PdfDocumentEditing.RunEdit(document, "Rename form field", PdfChangeKinds.Other, PdfCacheScopes.None, run, Apply);
-        return run.Result ?? Refused(name, requested, "The rename was not made.");
+        return Required.Value(run.Result);
     }
 
     /// <summary>Plans the rename and makes it inside the transaction.</summary>
@@ -115,7 +116,7 @@ public static class PdfFormFieldRenaming
             var newName = run.PartialOnly ? FormFieldNames.Join(FormFieldNames.GetParent(run.Name), run.Requested) : run.Requested;
             var invalid = run.PartialOnly ? FormFieldNames.ValidatePartial(run.Requested) : null;
             var plan = invalid is null ? FormFieldRenaming.Plan(run.Document, index, run.Name, newName, out invalid) : null;
-            run.Result = plan?.Apply(transaction, run.CancellationToken) ?? Refused(run.Name, newName, invalid ?? "The rename was not made.");
+            run.Result = plan is null ? Refused(run.Name, newName, Required.Value(invalid)) : plan.Apply(transaction, run.CancellationToken);
         }
     }
 

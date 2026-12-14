@@ -14,18 +14,10 @@ internal static class LazyCaches
     /// <typeparam name="TValue">The value type.</typeparam>
     /// <param name="slot">The field that holds the cache.</param>
     /// <returns>The cache.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static ObjectCache<TKey, TValue> Get<TKey, TValue>(ref ObjectCache<TKey, TValue>? slot)
         where TKey : notnull
-        where TValue : class
-    {
-        if (Volatile.Read(ref slot) is { } existing)
-        {
-            return existing;
-        }
-
-        var created = new ObjectCache<TKey, TValue>();
-        return Interlocked.CompareExchange(ref slot, created, null) ?? created;
-    }
+        where TValue : class => LazyInitializer.EnsureInitialized(ref slot, static () => new ObjectCache<TKey, TValue>());
 
     /// <summary>Empties the cache in a slot when it has been made; an unused slot stays empty.</summary>
     /// <typeparam name="TKey">The key type.</typeparam>

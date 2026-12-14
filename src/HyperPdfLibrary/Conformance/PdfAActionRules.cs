@@ -66,7 +66,7 @@ internal static class PdfAActionRules
         var catalog = context.Document.Catalog;
         if (catalog.Get(KnownName.OpenAction) is { Kind: PdfKind.Dictionary } open)
         {
-            CheckChain(scope, open.AsDictionary()!, PdfAContexts.Catalog);
+            CheckChain(scope, open.RequireDictionary(), PdfAContexts.Catalog);
         }
 
         CheckAdditional(scope, catalog, true, PdfAContexts.Catalog);
@@ -77,6 +77,22 @@ internal static class PdfAActionRules
         }
 
         CheckOutlines(scope, catalog.GetDictionary(KnownName.Outlines));
+    }
+
+    /// <summary>Determines whether the target level permits an action during conversion.</summary>
+    /// <param name="session">The conversion and its target.</param>
+    /// <param name="action">The action dictionary.</param>
+    /// <returns>Whether this action may stay in the document.</returns>
+    internal static bool Allows(PdfAConversionSession session, PdfDictionary action)
+    {
+        var names = session.Store.Names;
+        var type = names.GetString(action.GetName(KnownName.S));
+        return type == "Named" ? NamedActions.Contains(names.GetString(action.GetName(KnownName.N))) : session.Part switch
+        {
+            PdfAClaim.Part1 => TypesPdfA1.Contains(type),
+            PdfAClaim.Part4 => TypesPdfA4.Contains(type) || (session.Level == PdfALevel.PdfA4E && TypesPdfA4E.Contains(type)),
+            _ => TypesPdfA2.Contains(type),
+        };
     }
 
     /// <summary>Checks the additional actions of each page and the actions of each page's annotations.</summary>
@@ -95,7 +111,7 @@ internal static class PdfAActionRules
             var where = PdfAAnnotations.Describe(annotation);
             if (dictionary.Get(KnownName.A) is { Kind: PdfKind.Dictionary } action)
             {
-                CheckChain(scope, action.AsDictionary()!, where);
+                CheckChain(scope, action.RequireDictionary(), where);
             }
 
             CheckAdditional(scope, dictionary, !dictionary.IsName(KnownName.Subtype, KnownName.Widget), where);
@@ -123,7 +139,7 @@ internal static class PdfAActionRules
 
             if (StoreReading.Resolve(scope.Context.Document.Objects, actions.GetValueAt(i)) is { Kind: PdfKind.Dictionary } action)
             {
-                CheckChain(scope, action.AsDictionary()!, where);
+                CheckChain(scope, action.RequireDictionary(), where);
             }
         }
     }
@@ -147,7 +163,7 @@ internal static class PdfAActionRules
             var next = action.Get(KnownName.Next);
             if (next.Kind == PdfKind.Dictionary)
             {
-                pending.Push(next.AsDictionary()!);
+                pending.Push(next.RequireDictionary());
             }
             else if (next.AsArray() is { } list)
             {
@@ -166,7 +182,7 @@ internal static class PdfAActionRules
     {
         if (value.Kind == PdfKind.Dictionary)
         {
-            pending.Push(value.AsDictionary()!);
+            pending.Push(value.RequireDictionary());
         }
     }
 
@@ -213,7 +229,7 @@ internal static class PdfAActionRules
             scope.Context.CancellationToken.ThrowIfCancellationRequested();
             if (item.Get(KnownName.A) is { Kind: PdfKind.Dictionary } action)
             {
-                CheckChain(scope, action.AsDictionary()!, OutlineContext);
+                CheckChain(scope, action.RequireDictionary(), OutlineContext);
             }
 
             PushItem(pending, item.GetDictionary(KnownName.Next));

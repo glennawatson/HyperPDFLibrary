@@ -28,9 +28,6 @@ internal sealed class SkiaContentDevice : IPictureDevice, IType3GlyphScope
     /// <summary>The pixels of padding added to layer bounds so anti-aliased edges and strokes are not cut off.</summary>
     private const float BoundsPadding = 2;
 
-    /// <summary>The most copies of a large tiling period drawn directly for one shape.</summary>
-    private const int MaxTileCopies = 1024;
-
     /// <summary>The half side of the cull rectangle used for a knockout child group without bounds.</summary>
     private const float UnboundedExtent = 1e7F;
 
@@ -230,7 +227,7 @@ internal sealed class SkiaContentDevice : IPictureDevice, IType3GlyphScope
         using var native = SkiaPathConversion.Create(_pathBuilder, path, evenOdd);
         var masked = BeginMask(ref state, state.SoftMask is null ? SKRect.Empty : native.Bounds, state.Ctm);
         FillShape(native, state.Ctm, state.Fill, state.FillAlpha, state.BlendMode);
-        EndMask(ref state, masked);
+        EndMask(masked);
     }
 
     /// <inheritdoc/>
@@ -266,9 +263,8 @@ internal sealed class SkiaContentDevice : IPictureDevice, IType3GlyphScope
         var native = SkiaResources.Image(image);
         var matrix = new Matrix3x2(1F / image.Width, 0, 0, -1F / image.Height, 0, 1) * state.Ctm;
         var masked = BeginMask(ref state, new(0, 0, 1, 1), state.Ctm);
-        if (isMask && _type3.Count > 0 && CanDrawMask(ref state, masked.Active) && TryDrawImageMask(native, matrix, ref state, smooth))
+        if (isMask && _type3.Count > 0 && CanDrawMask(ref state, masked.Mask is not null) && TryDrawImageMask(native, matrix, ref state, smooth))
         {
-            EndMask(ref state, masked);
             return;
         }
 
@@ -279,7 +275,7 @@ internal sealed class SkiaContentDevice : IPictureDevice, IType3GlyphScope
         _paint.Color = isMask ? SkiaConversions.ToSkColor(state.Fill, state.FillAlpha) : WhiteWithAlpha(state.FillAlpha);
         var sampling = SkiaImageSampling.Choose(native.Width, state.Ctm, smooth, SmoothImages);
         _canvas.DrawImage(native, new SKRect(0, 0, image.Width, image.Height), sampling, _paint);
-        EndMask(ref state, masked);
+        EndMask(masked);
     }
 
     /// <inheritdoc/>
@@ -293,7 +289,7 @@ internal sealed class SkiaContentDevice : IPictureDevice, IType3GlyphScope
 
         var matrix = glyph.GlyphMatrix * state.Ctm;
         var masked = BeginMask(ref state, state.SoftMask is null ? SKRect.Empty : OutlineBounds(glyph.Font, glyph.Code, outline), matrix);
-        if (IsMode(FillModes, mode) && !state.Fill.PaintsNothing && !(CanDrawMask(ref state, masked.Active) && TryDrawMask(glyph, outline, matrix, ref state)))
+        if (IsMode(FillModes, mode) && !state.Fill.PaintsNothing && !(CanDrawMask(ref state, masked.Mask is not null) && TryDrawMask(glyph, outline, matrix, ref state)))
         {
             using var fillLease = GetGlyphPath(glyph.Font, glyph.Code, outline);
             FillTextShape(fillLease.Path, matrix, state.Fill, state.FillAlpha, state.BlendMode);
@@ -305,7 +301,7 @@ internal sealed class SkiaContentDevice : IPictureDevice, IType3GlyphScope
             StrokeGlyph(strokeLease.Path, glyph.GlyphMatrix, ref state);
         }
 
-        EndMask(ref state, masked);
+        EndMask(masked);
     }
 
     /// <inheritdoc/>
@@ -334,7 +330,7 @@ internal sealed class SkiaContentDevice : IPictureDevice, IType3GlyphScope
 
         DrawShadingPaint(shading, state.FillAlpha, state.BlendMode, MatrixScale(state.Ctm));
         RestoreCanvas();
-        EndMask(ref state, masked);
+        EndMask(masked);
     }
 
     /// <inheritdoc/>
@@ -358,9 +354,9 @@ internal sealed class SkiaContentDevice : IPictureDevice, IType3GlyphScope
         // ISO 32000-2 11.6.6 differs for the other blends (it removes the backdrop's share from the group result), which a
         // Skia layer cannot do. A group inside a knockout group starts from the parent's initial backdrop, not from what the
         // parent has drawn so far; the layer starts empty, which is that backdrop when the parent is isolated.
-        if (!group.Isolated && group.Blend == PdfBlendMode.Normal && !parentKnocksOut)
+        if (!group.Isolated && group.Blend == PdfBlendMode.Normal)
         {
-            SaveLayerWithBackdrop(SkiaConversions.ToSkRect(group.Bounds), _layerPaint);
+            SaveLayerWithBackdrop(_layerPaint);
         }
         else
         {
@@ -373,12 +369,13 @@ internal sealed class SkiaContentDevice : IPictureDevice, IType3GlyphScope
     /// <inheritdoc/>
     public void EndGroup(in GroupInfo group)
     {
-        var frame = _frames.Count > 0 ? _frames[^1] : null;
-        if (_frames.Count > 0)
+        if (_frames.Count == 0)
         {
-            _frames.RemoveAt(_frames.Count - 1);
+            return;
         }
 
+        var frame = _frames[^1];
+        _frames.RemoveAt(_frames.Count - 1);
         if (frame is not null)
         {
             EndKnockoutChild(group, frame);
@@ -393,10 +390,7 @@ internal sealed class SkiaContentDevice : IPictureDevice, IType3GlyphScope
             RestoreCanvas();
         }
 
-        if (_knockout.Count > 0)
-        {
-            _knockout.RemoveAt(_knockout.Count - 1);
-        }
+        _knockout.RemoveAt(_knockout.Count - 1);
     }
 
     /// <inheritdoc/>
@@ -574,17 +568,6 @@ internal sealed class SkiaContentDevice : IPictureDevice, IType3GlyphScope
         return new(bounds.Left - grow, bounds.Top - grow, bounds.Right + grow, bounds.Bottom + grow);
     }
 
-    /// <summary>Creates the filter that turns a colour's luminosity into alpha.</summary>
-    /// <param name="luma">The device-owned luminosity filter.</param>
-    /// <param name="transfer">The transfer table.</param>
-    /// <returns>The filter.</returns>
-    private static SKColorFilter CreateLumaFilter(SKColorFilter luma, byte[] transfer)
-    {
-        // SkiaSharp rejects null channel tables, so the colour channels get the identity table.
-        using var table = SKColorFilter.CreateTable(transfer, IdentityTable, IdentityTable, IdentityTable);
-        return SKColorFilter.CreateCompose(table, luma);
-    }
-
     /// <summary>Creates the alpha table that marks painted pixels.</summary>
     /// <returns>256 entries: 0 stays 0 and the rest are 255.</returns>
     private static byte[] CreateShapeTable()
@@ -615,11 +598,11 @@ private static SKColor WhiteWithAlpha(float alpha) =>
         new(byte.MaxValue, byte.MaxValue, byte.MaxValue, (byte)MathF.Round(Math.Clamp(alpha, 0, 1) * AlphaMax));
 
     /// <summary>Makes the shader of a shading pattern.</summary>
-    /// <param name="pattern">The pattern.</param>
+    /// <param name="shading">The shading selected by the pattern.</param>
     /// <param name="local">The matrix from the shape's space to the pattern's.</param>
     /// <returns>The shader, or null.</returns>
-    private static SKShader? MakeShadingShader(PdfPatternPaint pattern, SKMatrix local) =>
-        pattern.Shading?.GetShader() is { } source ? SkiaResources.Shader(source).WithLocalMatrix(local) : null;
+    private static SKShader? MakeShadingShader(PdfShading shading, SKMatrix local) =>
+        shading.GetShader() is { } source ? SkiaResources.Shader(source).WithLocalMatrix(local) : null;
 
     /// <summary>Creates the repeating shader of a tiling pattern's period.</summary>
     /// <param name="tile">The period.</param>
@@ -731,7 +714,7 @@ private static SKColor WhiteWithAlpha(float alpha) =>
             return;
         }
 
-        _device = style.Device!.Value;
+        _device = Required.Value(style.Device);
         _ = SkiaConversions.ToSkMatrix(_device).TryInvert(out _deviceInverse);
     }
 
@@ -764,7 +747,7 @@ private static SKColor WhiteWithAlpha(float alpha) =>
         SmoothImages = true;
         var pool = _pool;
         _pool = null;
-        return pool!.Offer(this);
+        return Required.Value(pool).Offer(this);
     }
 
     /// <summary>Closes the pictures of groups still open when the device is disposed.</summary>
@@ -825,18 +808,15 @@ private static SKColor WhiteWithAlpha(float alpha) =>
         }
     }
 
-    /// <summary>Starts a layer that begins as a copy of what lies beneath it, limited to a rectangle unless it is empty.</summary>
-    /// <param name="bounds">The area in page space, or empty for no limit.</param>
+    /// <summary>Starts a layer with a copy of the backdrop inside the current clip.</summary>
     /// <param name="paint">The layer paint.</param>
-    private void SaveLayerWithBackdrop(SKRect bounds, SKPaint paint)
+    private void SaveLayerWithBackdrop(SKPaint paint)
     {
         _maskPainter?.ForgetMatrix();
-        var record = new SKCanvasSaveLayerRec { Paint = paint, Flags = SKCanvasSaveLayerRecFlags.InitializeWithPrevious };
-        if (!bounds.IsEmpty)
-        {
-            record.Bounds = Inflate(bounds, 0);
-        }
 
+        // Bounds are only a storage hint. SkiaSharp 4.159 passes a pointer to a temporary rectangle
+        // when marshalling a bounded save-layer record, which can leave the recorded layer empty.
+        var record = new SKCanvasSaveLayerRec { Paint = paint, Flags = SKCanvasSaveLayerRecFlags.InitializeWithPrevious };
         _ = _canvas.SaveLayer(record);
     }
 
@@ -875,15 +855,14 @@ private static SKColor WhiteWithAlpha(float alpha) =>
         SetCanvasMatrix(SKMatrix.Identity);
         _layerPaint.Reset();
         SaveLayer(bounds, _layerPaint);
-        return new(true, bounds);
+        return new(state.SoftMask, bounds);
     }
 
     /// <summary>Applies the soft mask to what was painted since <see cref="BeginMask"/>, and closes the layer.</summary>
-    /// <param name="state">The graphics state.</param>
     /// <param name="scope">The scope from <see cref="BeginMask"/>.</param>
-    private void EndMask(ref GraphicsState state, in SkiaMaskScope scope)
+    private void EndMask(in SkiaMaskScope scope)
     {
-        if (!scope.Active || state.SoftMask is not { } mask)
+        if (scope.Mask is not { } mask)
         {
             return;
         }
@@ -899,10 +878,11 @@ private static SKColor WhiteWithAlpha(float alpha) =>
     {
         SetCanvasMatrix(SKMatrix.Identity);
         var luma = mask.IsLuminosity ? _lumaFilter ??= SKColorFilter.CreateLumaColor() : null;
-        using var filter = luma is not null && mask.Transfer is { } transfer ? CreateLumaFilter(luma, transfer) : null;
+        using var table = mask.Transfer is { } transfer ? SKColorFilter.CreateTable(transfer, IdentityTable, IdentityTable, IdentityTable) : null;
+        using var combined = table is not null && luma is not null ? SKColorFilter.CreateCompose(table, luma) : null;
         _layerPaint.Reset();
         _layerPaint.BlendMode = SKBlendMode.DstIn;
-        _layerPaint.ColorFilter = filter ?? luma;
+        _layerPaint.ColorFilter = combined ?? table ?? luma;
         SaveLayer(bounds, _layerPaint);
         if (mask.IsLuminosity && SkiaConversions.ToSkColor(mask.Backdrop) != SKColors.Black)
         {
@@ -919,13 +899,13 @@ private static SKColor WhiteWithAlpha(float alpha) =>
     /// <param name="color">The colour.</param>
     /// <param name="alpha">The alpha.</param>
     /// <param name="matrix">The matrix the shape is drawn with, from shape space to the page.</param>
-    /// <returns>The shader's lease, which is disposed after drawing and releases the shader only when it was not kept for reuse.</returns>
-    private ShaderLease ApplyColor(in ColorState color, float alpha, Matrix3x2 matrix)
+    /// <returns>Whether the colour can paint the shape.</returns>
+    private bool TryApplyColor(in ColorState color, float alpha, Matrix3x2 matrix)
     {
         if (color.Pattern is not { } pattern)
         {
             _paint.Color = SkiaConversions.ToSkColor(color, alpha);
-            return default;
+            return true;
         }
 
         _paint.Color = WhiteWithAlpha(alpha);
@@ -935,12 +915,12 @@ private static SKColor WhiteWithAlpha(float alpha) =>
         _paint.IsDither = pattern.Shading?.AntiAlias == true;
         if (!Matrix3x2.Invert(matrix, out var inverse))
         {
-            return default;
+            return false;
         }
 
-        var lease = GetPatternShader(pattern, SkiaConversions.ToSkMatrix(pattern.Matrix * inverse));
-        _paint.Shader = lease.Shader;
-        return lease;
+        var shader = GetPatternShader(pattern, SkiaConversions.ToSkMatrix(pattern.Matrix * inverse));
+        _paint.Shader = shader;
+        return shader is not null;
     }
 
     /// <summary>
@@ -949,8 +929,8 @@ private static SKColor WhiteWithAlpha(float alpha) =>
     /// </summary>
     /// <param name="pattern">The pattern.</param>
     /// <param name="local">The matrix from the shape's space to the pattern's.</param>
-    /// <returns>The shader's lease.</returns>
-    private ShaderLease GetPatternShader(PdfPatternPaint pattern, SKMatrix local)
+    /// <returns>The cached shader, or null if the pattern cannot paint.</returns>
+    private SKShader? GetPatternShader(PdfPatternPaint pattern, SKMatrix local)
     {
         object? source = pattern.Tile;
         source ??= pattern.Shading;
@@ -962,10 +942,10 @@ private static SKColor WhiteWithAlpha(float alpha) =>
         var key = new ShaderKey(source, local);
         if (_shaders.TryGetValue(key, out var existing))
         {
-            return new(existing, false);
+            return existing;
         }
 
-        var created = pattern.Tile is { } tile ? CreateTileShader(tile, local) : MakeShadingShader(pattern, local);
+        var created = pattern.Tile is { } tile ? CreateTileShader(tile, local) : MakeShadingShader(Required.Value(pattern.Shading), local);
         if (created is null)
         {
             return default;
@@ -979,7 +959,7 @@ private static SKColor WhiteWithAlpha(float alpha) =>
         }
 
         _shaders.Add(key, created);
-        return new(created, false);
+        return created;
     }
 
     /// <summary>Releases the pattern shaders kept for the recording. A picture that drew with one keeps its own reference.</summary>
@@ -1026,8 +1006,12 @@ private static SKColor WhiteWithAlpha(float alpha) =>
         _paint.Reset();
         _paint.IsAntialias = _smoothGraphics;
         _paint.BlendMode = ElementBlend(blend);
+        if (!TryApplyColor(color, alpha, matrix))
+        {
+            return;
+        }
+
         var clipped = ClipShadingBox(color);
-        using var lease = ApplyColor(color, alpha, matrix);
         SetCanvasMatrix(SkiaConversions.ToSkMatrix(matrix));
         _canvas.DrawPath(path, _paint);
         if (clipped)
@@ -1055,7 +1039,7 @@ private static SKColor WhiteWithAlpha(float alpha) =>
         _paint.Color = SkiaConversions.ToSkColor(state.Fill, state.FillAlpha);
         SetCanvasMatrix(SkiaConversions.ToSkMatrix(state.Ctm));
         _canvas.DrawRect(rectangle, _paint);
-        EndMask(ref state, masked);
+        EndMask(masked);
     }
 
     /// <summary>
@@ -1071,7 +1055,8 @@ private static SKColor WhiteWithAlpha(float alpha) =>
     /// <returns><see langword="false"/> when too many copies would be needed and the shader should draw instead.</returns>
     private bool TryFillTileCopies(SKPath path, Matrix3x2 matrix, PdfPatternPaint pattern, float alpha, PdfBlendMode blend)
     {
-        var tile = SkiaConversions.ToSkRect(pattern.Tile!.Tile);
+        var cell = Required.Value(pattern.Tile);
+        var tile = SkiaConversions.ToSkRect(cell.Tile);
         var patternMatrix = SkiaConversions.ToSkMatrix(pattern.Matrix);
         if (!patternMatrix.TryInvert(out var inverse) || tile.Width <= 0 || tile.Height <= 0)
         {
@@ -1084,7 +1069,7 @@ private static SKColor WhiteWithAlpha(float alpha) =>
         var clip = _canvas.DeviceClipBounds;
         var reach = inverse.MapRect(SKRect.Create(clip.Left, clip.Top, clip.Width, clip.Height));
         var range = TileRange.Create(reach, tile);
-        if (range is not { } copies || copies.Count > MaxTileCopies)
+        if (range is not { } copies)
         {
             RestoreCanvas();
             return false;
@@ -1093,7 +1078,7 @@ private static SKColor WhiteWithAlpha(float alpha) =>
         _layerPaint.Reset();
         _layerPaint.Color = WhiteWithAlpha(alpha);
         _layerPaint.BlendMode = ElementBlend(blend);
-        DrawTileCopies(SkiaResources.Picture(pattern.Tile.Picture!), patternMatrix, tile, copies);
+        DrawTileCopies(SkiaResources.Picture(Required.Value(cell.Picture)), patternMatrix, tile, copies);
         RestoreCanvas();
         return true;
     }
@@ -1105,36 +1090,15 @@ private static SKColor WhiteWithAlpha(float alpha) =>
     /// <param name="copies">The positions to draw.</param>
     private void DrawTileCopies(SKPicture picture, SKMatrix patternMatrix, SKRect tile, in TileRange copies)
     {
-        for (var column = copies.FirstColumn; column <= copies.LastColumn; column++)
+        for (long column = copies.FirstColumn; column <= copies.LastColumn; column++)
         {
-            for (var row = copies.FirstRow; row <= copies.LastRow; row++)
+            for (long row = copies.FirstRow; row <= copies.LastRow; row++)
             {
                 SetCanvasMatrix(patternMatrix);
                 TranslateCanvas(column * tile.Width, row * tile.Height);
                 _canvas.DrawPicture(picture, _layerPaint);
             }
         }
-    }
-
-    /// <summary>Strokes a path with a large-period tiling pattern: the stroke's outline is filled with copies of the period.</summary>
-    /// <param name="path">The shape.</param>
-    /// <param name="matrix">The matrix from the shape's space to the page.</param>
-    /// <param name="pattern">The tiling pattern, whose period is a picture.</param>
-    /// <param name="scale">The matrix's average scale.</param>
-    /// <param name="state">The graphics state.</param>
-    /// <returns><see langword="false"/> when the shader should draw instead.</returns>
-    private bool TryStrokeTileCopies(SKPath path, Matrix3x2 matrix, PdfPatternPaint pattern, float scale, ref GraphicsState state)
-    {
-        ConfigureStroke(ref state);
-        _paint.PathEffect = _dashes.Get(state.Dash, state.DashPhase, scale);
-        _pathBuilder.Reset();
-        if (!_paint.GetFillPath(path, _pathBuilder))
-        {
-            return false;
-        }
-
-        using var outline = _pathBuilder.Detach();
-        return TryFillTileCopies(outline, matrix, pattern, state.StrokeAlpha, state.BlendMode);
     }
 
     /// <summary>Clips to a shading pattern's /BBox, which lies in pattern space; the caller restores the canvas when this returns true.</summary>
@@ -1161,7 +1125,7 @@ private static SKColor WhiteWithAlpha(float alpha) =>
         // The bounds are only needed to size the soft mask's layer, so a stroke without one does not read them.
         var masked = state.SoftMask is null ? default : BeginMask(ref state, Inflate(shape.Bounds, state.LineWidth), state.Ctm);
         StrokeShape(shape, state.Ctm, ref state);
-        EndMask(ref state, masked);
+        EndMask(masked);
     }
 
     /// <summary>Strokes a shape with the state's line style.</summary>
@@ -1206,8 +1170,13 @@ private static SKColor WhiteWithAlpha(float alpha) =>
         var pixels = (int)MathF.Round(fit.Width * userScale);
         if (SkiaPathConversion.TryGetLine(path, out var from, out var to))
         {
-            return SkiaStrokeFit.TryFitLine(from, to, toDevice, _deviceInverse, pixels, out var line)
-                && StrokeFittedShape(new(line.From, line.To), pixels, ref state);
+            if (!SkiaStrokeFit.TryFitLine(from, to, toDevice, _deviceInverse, pixels, out var line))
+            {
+                return false;
+            }
+
+            StrokeFittedShape(new(line.From, line.To), pixels, ref state);
+            return true;
         }
 
         if (!SkiaPathConversion.TryGetRectangle(path, out var rectangle) || !SkiaStrokeFit.TryFitRectangle(rectangle, toDevice, _deviceInverse, pixels, out var fitted))
@@ -1215,19 +1184,18 @@ private static SKColor WhiteWithAlpha(float alpha) =>
             return false;
         }
 
-        return StrokeFittedShape(StrokeGeometry.Rectangle(fitted), pixels, ref state);
+        StrokeFittedShape(StrokeGeometry.Rectangle(fitted), pixels, ref state);
+        return true;
     }
 
     /// <summary>Strokes a shape that is already in the space the picture is recorded in, at a whole-pixel width.</summary>
     /// <param name="shape">The fitted shape.</param>
     /// <param name="pixels">The line width in device pixels.</param>
     /// <param name="state">The graphics state.</param>
-    /// <returns><see langword="true"/>, always.</returns>
-    private bool StrokeFittedShape(in StrokeGeometry shape, int pixels, ref GraphicsState state)
+    private void StrokeFittedShape(in StrokeGeometry shape, int pixels, ref GraphicsState state)
     {
         _strokeWidth = pixels / SkiaStrokeFit.DeviceScale(_device);
         StrokeShape(shape, Matrix3x2.Identity, ref state);
-        return true;
     }
 
     /// <summary>Strokes a shape with a width already resolved.</summary>
@@ -1294,13 +1262,35 @@ private static SKColor WhiteWithAlpha(float alpha) =>
     /// <returns><see langword="true"/> when the stroke was drawn.</returns>
     private bool TryStrokeOutline(SKPath path, Matrix3x2 matrix, float scale, ref GraphicsState state)
     {
-        if (state.Stroke.Pattern is { Shading.IsMesh: true } meshPattern)
+        var pattern = state.Stroke.Pattern;
+        var mesh = pattern is { Shading.IsMesh: true };
+        if (!mesh && pattern is not { Tile.Picture: not null })
         {
-            StrokeMesh(path, matrix, meshPattern, scale, ref state);
-            return true;
+            return false;
         }
 
-        return state.Stroke.Pattern is { Tile.Picture: not null } tilePattern && TryStrokeTileCopies(path, matrix, tilePattern, scale, ref state);
+        ConfigureStroke(ref state);
+        if (mesh)
+        {
+            _paint.StrokeWidth = Math.Max(state.LineWidth, 1 / Math.Max(scale, SkiaDash.MinScale));
+        }
+
+        _paint.PathEffect = _dashes.Get(state.Dash, state.DashPhase, scale);
+        _pathBuilder.Reset();
+        if (!_paint.GetFillPath(path, _pathBuilder))
+        {
+            // Tiles can still paint a hairline with their shader. A mesh needs an area to fill.
+            return mesh;
+        }
+
+        using var outline = _pathBuilder.Detach();
+        if (!mesh)
+        {
+            return TryFillTileCopies(outline, matrix, Required.Value(pattern), state.StrokeAlpha, state.BlendMode);
+        }
+
+        FillMesh(outline, matrix, Required.Value(pattern), state.StrokeAlpha, state.BlendMode);
+        return true;
     }
 
     /// <summary>Sets up the stroke paint and draws a shape, and then its hairline when asked.</summary>
@@ -1314,8 +1304,12 @@ private static SKColor WhiteWithAlpha(float alpha) =>
         ConfigureStroke(ref state);
         _paint.BlendMode = pass.Blend;
         _paint.PathEffect = _dashes.Get(state.Dash, state.DashPhase, scale);
+        if (!TryApplyColor(state.Stroke, pass.Alpha, matrix))
+        {
+            return;
+        }
+
         var clipped = ClipShadingBox(state.Stroke);
-        using var lease = ApplyColor(state.Stroke, pass.Alpha, matrix);
         SetCanvasMatrix(SkiaConversions.ToSkMatrix(matrix));
         if (pass.Body)
         {
@@ -1374,27 +1368,6 @@ private static SKColor WhiteWithAlpha(float alpha) =>
         SaveLayer(bounds, _layerPaint);
     }
 
-    /// <summary>Strokes a path with a mesh shading: the stroke's outline is filled with the mesh.</summary>
-    /// <param name="path">The shape.</param>
-    /// <param name="matrix">The matrix from the shape's space to the page.</param>
-    /// <param name="pattern">The mesh pattern.</param>
-    /// <param name="scale">The matrix's average scale.</param>
-    /// <param name="state">The graphics state.</param>
-    private void StrokeMesh(SKPath path, Matrix3x2 matrix, PdfPatternPaint pattern, float scale, ref GraphicsState state)
-    {
-        ConfigureStroke(ref state);
-        _paint.StrokeWidth = Math.Max(state.LineWidth, 1 / Math.Max(scale, SkiaDash.MinScale));
-        _paint.PathEffect = _dashes.Get(state.Dash, state.DashPhase, scale);
-        _pathBuilder.Reset();
-        if (!_paint.GetFillPath(path, _pathBuilder))
-        {
-            return;
-        }
-
-        using var outline = _pathBuilder.Detach();
-        FillMesh(outline, matrix, pattern, state.StrokeAlpha, state.BlendMode);
-    }
-
     /// <summary>Fills a shape with a mesh shading pattern.</summary>
     /// <param name="path">The shape.</param>
     /// <param name="matrix">The matrix from the shape's space to the page.</param>
@@ -1403,7 +1376,8 @@ private static SKColor WhiteWithAlpha(float alpha) =>
     /// <param name="blend">The blend mode.</param>
     private void FillMesh(SKPath path, Matrix3x2 matrix, PdfPatternPaint pattern, float alpha, PdfBlendMode blend)
     {
-        var mesh = pattern.Shading!.GetMesh(MatrixScale(pattern.Matrix));
+        var shading = Required.Value(pattern.Shading);
+        var mesh = shading.GetMesh(MatrixScale(pattern.Matrix));
         if (mesh is null)
         {
             return;
@@ -1413,12 +1387,12 @@ private static SKColor WhiteWithAlpha(float alpha) =>
         SetCanvasMatrix(SkiaConversions.ToSkMatrix(matrix));
         _canvas.ClipPath(path, SKClipOperation.Intersect, _smoothGraphics);
         SetCanvasMatrix(SkiaConversions.ToSkMatrix(pattern.Matrix));
-        if (pattern.Shading!.BBox is { } box)
+        if (shading.BBox is { } box)
         {
             _canvas.ClipRect(new(box.Left, box.Bottom, box.Right, box.Top), SKClipOperation.Intersect, _smoothGraphics);
         }
 
-        DrawMesh(mesh, alpha, blend, pattern.Shading.AntiAlias);
+        DrawMesh(mesh, alpha, blend, shading.AntiAlias);
         RestoreCanvas();
     }
 
@@ -1489,7 +1463,7 @@ private static SKColor WhiteWithAlpha(float alpha) =>
     {
         var plain = _frames.Count == 0 && state.BlendMode == PdfBlendMode.Normal && state.FillAlpha >= 1;
         var style = new GlyphMaskStyle(_quality, SkiaConversions.ToSkColor(state.Fill, state.FillAlpha), ElementBlend(state.BlendMode), plain);
-        _maskPainter ??= new(_masks!);
+        _maskPainter ??= new(Required.Value(_masks));
         return _maskPainter.TryDraw(_canvas, _deviceInverse, new GlyphMaskGlyph<OutlineMaskSource>(glyph.Font, glyph.Code, new(this, glyph.Font, glyph.Code, outline), matrix * _device), style);
     }
 
@@ -1509,7 +1483,7 @@ private static SKColor WhiteWithAlpha(float alpha) =>
         var toDevice = imageToRecording * _device;
         var sampling = SkiaImageSampling.Choose(native.Width, toDevice, smooth, SmoothImages);
         var key = (scope.Code * MaxType3Images) + Math.Min(scope.Images, MaxType3Images - 1);
-        _maskPainter ??= new(_masks!);
+        _maskPainter ??= new(Required.Value(_masks));
         return _maskPainter.TryDraw(_canvas, _deviceInverse, new GlyphMaskGlyph<ImageMaskSource>(scope.Font, key, new(native, sampling), toDevice), style);
     }
 

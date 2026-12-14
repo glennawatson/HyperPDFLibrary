@@ -87,29 +87,11 @@ internal static class PdfAXmpEmptyElements
                 continue;
             }
 
-            switch (PdfAXmpTreeBuilder.TermOf(attribute, element))
+            // Classify has already rejected forbidden terms and selected the value or resource attribute.
+            // The only remaining RDF syntax attributes are ID and nodeID, neither of which is a field.
+            if (PdfAXmpTreeBuilder.TermOf(attribute, element) == PdfARdfTerm.Other)
             {
-                case PdfARdfTerm.Id or PdfARdfTerm.NodeId:
-                {
-                    break;
-                }
-
-                case PdfARdfTerm.Resource:
-                {
-                    PdfAXmpTreeBuilder.AddQualifier(node, "rdf:resource", attribute.Value);
-                    break;
-                }
-
-                case PdfARdfTerm.Other:
-                {
-                    ReadOther(tree, node, attribute, isStruct);
-                    break;
-                }
-
-                default:
-                {
-                    throw new InvalidDataException("Unrecognized attribute of empty property element.");
-                }
+                ReadOther(tree, node, attribute, isStruct);
             }
         }
     }

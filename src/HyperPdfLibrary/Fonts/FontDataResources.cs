@@ -2,8 +2,8 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Drawing;
+using HyperPdfLibrary.Objects;
 using Microsoft.Win32.SafeHandles;
 
 namespace HyperPdfLibrary.Fonts;
@@ -18,13 +18,6 @@ internal static class FontDataResources
     internal static string DirectoryPath { get; } = Path.Combine(
         Environment.GetEnvironmentVariable("HYPERPDF_FONT_DATA")
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HyperPdfLibrary", "FontData"), "v3");
-
-    /// <summary>Finds the path of a cached asset in the default cache, without contacting its upstream source.</summary>
-    /// <param name="folder">The resource group.</param>
-    /// <param name="name">The filename.</param>
-    /// <returns>The path, or null when the asset is not cached.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static string? Locate(string folder, string name) => Locate(DirectoryPath, folder, name);
 
     /// <summary>Finds the path of an asset in a supplied cache.</summary>
     /// <param name="directory">The cache root.</param>
@@ -49,17 +42,6 @@ internal static class FontDataResources
     /// <returns>The owned handle, or null.</returns>
     internal static SafeFileHandle? Open(string directory, string folder, string name) =>
         Locate(directory, folder, name) is { } path ? File.OpenHandle(path) : null;
-
-    /// <summary>Generates a missing asset; failed and cancelled attempts leave no cache entry.</summary>
-    /// <param name="state">The selected resource cache.</param>
-    /// <param name="folder">The resource group.</param>
-    /// <param name="name">The filename.</param>
-    /// <param name="generate">Builds the asset bytes.</param>
-    /// <param name="cancellationToken">Cancels generation and I/O.</param>
-    /// <returns>A task completing when the asset is cached.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static ValueTask EnsureAsync(FontDataResourceState state, string folder, string name, Func<CancellationToken, ValueTask<byte[]>> generate, CancellationToken cancellationToken) =>
-        EnsureAsync(state, DirectoryPath, folder, name, generate, cancellationToken);
 
     /// <summary>Generates one resource in a supplied cache.</summary>
     /// <param name="state">The selected resource cache.</param>
@@ -111,7 +93,7 @@ internal static class FontDataResources
             }
 
             var bytes = await generate(cancellationToken).ConfigureAwait(false);
-            _ = Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            _ = Directory.CreateDirectory(Required.Value(Path.GetDirectoryName(path)));
             var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
             try
             {

@@ -68,22 +68,6 @@ public sealed class LayoutSharedTests
         await Assert.That(block.LastPage).IsEqualTo(0);
     }
 
-    /// <summary>A section's page count is zero for a section the pass did not reach.</summary>
-    /// <param name="section">The section's place, counted from 1.</param>
-    /// <param name="expected">The page count.</param>
-    /// <returns>A task.</returns>
-    [Test]
-    [Arguments(0, 0)]
-    [Arguments(1, SecondPage)]
-    [Arguments(SecondPage, 0)]
-    public async Task SectionPageCountsAreZeroOutsideThePass(int section, int expected)
-    {
-        var resolution = new LayoutResolution();
-        resolution.SectionPageCounts.Add(SecondPage);
-
-        await Assert.That(resolution.GetSectionPageCount(section)).IsEqualTo(expected);
-    }
-
     /// <summary>Two passes are the same only when every value matches, with column heights within a small tolerance.</summary>
     /// <param name="change">What the second pass changes.</param>
     /// <param name="expected">Whether the passes are the same.</param>

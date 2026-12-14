@@ -16,12 +16,12 @@ internal enum ShapeKind
     /// <summary>An ellipse (<c>/Circle</c>).</summary>
     Circle = 2,
 
-    /// <summary>A closed path through <c>/Vertices</c> (<c>/Polygon</c>).</summary>
-    Polygon = 3,
+    /// <summary>A line between two points (<c>/Line</c>).</summary>
+    Line = 3,
 
     /// <summary>An open path through <c>/Vertices</c> (<c>/PolyLine</c>).</summary>
     PolyLine = 4,
 
-    /// <summary>A line between two points (<c>/Line</c>).</summary>
-    Line = 5,
+    /// <summary>A closed path through <c>/Vertices</c> (<c>/Polygon</c>).</summary>
+    Polygon = 5,
 }

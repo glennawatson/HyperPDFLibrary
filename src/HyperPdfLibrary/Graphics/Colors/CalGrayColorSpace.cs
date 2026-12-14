@@ -27,7 +27,7 @@ internal sealed class CalGrayColorSpace : PdfColorSpace
     /// <param name="gamma">The /Gamma; a value that is not positive and finite counts as 1.</param>
     internal CalGrayColorSpace(float gamma)
     {
-        _gamma = float.IsFinite(gamma) && gamma > 0 ? gamma : DefaultGamma;
+        _gamma = ValidGamma(gamma);
         Span<float> rgb = stackalloc float[RgbComponents];
         for (var i = 0; i < _lookup.Length; i++)
         {
@@ -50,6 +50,11 @@ internal sealed class CalGrayColorSpace : PdfColorSpace
         var gamma = dictionary?.Get(KnownName.Gamma) is { IsNumber: true } value ? value.AsSingle() : DefaultGamma;
         return new(gamma);
     }
+
+    /// <summary>Reads a positive, finite calibrated-colour exponent, using one for an invalid value.</summary>
+    /// <param name="value">The supplied exponent.</param>
+    /// <returns>The exponent used to calculate luminance.</returns>
+    internal static float ValidGamma(float value) => float.IsFinite(value) && value > 0 ? value : DefaultGamma;
 
     /// <inheritdoc/>
     private protected override void ToRgbCore(ReadOnlySpan<float> components, Span<float> rgb) =>

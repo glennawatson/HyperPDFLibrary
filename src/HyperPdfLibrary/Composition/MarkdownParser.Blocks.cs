@@ -117,9 +117,10 @@ internal sealed partial class MarkdownParser
 
     /// <summary>Reads a table's delimiter row, such as <c>| :--- | ---: |</c>.</summary>
     /// <param name="text">The line.</param>
+    /// <param name="maximumColumns">The most columns a table may have.</param>
     /// <param name="alignments">The alignment of each column.</param>
     /// <returns><see langword="true"/> for a delimiter row.</returns>
-    private static bool TryReadAlignments(string text, out List<PdfTextAlignment> alignments)
+    private static bool TryReadAlignments(string text, int maximumColumns, out List<PdfTextAlignment> alignments)
     {
         alignments = [];
         if (!text.Contains('-', StringComparison.Ordinal))
@@ -138,7 +139,8 @@ internal sealed partial class MarkdownParser
             alignments.Add(ToAlignment(spec.StartsWith(':'), spec.EndsWith(':')));
         }
 
-        return alignments.Count > 0;
+        // Every row of a table draws every column, so a delimiter row of countless columns is read as text.
+        return alignments.Count <= maximumColumns;
     }
 
     /// <summary>Splits a table row into cells, at pipes that are not escaped.</summary>
@@ -262,7 +264,7 @@ internal sealed partial class MarkdownParser
             return ParseHtml(lines, i, blocks);
         }
 
-        return trimmed.Contains('|', StringComparison.Ordinal) && i + 1 < lines.Count && TryReadAlignments(lines[i + 1].Text, out var alignments)
+        return trimmed.Contains('|', StringComparison.Ordinal) && i + 1 < lines.Count && TryReadAlignments(lines[i + 1].Text, _options.MaximumTableColumns, out var alignments)
             ? ParseTable(lines, i, alignments, blocks)
             : ParseParagraph(lines, i, blocks);
     }
@@ -308,10 +310,32 @@ internal sealed partial class MarkdownParser
     {
         var inlines = ParseInlines(text, line);
         var slug = Slug(PlainText(text));
-        var count = _slugs.GetValueOrDefault(slug);
-        _slugs[slug] = count + 1;
-        inlines.Insert(0, new PdfBookmark(count == 0 ? slug : $"{slug}-{count}"));
+
+        // A heading of punctuation alone has no name to link to.
+        if (slug.Length > 0)
+        {
+            inlines.Insert(0, new PdfBookmark(MakeUnique(slug)));
+        }
+
         return new(inlines) { Style = _options.HeadingStyle(level) };
+    }
+
+    /// <summary>Numbers a heading's name until no other heading has it.</summary>
+    /// <param name="slug">The name the heading's text gives.</param>
+    /// <returns>The name, with a number when it is taken.</returns>
+    private string MakeUnique(string slug)
+    {
+        var name = slug;
+        var count = _slugs.GetValueOrDefault(slug);
+        while (_slugs.ContainsKey(name))
+        {
+            count++;
+            name = $"{slug}-{count}";
+        }
+
+        _slugs[slug] = count;
+        _slugs[name] = 0;
+        return name;
     }
 
     /// <summary>Parses indented code.</summary>
@@ -519,7 +543,12 @@ internal sealed partial class MarkdownParser
     private PdfGridRow MakeRow(MarkdownLine line, List<PdfTextAlignment> alignments)
     {
         var texts = SplitRow(line.Text);
-        var cells = new PdfGridCell[alignments.Count];
+
+        // Short rows are filled with empty cells, which a wide table of short rows would make without limit.
+        // Taken from the gap, so that an unlimited budget does not overflow.
+        var count = texts.Count + Math.Min(alignments.Count - texts.Count, _emptyCellsLeft);
+        _emptyCellsLeft -= Math.Max(0, count - texts.Count);
+        var cells = new PdfGridCell[count];
         for (var c = 0; c < cells.Length; c++)
         {
             var inlines = c < texts.Count ? ParseInlines(texts[c].Trim(), line.Number) : [];

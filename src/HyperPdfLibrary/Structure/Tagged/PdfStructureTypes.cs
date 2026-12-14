@@ -174,7 +174,7 @@ public static class PdfStructureTypes
     private static string[] BuildNames(int flag)
     {
         var names = new List<string>();
-        for (var type = PdfStructureType.Document; type <= PdfStructureType.Subdivision; type++)
+        for (var type = PdfStructureType.Document; type <= PdfStructureType.Artifact; type++)
         {
             if ((GetFlags(type) & flag) != 0 && GetKnownSpelling(type) is { } spelling)
             {
@@ -193,17 +193,9 @@ public static class PdfStructureTypes
     /// <summary>Recognises numbered headings without imposing a numeric or spelling-length limit.</summary>
     /// <param name="spelling">The type's bytes.</param>
     /// <returns>A heading type, or <see cref="PdfStructureType.Unknown"/>.</returns>
-    private static PdfStructureType FindNumberedHeading(ReadOnlySpan<byte> spelling)
-    {
-        if (!NumberedHeadings.IsName(spelling))
-        {
-            return PdfStructureType.Unknown;
-        }
-
-        return spelling.Length == SpellingLength2 && spelling[1] <= (byte)'6'
-            ? PdfStructureType.Heading1 + (spelling[1] - '1')
-            : PdfStructureType.NumberedHeading;
-    }
+    /// <remarks>H1 through H6 were already matched by the exact spelling table.</remarks>
+    private static PdfStructureType FindNumberedHeading(ReadOnlySpan<byte> spelling) =>
+        NumberedHeadings.IsName(spelling) ? PdfStructureType.NumberedHeading : PdfStructureType.Unknown;
 
     /// <summary>Finds an exact standard spelling directly in its UTF-8 bytes.</summary>
     /// <param name="spelling">The structure type name.</param>

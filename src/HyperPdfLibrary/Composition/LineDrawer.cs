@@ -5,6 +5,7 @@
 using System.Diagnostics;
 using System.Text;
 using HyperPdfLibrary.Creation;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Composition;
 
@@ -296,7 +297,7 @@ internal sealed class LineDrawer
         }
 
         var atom = _placed[first].Atom;
-        _sink.Add(new TextCommand(_nodes[first], _artifact, atom.Font!, atom.Size, atom.Format.Color, _placed[first].X, _baseline + atom.Shift, text));
+        _sink.Add(new TextCommand(_nodes[first], _artifact, Required.Value(atom.Font), atom.Size, atom.Format.Color, _placed[first].X, _baseline + atom.Shift, text));
     }
 
     /// <summary>Draws the images, graphics, formulas and form controls on the line.</summary>
@@ -360,15 +361,17 @@ internal sealed class LineDrawer
         }
 
         var mark = leader == PdfTabLeader.Dots ? "." : "-";
-        var count = (int)MathF.Floor(tab.Width / (atom.Font!.Measure(mark, atom.Size) * LeaderSpacing));
+        var font = Required.Value(atom.Font);
+
+        var count = Math.Min((int)MathF.Floor(tab.Width / (font.Measure(mark, atom.Size) * LeaderSpacing)), _paragraph.MaximumLeaderMarks);
         if (count <= 0)
         {
             return;
         }
 
         var text = BuildLeader(mark, count);
-        var width = atom.Font.Measure(text, atom.Size);
-        _sink.Add(new TextCommand(_nodes[index], _artifact, atom.Font, atom.Size, atom.Format.Color, tab.End - width, _baseline, text));
+        var width = font.Measure(text, atom.Size);
+        _sink.Add(new TextCommand(_nodes[index], _artifact, font, atom.Size, atom.Format.Color, tab.End - width, _baseline, text));
     }
 
     /// <summary>Draws underlines and strikeouts under runs that have them.</summary>

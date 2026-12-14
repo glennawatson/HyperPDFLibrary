@@ -38,7 +38,7 @@ internal static class PdfAFontSubsetRules
     /// <param name="bits">The /CIDSet bytes.</param>
     /// <param name="cid">The CID.</param>
     /// <returns><see langword="true"/> when it is set.</returns>
-    internal static bool IsSet(byte[] bits, int cid) => cid / ByteBits < bits.Length && (bits[cid / ByteBits] & (HighBit >> (cid % ByteBits))) != 0;
+    internal static bool IsSet(byte[] bits, int cid) => cid >= 0 && cid / ByteBits < bits.Length && (bits[cid / ByteBits] & (HighBit >> (cid % ByteBits))) != 0;
 
     /// <summary>Checks a used font's /CharSet or /CIDSet.</summary>
     /// <param name="context">The validation.</param>
@@ -60,7 +60,7 @@ internal static class PdfAFontSubsetRules
     /// <summary>Checks a Type 1 subset's /CharSet.</summary>
     /// <param name="context">The validation.</param>
     /// <param name="font">The font.</param>
-    private static void CheckCharSet(PdfAValidationContext context, PdfAGlyphFont font)
+    internal static void CheckCharSet(PdfAValidationContext context, PdfAGlyphFont font)
     {
         var where = PdfAFontFacts.Context(context.Document.Objects, font.Primary);
         var charSet = font.Descriptor?.Get(KnownName.CharSet) is { Kind: PdfKind.String } value ? value : default;
@@ -80,7 +80,7 @@ internal static class PdfAFontSubsetRules
     /// <summary>Checks a CIDFont subset's /CIDSet.</summary>
     /// <param name="context">The validation.</param>
     /// <param name="font">The composite font.</param>
-    private static void CheckCidSet(PdfAValidationContext context, PdfAGlyphFont font)
+    internal static void CheckCidSet(PdfAValidationContext context, PdfAGlyphFont font)
     {
         var where = PdfAFontFacts.Context(context.Document.Objects, font.Primary);
         var stream = font.Descriptor?.GetStream(KnownName.CIDSet);
@@ -101,7 +101,7 @@ internal static class PdfAFontSubsetRules
     /// <param name="store">The objects.</param>
     /// <param name="font">The font's primary dictionary.</param>
     /// <returns><see langword="true"/> for a subset.</returns>
-    private static bool IsSubset(PdfObjectStore store, PdfDictionary font)
+    internal static bool IsSubset(PdfObjectStore store, PdfDictionary font)
     {
         if (PdfAFontFacts.NameText(store, font, KnownName.BaseFont) is not { Length: > SubsetTagLength } name || name[SubsetTagLength] != '+')
         {
@@ -111,6 +111,46 @@ internal static class PdfAFontSubsetRules
         foreach (var letter in name.AsSpan(0, SubsetTagLength))
         {
             if (!char.IsAsciiLetterUpper(letter))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Reads a /CIDSet stream, at most as many bytes as veraPDF reads.</summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="cancellationToken">Cancels decoding.</param>
+    /// <returns>The bytes.</returns>
+    internal static byte[] ReadBits(PdfStream stream, CancellationToken cancellationToken) =>
+        PdfAFontStreams.TryDecode(stream, cancellationToken, out var data) && data.Length > MaxCidSetBytes ? data[..MaxCidSetBytes] : data;
+
+    /// <summary>
+    /// Determines whether /CharSet lists exactly the program's glyphs, .notdef aside: the counts may differ by .notdef
+    /// alone, and each list holds the other's names.
+    /// </summary>
+    /// <param name="listed">The /CharSet names.</param>
+    /// <param name="program">The program's glyph names.</param>
+    /// <returns><see langword="true"/> when it does.</returns>
+    internal static bool ListsAll(HashSet<string> listed, HashSet<string> program)
+    {
+        if (listed.Count != program.Count && listed.Count != program.Count - 1)
+        {
+            return false;
+        }
+
+        foreach (var name in listed)
+        {
+            if (name != PdfAEncodingTables.Notdef && !program.Contains(name))
+            {
+                return false;
+            }
+        }
+
+        foreach (var name in program)
+        {
+            if (name != PdfAEncodingTables.Notdef && !listed.Contains(name))
             {
                 return false;
             }
@@ -155,50 +195,12 @@ internal static class PdfAFontSubsetRules
         return true;
     }
 
-    /// <summary>
-    /// Determines whether /CharSet lists exactly the program's glyphs, .notdef aside: the counts may differ by .notdef
-    /// alone, and each list holds the other's names.
-    /// </summary>
-    /// <param name="listed">The /CharSet names.</param>
-    /// <param name="program">The program's glyph names.</param>
-    /// <returns><see langword="true"/> when it does.</returns>
-    private static bool ListsAll(HashSet<string> listed, HashSet<string> program)
-    {
-        if (listed.Count != program.Count && listed.Count != program.Count - 1)
-        {
-            return false;
-        }
-
-        foreach (var name in listed)
-        {
-            if (name != PdfAEncodingTables.Notdef && !program.Contains(name))
-            {
-                return false;
-            }
-        }
-
-        foreach (var name in program)
-        {
-            if (name != PdfAEncodingTables.Notdef && !listed.Contains(name))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
     /// <summary>Reads the names of a /CharSet string.</summary>
     /// <param name="charSet">The string value.</param>
     /// <returns>The names.</returns>
     private static HashSet<string> ListedNames(PdfValue charSet)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
-        if (charSet.IsNull)
-        {
-            return names;
-        }
-
         var lexer = new PdfLexer(charSet.AsStringBytes());
         for (var kind = lexer.Next(); kind != PdfTokenKind.EndOfData; kind = lexer.Next())
         {
@@ -239,11 +241,4 @@ internal static class PdfAFontSubsetRules
             _ = names.Add(Encoding.Latin1.GetString(program.GetGlyphName(glyph)));
         }
     }
-
-    /// <summary>Reads a /CIDSet stream, at most as many bytes as veraPDF reads.</summary>
-    /// <param name="stream">The stream.</param>
-    /// <param name="cancellationToken">Cancels decoding.</param>
-    /// <returns>The bytes.</returns>
-    private static byte[] ReadBits(PdfStream stream, CancellationToken cancellationToken) =>
-        PdfAFontStreams.TryDecode(stream, cancellationToken, out var data) && data.Length > MaxCidSetBytes ? data[..MaxCidSetBytes] : data;
 }

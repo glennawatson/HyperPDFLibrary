@@ -238,7 +238,7 @@ public static class StoreOpening
     {
         // The store is new and its table is still empty, so the sections are read into it.
         var table = self.XrefState;
-        if (!XrefReader.TryRead(self.Source, self, table) || !StoreOpening.RootResolves(self, table))
+        if (!XrefReader.TryRead(self.Source, self, table) || !StoreOpening.RootResolves(self))
         {
             if (self.Context is { Recovery: false })
             {
@@ -259,7 +259,7 @@ public static class StoreOpening
 
         // Objects the check of /Root parsed stay cached when the table was read as written and nothing is encrypted; a
         // rebuilt table or a key that is not known yet could make them wrong, so those start again.
-        if (self.XrefState.Repaired || self.XrefState.Trailer!.ContainsKey(KnownName.Encrypt))
+        if (self.XrefState.Repaired || Required.Value(self.XrefState.Trailer).ContainsKey(KnownName.Encrypt))
         {
             StoreOpening.ResetCache(self, self.XrefState.Size);
         }
@@ -273,10 +273,10 @@ public static class StoreOpening
 
     /// <summary>Checks that a table's /Root points at a dictionary.</summary>
     /// <param name = "self">The owned object-store state.</param>
-    /// <param name = "table">The table.</param>
     /// <returns><see langword="true"/> when it does.</returns>
-    internal static bool RootResolves(PdfObjectStore self, XrefTable table)
+    internal static bool RootResolves(PdfObjectStore self)
     {
+        var table = self.XrefState;
         var root = table.Trailer?.GetRaw(KnownName.Root) ?? default;
         if (!root.IsReference)
         {
@@ -285,7 +285,7 @@ public static class StoreOpening
 
         // An encrypted file's object streams cannot be read before the key is known, so trust an entry pointing into one.
         var number = root.AsReference().Number;
-        if (table.GetType(number) == XrefEntryType.Compressed && table.Trailer!.ContainsKey(KnownName.Encrypt))
+        if (table.GetType(number) == XrefEntryType.Compressed && Required.Value(table.Trailer).ContainsKey(KnownName.Encrypt))
         {
             return true;
         }
@@ -297,11 +297,8 @@ public static class StoreOpening
             return false;
         }
 
-        if ((uint)number < (uint)self.CacheState.Length)
-        {
-            self.CacheState[number] = StoreReading.Box(value);
-        }
-
+        // Load returns null for numbers outside the table. ResetCache reserved a slot for every entry in it.
+        self.CacheState[number] = StoreReading.Box(value);
         return true;
     }
 

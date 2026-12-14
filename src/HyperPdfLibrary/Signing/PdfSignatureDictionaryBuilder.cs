@@ -144,7 +144,7 @@ internal static class PdfSignatureDictionaryBuilder
 
         if (plan.HasFieldLock)
         {
-            references.Add(PdfValue.FromDictionary(Reference(store, store.Names.Intern("FieldMDP"u8), FieldLockParameters(store, plan.FieldLock!), catalog, plan.Digest)));
+            references.Add(PdfValue.FromDictionary(Reference(store, store.Names.Intern("FieldMDP"u8), FieldLockParameters(store, Required.Value(plan.FieldLock)), catalog, plan.Digest)));
         }
 
         dictionary.Set(KnownName.Reference, PdfValue.FromArray(references));

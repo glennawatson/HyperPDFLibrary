@@ -53,8 +53,8 @@ internal sealed class PdfFlattenResources
     internal PdfFlattenResources(PdfObjectStore store, PdfDictionary? resources)
     {
         _store = store;
-        _resources = resources?.Clone() ?? new PdfDictionary(store);
-        _xobjects = _resources.GetDictionary(KnownName.XObject)?.Clone() ?? new PdfDictionary(store);
+        _resources = Copy(resources);
+        _xobjects = Copy(_resources.GetDictionary(KnownName.XObject));
     }
 
     /// <summary>Gets the name a form is drawn by, adding it on first use.</summary>
@@ -84,7 +84,7 @@ internal sealed class PdfFlattenResources
             return existing;
         }
 
-        _properties ??= _resources.GetDictionary(KnownName.Properties)?.Clone() ?? new PdfDictionary(_store);
+        _properties ??= Copy(_resources.GetDictionary(KnownName.Properties));
         var name = PdfPageStamping.UniqueName(_properties, LayerPrefix, _store.Names);
         _properties.Set(name, layer);
         if (layer.IsReference)
@@ -105,7 +105,7 @@ internal sealed class PdfFlattenResources
             return existing;
         }
 
-        _states ??= _resources.GetDictionary(KnownName.ExtGState)?.Clone() ?? new PdfDictionary(_store);
+        _states ??= Copy(_resources.GetDictionary(KnownName.ExtGState));
         var state = new PdfDictionary(_store);
         state.Set(KnownName.Type, PdfValue.FromName(KnownName.ExtGState));
         state.Set(KnownName.BM, PdfValue.FromName(blend));
@@ -132,4 +132,9 @@ internal sealed class PdfFlattenResources
 
         return _resources;
     }
+
+    /// <summary>Starts a private resource dictionary without changing any dictionary shared by another page.</summary>
+    /// <param name="original">The inherited or local resources, if present.</param>
+    /// <returns>An editable dictionary.</returns>
+    private PdfDictionary Copy(PdfDictionary? original) => original is null ? new(_store) : original.Clone();
 }

@@ -26,7 +26,7 @@ public static class PdfDocumentLinearization
     {
         ArgumentNullException.ThrowIfNull(document);
         var store = document.Objects;
-        if (!store.MightBeLinearized || store.WasRepaired || store.HeaderOffset != 0)
+        if (!store.MightBeLinearized || store.WasRepaired)
         {
             return null;
         }
@@ -62,6 +62,22 @@ public static class PdfDocumentLinearization
         return store.MightBeLinearized && FirstDictionary(store)?.ContainsKey(store.Names.Intern("Linearized"u8)) == true;
     }
 
+    /// <summary>Reads the required values from a candidate dictionary.</summary>
+    /// <param name="document">The document and its page tree.</param>
+    /// <param name="dictionary">The first object's dictionary.</param>
+    /// <returns>The validated parameters, or null.</returns>
+    internal static PdfLinearizationInfo? ReadParameters(PdfDocument document, PdfDictionary dictionary)
+    {
+        var names = document.Objects.Names;
+        if (Math.Abs(dictionary.Get(names.Intern("Linearized"u8)).AsNumber() - 1) >= VersionTolerance)
+        {
+            return null;
+        }
+
+        var required = ReadRequired(document, dictionary, names);
+        return required is null ? null : ReadHints(dictionary, names, required);
+    }
+
     /// <summary>Parses the first indirect object without relying on the cross-reference table.</summary>
     /// <param name="store">The open file.</param>
     /// <returns>The first dictionary, or null.</returns>
@@ -75,22 +91,6 @@ public static class PdfDocumentLinearization
         return StoreParsing.TryParseObjectAt(store, lexer.Position, out _, out var value) && value.Kind == PdfKind.Dictionary
             ? value.AsDictionary()
             : null;
-    }
-
-    /// <summary>Reads the required values from a candidate dictionary.</summary>
-    /// <param name="document">The document and its page tree.</param>
-    /// <param name="dictionary">The first object's dictionary.</param>
-    /// <returns>The validated parameters, or null.</returns>
-    private static PdfLinearizationInfo? ReadParameters(PdfDocument document, PdfDictionary dictionary)
-    {
-        var names = document.Objects.Names;
-        if (Math.Abs(dictionary.Get(names.Intern("Linearized"u8)).AsNumber() - 1) >= VersionTolerance)
-        {
-            return null;
-        }
-
-        var required = ReadRequired(document, dictionary, names);
-        return required is null ? null : ReadHints(dictionary, names, required);
     }
 
     /// <summary>Checks the required file length, page tree and cross-reference values.</summary>
@@ -162,13 +162,13 @@ public static class PdfDocumentLinearization
     /// <returns>The parameters, or null when the hint ranges are invalid.</returns>
     private static PdfLinearizationInfo? ReadHints(PdfDictionary dictionary, PdfNameTable names, PdfLinearizationInfo parameters)
     {
-        var hints = dictionary.GetArray(names.Intern("H"u8));
-        if (hints is null)
+        var raw = dictionary.Get(names.Intern("H"u8));
+        if (raw.IsNull)
         {
             return parameters;
         }
 
-        if (hints.Count is not (PrimaryHintValues or BothHintValues) || !TryHintRange(hints, 0, parameters.FileLength, out var primaryOffset, out var primaryLength))
+        if (raw.AsArray() is not { Count: PrimaryHintValues or BothHintValues } hints || !TryHintRange(hints, 0, parameters.FileLength, out var primaryOffset, out var primaryLength))
         {
             return null;
         }

@@ -9,11 +9,11 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 
-namespace HyperPdf.Scripts;
+namespace HyperPdfLibrary.Tools;
 
 /// <summary>
 /// Validates every file of a checkout of veraPDF's PDF/A test files with veraPDF, each against its folder's PDF/A level, and records
-/// the rules that fail. The PDF/A validator agreement test compares HyperPdf with this record, so CI does not run veraPDF
+/// the rules that fail. The PDF/A validator agreement test compares HyperPdfLibrary with this record, so CI does not run veraPDF
 /// over all of them. Rerun it after changing the veraPDF release or the test file commit in <c>src/verapdf.json</c>.
 /// </summary>
 /// <remarks>

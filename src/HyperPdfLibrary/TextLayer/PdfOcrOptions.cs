@@ -39,6 +39,7 @@ public sealed record PdfOcrOptions
     public float Scale { get; init; } = DefaultScale;
 
     /// <summary>Gets the most pixels one region is rendered with; larger regions get a lower scale, which bounds memory.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><see cref="PdfOcrOrchestrator.RecogniseAsync"/> sizes a region and this value is less than one.</exception>
     public long MaximumPixels { get; init; } = DefaultMaximumPixels;
 
     /// <summary>Gets the lowest confidence, from 0 to 1, a word needs to be kept; words below are reported and not written.</summary>

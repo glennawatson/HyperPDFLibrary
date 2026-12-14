@@ -26,7 +26,7 @@ internal static class TextSearch
     /// <param name="visit">Receives the page text index of each match's first and last character.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void FindAll<TState>(FoldedText folded, ReadOnlySpan<char> query, PdfTextSearchOptions options, TState state, Action<TState, int, int> visit) =>
-        FindAll(new FoldedView(folded.Text, folded.Map, folded.SourceLength), query, options, state, visit);
+        FindAll(folded.View, query, options, state, visit);
 
     /// <summary>Finds every match in folded text held in caller-owned buffers.</summary>
     /// <typeparam name="TState">The caller's state passed to each visit.</typeparam>
@@ -132,7 +132,8 @@ internal static class TextSearch
                 continue;
             }
 
-            visit(state, folded.StartOf(start), folded.EndOf(end - 1));
+            var range = folded.SourceRange(start, end);
+            visit(state, range.Start, range.Start + range.Count - 1);
             from = overlap ? start + 1 : end;
         }
     }

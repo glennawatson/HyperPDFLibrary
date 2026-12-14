@@ -449,7 +449,7 @@ internal static class ContentText
     /// <param name = "glyphMatrix">The matrix from glyph space to user space.</param>
     internal static void DrawType3Glyph(ContentInterpreter self, PdfType3Font font, int code, Matrix3x2 glyphMatrix)
     {
-        if (self.Depth >= PdfLimits.MaxDrawDepth || font.GetCharProc(code) is not { } procedure)
+        if (self.Depth >= PdfLimits.MaxDrawDepth || font.GetCharProc(code) is not { } procedure || !self.Nesting.TryEnter(procedure))
         {
             return;
         }
@@ -473,6 +473,7 @@ internal static class ContentText
         {
             scope?.EndType3Glyph();
             self.Depth--;
+            self.Nesting.Leave();
             self.Resources.RemoveAt(self.Resources.Count - 1);
             ContentGraphicsState.RestoreState(self);
             self.Tm = tm;

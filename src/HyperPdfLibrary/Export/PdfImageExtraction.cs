@@ -157,7 +157,9 @@ public static class PdfImageExtraction
         var pixels = image.Stream is { } stream
             ? PdfImageDecoder.Decode(stream, resources, cancellationToken)
             : PdfImageDecoder.DecodeInline(image.Dictionary, image.InlineData, resources, cancellationToken);
-        return pixels is null || pixels.Pixels.Length == 0 || pixels.UnsupportedCodec != Filters.PdfImageCodec.None ? null : new("png", EncodePng(pixels, cancellationToken));
+
+        // An image whose codec is not supported is decoded with no pixels, so the empty check also skips it.
+        return pixels is null || pixels.Pixels.Length == 0 ? null : new("png", EncodePng(pixels, cancellationToken));
     }
 
     /// <summary>Encodes a decoded image as a PNG file: grey or coverage as grey, and colour from its premultiplied BGRA.</summary>

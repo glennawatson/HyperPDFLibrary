@@ -6,6 +6,7 @@ using System.Diagnostics;
 using HyperPdfLibrary.Annotations;
 using HyperPdfLibrary.Document;
 using HyperPdfLibrary.Fonts;
+using HyperPdfLibrary.Forms;
 using HyperPdfLibrary.Objects;
 using HyperPdfLibrary.Writing;
 
@@ -33,7 +34,7 @@ internal sealed record PdfWatermarkText(string Text, PdfTextWatermarkStyle Style
     internal override PdfWatermarkForm Build(PdfDocument document, PdfEditTransaction transaction, PdfObjectId group)
     {
         var store = document.Objects;
-        var run = Style.DocumentFont.IsValid ? MeasureDocumentFont(store) : MeasureBuiltInFont();
+        var run = Style.DocumentFont.IsValid ? MeasureDocumentFont(document) : MeasureBuiltInFont();
         var fontReference = Style.DocumentFont.IsValid
             ? PdfValue.FromReference(Style.DocumentFont)
             : PdfValue.FromReference(transaction.Add(PdfValue.FromDictionary(AppearanceFontMetrics.CreateFontDictionary(store, Style.Font))));
@@ -106,15 +107,21 @@ internal sealed record PdfWatermarkText(string Text, PdfTextWatermarkStyle Style
     }
 
     /// <summary>Measures the text in a simple font that is already in the document.</summary>
-    /// <param name="store">The document's objects.</param>
+    /// <param name="document">The document providing the font and its conformance claim.</param>
     /// <returns>The codes and metrics.</returns>
     /// <exception cref="ArgumentException">The font is missing, not a simple font, or cannot show every character.</exception>
-    private TextRun MeasureDocumentFont(PdfObjectStore store)
+    /// <exception cref="InvalidOperationException">A PDF/A document does not embed the font.</exception>
+    private TextRun MeasureDocumentFont(PdfDocument document)
     {
-        var dictionary = StoreReading.GetDictionary(store, Style.DocumentFont);
+        var dictionary = StoreReading.GetDictionary(document.Objects, Style.DocumentFont);
         if (dictionary is null || PdfFontLoader.Load(dictionary) is not PdfSimpleFont font)
         {
             throw new ArgumentException("The document font is missing or is not a simple (single byte) font.", nameof(Style));
+        }
+
+        if (!FormFieldFonts.IsEmbedded(dictionary))
+        {
+            PdfStampConformance.RequireUnembeddedFontAllowed(document);
         }
 
         var codes = MapCharacters(font);

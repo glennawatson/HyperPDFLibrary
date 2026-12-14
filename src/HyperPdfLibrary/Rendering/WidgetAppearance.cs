@@ -72,12 +72,7 @@ internal static class WidgetAppearance
         }
 
         var text = FormValues.ReadText(context.Field, context.Type);
-        if (context.Type == PdfFieldType.ComboBox)
-        {
-            var option = FormChoices.FindValue(context.Field, text);
-            text = option >= 0 ? FormChoices.GetLabel(context.Field, option) : text;
-        }
-
-        return FormTextAppearance.CreateText(context, text);
+        var option = FormChoices.FindValue(context.Field, text);
+        return FormTextAppearance.CreateText(context, option >= 0 ? FormChoices.GetLabel(context.Field, option) : text);
     }
 }

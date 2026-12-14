@@ -86,7 +86,7 @@ internal sealed class FormFieldRenaming
     {
         var change = new FormReferenceChange { OldName = _node.Name, NewName = _newName };
         var references = FormFieldReferences.Apply(_document, transaction, _index, change, cancellationToken);
-        var copy = StoreReading.GetDictionary(_document.Objects, _node.Id)!.Clone();
+        var copy = StoreReading.RequireDictionary(_document.Objects, _node.Id).Clone();
         copy.Set(KnownName.T, FormFieldBuilder.Text(_document.Objects, FormFieldNames.GetLeaf(_newName)));
         FollowTooltips(transaction, copy);
         var oldParent = _node.Parent?.Name ?? string.Empty;

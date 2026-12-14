@@ -172,24 +172,11 @@ internal static class PdfUaClaimGuard
         }
 
         var transaction = PdfGuardTransactions.JoinOrBegin(store, RepairLabel, out var owned);
-        try
-        {
-            PdfUaRepairs.Run(store, transaction, wanted, cancellationToken);
-        }
-        catch
-        {
-            if (owned)
-            {
-                transaction.Rollback();
-            }
 
-            throw;
-        }
-
-        if (owned)
-        {
-            transaction.Commit();
-        }
+        // A transaction this pass began rolls back on the way out unless it was committed.
+        using var own = owned ? transaction : null;
+        PdfUaRepairs.Run(store, transaction, wanted, cancellationToken);
+        own?.Commit();
     }
 
     /// <summary>Describes the findings in plain words, marking the ones the repair fixed.</summary>
@@ -255,24 +242,6 @@ internal static class PdfUaClaimGuard
         _ = dictionary.Remove(KnownName.DecodeParms);
         _ = dictionary.Remove(KnownName.Length);
         _ = dictionary.Remove(KnownName.DL);
-        var transaction = PdfGuardTransactions.JoinOrBegin(store, RemoveLabel, out var owned);
-        try
-        {
-            transaction.Replace(raw.AsReference(), PdfValue.FromStream(new(dictionary, packet)));
-        }
-        catch
-        {
-            if (owned)
-            {
-                transaction.Rollback();
-            }
-
-            throw;
-        }
-
-        if (owned)
-        {
-            transaction.Commit();
-        }
+        PdfGuardTransactions.Replace(store, RemoveLabel, raw.AsReference(), PdfValue.FromStream(new(dictionary, packet)));
     }
 }

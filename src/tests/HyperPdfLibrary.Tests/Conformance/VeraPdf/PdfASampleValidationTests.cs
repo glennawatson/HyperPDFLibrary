@@ -10,7 +10,7 @@ namespace HyperPdfLibrary.Tests.Conformance.VeraPdf;
 
 /// <summary>
 /// Reads and saves valid veraPDF sample PDFs (CC BY 4.0, fetched by CI from <c>src/tests/reference-pdfs/manifest.json</c>).
-/// HyperPdf must read each file as veraPDF does, and every edited copy it writes must keep a claim that veraPDF accepts.
+/// HyperPdfLibrary must read each file as veraPDF does, and every edited copy it writes must keep a claim that veraPDF accepts.
 /// A signed file must be refused by full rewrites and saved incrementally.
 /// </summary>
 [NotInParallel(nameof(VeraPdfValidator))]
@@ -83,7 +83,7 @@ public sealed class PdfASampleValidationTests
         {
             var file = Path.Combine(samples, name);
             using var document = await PdfDocumentReader.OpenAsync(file, null, cancellationToken);
-            PdfDocumentMetadataEditing.SetMetadata(document, new() { Title = "HyperPdf standards audit" });
+            PdfDocumentMetadataEditing.SetMetadata(document, new() { Title = "HyperPdfLibrary standards audit" });
             var path = Path.Combine(folder.Path, Path.GetFileName(file));
             await using (var stream = File.Create(path))
             {

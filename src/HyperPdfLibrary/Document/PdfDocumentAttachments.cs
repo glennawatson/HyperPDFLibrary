@@ -83,7 +83,7 @@ public static class PdfDocumentAttachments
         var byteRange = new long[range?.Count ?? 0];
         for (var i = 0; i < byteRange.Length; i++)
         {
-            byteRange[i] = range!.Get(i).AsInteger();
+            byteRange[i] = Required.Value(range).Get(i).AsInteger();
         }
 
         var subFilter = value.GetName(KnownName.SubFilter);
@@ -96,19 +96,26 @@ public static class PdfDocumentAttachments
             PdfDate.Parse(value.GetStringBytes(KnownName.M)));
     }
 
+    /// <summary>Reads the attachment name shared by the attachment and portfolio lists.</summary>
+    /// <param name="document">The document containing the file specification.</param>
+    /// <param name="value">The resolved file specification.</param>
+    /// <param name="index">The entry's position when an unnamed file needs a fallback.</param>
+    /// <returns>The display name.</returns>
+    internal static string ReadAttachmentName(PdfDocument document, PdfValue value, int index) =>
+        PdfDocumentFileSpecs.ReadFileSpec(document, value) is { Length: > 0 } name ? name : string.Create(CultureInfo.InvariantCulture, $"Attachment {index + 1}");
+
     /// <summary>Reads one entry of the <c>/EmbeddedFiles</c> name tree.</summary>
     /// <param name="document">The document.</param>
     /// <param name="index">The entry's position in the tree.</param>
     /// <param name="entry">The name and the file specification as the tree stores it.</param>
     /// <returns>The attachment.</returns>
-    private static PdfAttachment ReadAttachment(PdfDocument document, int index, in NameTreeEntry entry)
+    internal static PdfAttachment ReadAttachment(PdfDocument document, int index, in NameTreeEntry entry)
     {
         var value = StoreReading.Resolve(document.Objects, entry.Value);
         var spec = value.AsDictionary();
         var files = spec?.GetDictionary(KnownName.EF);
         var data = files?.GetStream(KnownName.UF) ?? files?.GetStream(KnownName.F);
-        var name = PdfDocumentFileSpecs.ReadFileSpec(document, value);
-        var attachment = new PdfAttachment(index, string.IsNullOrEmpty(name) ? string.Create(CultureInfo.InvariantCulture, $"Attachment {index + 1}") : name, data)
+        var attachment = new PdfAttachment(index, PdfDocumentAttachments.ReadAttachmentName(document, value, index), data)
         {
             Key = PdfText.Decode(entry.Key.AsStringBytes()),
             Id = entry.Value.AsReference(),
@@ -135,7 +142,9 @@ public static class PdfDocumentAttachments
     /// <param name="specification">The file specification, or <see langword="null"/>.</param>
     /// <returns>The relationship, or <see langword="null"/> when the specification states none or a name this library does not define.</returns>
     private static PdfFileRelationship? ReadRelationship(PdfDictionary? specification) =>
-        specification?.NameText("AFRelationship") is { } name && Enum.TryParse<PdfFileRelationship>(name, false, out var relationship) ? relationship : null;
+        specification?.NameText("AFRelationship") is { } name && Enum.TryParse<PdfFileRelationship>(name, false, out var relationship) && Enum.GetName(relationship) == name
+            ? relationship
+            : null;
 
     /// <summary>Reads a date from the <c>/Params</c> of an embedded file.</summary>
     /// <param name="parameters">The parameters, or <see langword="null"/>.</param>

@@ -126,7 +126,7 @@ internal sealed class PostNames
     private static int[] IndexStrings(ReadOnlySpan<byte> table, int start, int tableOffset)
     {
         var count = 0;
-        for (var position = start; position < table.Length; position += table[position] + 1)
+        for (var position = start; position < table.Length && table[position] < table.Length - position; position += table[position] + 1)
         {
             count++;
         }

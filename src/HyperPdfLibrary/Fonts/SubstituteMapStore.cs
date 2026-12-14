@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 
 namespace HyperPdfLibrary.Fonts;
 
@@ -24,7 +25,7 @@ internal sealed class SubstituteMapStore
     /// <param name="key">What decides the map.</param>
     /// <param name="copy">Receives a copy the caller owns.</param>
     /// <returns><see langword="true"/> when a map was stored for the key.</returns>
-    internal bool TryCopy(in SubstituteMapKey key, out SimpleGlyphMap copy)
+    internal bool TryCopy(in SubstituteMapKey key, [NotNullWhen(true)] out SimpleGlyphMap? copy)
     {
         lock (GetGate())
         {
@@ -35,7 +36,7 @@ internal sealed class SubstituteMapStore
             }
         }
 
-        copy = null!;
+        copy = null;
         return false;
     }
 

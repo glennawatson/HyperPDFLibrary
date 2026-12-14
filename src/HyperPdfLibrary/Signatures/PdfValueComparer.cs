@@ -26,33 +26,41 @@ internal static class PdfValueComparer
     internal static bool Equal(PdfValue left, PdfNameTable leftNames, PdfValue right, PdfNameTable rightNames) =>
         Equal(new(leftNames, rightNames), left, right, 0);
 
-    /// <summary>Compares two dictionaries, skipping one key.</summary>
+    /// <summary>Compares two dictionaries apart from the named keys.</summary>
     /// <param name="tables">The two name tables.</param>
     /// <param name="left">The first dictionary.</param>
     /// <param name="right">The second dictionary.</param>
-    /// <param name="skip">The spelling of the key to skip, or empty to compare every key.</param>
+    /// <param name="skip">The distinct keys to ignore, or empty to compare every key.</param>
     /// <param name="depth">The nesting depth.</param>
     /// <returns><see langword="true"/> when the dictionaries are the same.</returns>
-    internal static bool DictionaryEqual(NameTables tables, PdfDictionary left, PdfDictionary right, ReadOnlySpan<byte> skip, int depth)
+    internal static bool DictionaryEqual(NameTables tables, PdfDictionary left, PdfDictionary right, ReadOnlySpan<KnownName> skip, int depth)
     {
         var skipped = 0;
         for (var i = 0; i < left.Count; i++)
         {
-            var spelling = tables.Left.GetSpelling(left.GetKeyAt(i));
-            if (!skip.IsEmpty && spelling.SequenceEqual(skip))
+            var key = left.GetKeyAt(i);
+            if (skip.Contains(key.ToKnownName()))
             {
                 skipped++;
                 continue;
             }
 
-            var other = right.GetRaw(tables.Right.Intern(spelling));
+            var other = right.GetRaw(tables.Right.Intern(tables.Left.GetSpelling(key)));
             if (other.IsNull || !Equal(tables, left.GetValueAt(i), other, depth + 1))
             {
                 return false;
             }
         }
 
-        var rightSkipped = skip.IsEmpty || !right.ContainsKey(tables.Right.Intern(skip)) ? 0 : 1;
+        var rightSkipped = 0;
+        foreach (var key in skip)
+        {
+            if (right.ContainsKey(key))
+            {
+                rightSkipped++;
+            }
+        }
+
         return left.Count - skipped == right.Count - rightSkipped;
     }
 
@@ -71,7 +79,7 @@ internal static class PdfValueComparer
 
         if (left.IsNumber && right.IsNumber)
         {
-            return Math.Abs(left.AsNumber() - right.AsNumber()) <= NumberTolerance;
+            return NumbersEqual(left, right);
         }
 
         if (left.Kind != right.Kind)
@@ -83,11 +91,29 @@ internal static class PdfValueComparer
         {
             PdfKind.Name => tables.Left.GetSpelling(left.AsName()).SequenceEqual(tables.Right.GetSpelling(right.AsName())),
             PdfKind.String => left.AsStringBytes().SequenceEqual(right.AsStringBytes()),
-            PdfKind.Array => ArrayEqual(tables, left.AsArray()!, right.AsArray()!, depth),
-            PdfKind.Dictionary => DictionaryEqual(tables, left.AsDictionary()!, right.AsDictionary()!, [], depth),
-            PdfKind.Stream => StreamEqual(tables, left.AsStream()!, right.AsStream()!, depth),
+            PdfKind.Array => ArrayEqual(tables, left.RequireArray(), right.RequireArray(), depth),
+            PdfKind.Dictionary => DictionaryEqual(tables, left.RequireDictionary(), right.RequireDictionary(), [], depth),
+            PdfKind.Stream => StreamEqual(tables, left.RequireStream(), right.RequireStream(), depth),
             _ => left.Equals(right),
         };
+    }
+
+    /// <summary>Compares integers without first rounding them to the nearest representable double.</summary>
+    /// <param name="left">The first number.</param>
+    /// <param name="right">The second number.</param>
+    /// <returns>Whether the numeric values agree within the tolerance used for real numbers.</returns>
+    private static bool NumbersEqual(PdfValue left, PdfValue right)
+    {
+        if (left.Kind == right.Kind)
+        {
+            return left.Kind == PdfKind.Integer ? left.AsInteger() == right.AsInteger() : Math.Abs(left.AsNumber() - right.AsNumber()) <= NumberTolerance;
+        }
+
+        var integer = left.Kind == PdfKind.Integer ? left.AsInteger() : right.AsInteger();
+        var real = left.Kind == PdfKind.Real ? left.AsNumber() : right.AsNumber();
+
+        // Every double with a fractional part is small enough to distinguish consecutive integers.
+        return double.IsInteger(real) ? Int128.CreateSaturating(real) == integer : Math.Abs(real - integer) <= NumberTolerance;
     }
 
     /// <summary>Compares two arrays item by item.</summary>
@@ -122,7 +148,7 @@ internal static class PdfValueComparer
     /// <returns><see langword="true"/> when the streams are the same.</returns>
     private static bool StreamEqual(NameTables tables, PdfStream left, PdfStream right, int depth)
     {
-        if (!DictionaryEqual(tables, left.Dictionary, right.Dictionary, "Length"u8, depth))
+        if (!DictionaryEqual(tables, left.Dictionary, right.Dictionary, [KnownName.Length], depth))
         {
             return false;
         }

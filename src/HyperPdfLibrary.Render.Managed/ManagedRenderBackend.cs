@@ -43,16 +43,20 @@ public sealed class ManagedRenderBackend : IPdfRenderBackend
     public IPdfRenderImage? CreateImage(PdfImageData data)
     {
         ArgumentNullException.ThrowIfNull(data);
-        if (data.Width <= 0 || data.Height <= 0 || data.Pixels.Length == 0)
+        if (data.Width <= 0 || data.Height <= 0)
         {
             return null;
         }
 
         var kind = KindOf(data);
-        var rowBytes = kind == ImagePixelKind.Color ? data.Width * ManagedRenderImage.ColorBytes : data.Width;
+        var rowBytes = kind == ImagePixelKind.Color ? (long)data.Width * ManagedRenderImage.ColorBytes : data.Width;
+        if (rowBytes > data.Pixels.Length / data.Height)
+        {
+            return null;
+        }
 
         // Pinned pixels stay where they are for the life of the image data, so they are used in place. Others are copied.
-        return new ManagedRenderImage(data.Width, data.Height, kind, data.IsPinned ? data.Pixels : [.. data.Pixels], rowBytes);
+        return new ManagedRenderImage(data.Width, data.Height, kind, data.IsPinned ? data.Pixels : [.. data.Pixels], (int)rowBytes);
     }
 
     /// <inheritdoc/>
@@ -61,8 +65,9 @@ public sealed class ManagedRenderBackend : IPdfRenderBackend
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(layout.Width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(layout.Height);
         var bytes = layout.Format == PdfImagePixelFormat.Gray8 ? 1 : ManagedRenderImage.ColorBytes;
-        var visible = layout.Width * bytes;
-        ArgumentOutOfRangeException.ThrowIfLessThan(rowBytes, visible);
+        var requiredRow = (long)layout.Width * bytes;
+        ArgumentOutOfRangeException.ThrowIfLessThan(rowBytes, requiredRow);
+        var visible = (int)requiredRow;
         ArgumentOutOfRangeException.ThrowIfLessThan(pixels.Length, ((long)(layout.Height - 1) * rowBytes) + visible);
         var copy = new byte[visible * layout.Height];
         for (var y = 0; y < layout.Height; y++)
@@ -98,7 +103,7 @@ public sealed class ManagedRenderBackend : IPdfRenderBackend
     /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IPdfRenderShader CreateImageShader(IPdfRenderImage image, PdfShaderTileMode x, PdfShaderTileMode y, bool linear, Matrix3x2 matrix) =>
-        new ManagedRenderShader(default, -1F, default, -1F, [], [], x) { Image = image, ImageMatrix = matrix };
+        new ManagedRenderShader(default, -1F, default, -1F, [], [], x) { Image = image, ImageMatrix = matrix, VerticalMode = y, Linear = linear };
 
     /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

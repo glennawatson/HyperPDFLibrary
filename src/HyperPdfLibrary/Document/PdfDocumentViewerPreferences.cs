@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using HyperPdfLibrary.Annotations;
 using HyperPdfLibrary.Editing;
 using HyperPdfLibrary.Features;
 using HyperPdfLibrary.Objects;
@@ -68,7 +69,7 @@ public static class PdfDocumentViewerPreferences
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(source);
         cancellationToken.ThrowIfCancellationRequested();
-        if (source.Catalog.GetDictionary(KnownName.ViewerPreferences) is null)
+        if (source.Catalog.GetDictionary(KnownName.ViewerPreferences) is not { } preferences)
         {
             return false;
         }
@@ -79,7 +80,7 @@ public static class PdfDocumentViewerPreferences
             "Copy viewer preferences",
             PdfChangeKinds.Other,
             PdfCacheScopes.PageContent,
-            new PreferencesEdit(target, source, cancellationToken),
+            new PreferencesEdit(target, source, preferences, cancellationToken),
             Copy);
         return true;
     }
@@ -92,8 +93,8 @@ public static class PdfDocumentViewerPreferences
     public static PdfPageTransition? GetTransition(PdfDocument document, PdfPage page)
     {
         ArgumentNullException.ThrowIfNull(page);
-        var advance = page.Dictionary.Value("Dur");
-        return page.Dictionary.Dict("Trans") is { } trans ? PdfDocumentViewerPreferences.ReadTransition(trans, advance.IsNumber ? advance.AsNumber() : null) : null;
+        var dictionary = PdfPageAnnotations.GetPageDictionary(document.Objects, page);
+        return dictionary.Dict("Trans") is { } trans ? ReadTransition(trans, ReadAdvanceAfter(dictionary)) : null;
     }
 
     /// <summary>Gets the seconds after which a page advances by itself (<c>/Dur</c>), which a page may have without a transition.</summary>
@@ -103,8 +104,7 @@ public static class PdfDocumentViewerPreferences
     public static double? GetAdvanceAfter(PdfPage page)
     {
         ArgumentNullException.ThrowIfNull(page);
-        var advance = page.Dictionary.Value("Dur");
-        return advance.IsNumber ? advance.AsNumber() : null;
+        return ReadAdvanceAfter(page.Dictionary.Owner is { } store ? PdfPageAnnotations.GetPageDictionary(store, page) : page.Dictionary);
     }
 
     /// <summary>Reads a transition dictionary.</summary>
@@ -126,6 +126,15 @@ trans.Flag("B", false),
 advanceAfter);
     }
 
+    /// <summary>Reads the advance time from a page dictionary.</summary>
+    /// <param name="dictionary">The current page dictionary.</param>
+    /// <returns>The time in seconds, or null if the page has no automatic advance.</returns>
+    private static double? ReadAdvanceAfter(PdfDictionary dictionary)
+    {
+        var advance = dictionary.Value("Dur");
+        return advance.IsNumber ? advance.AsNumber() : null;
+    }
+
     /// <summary>Reads a boolean viewer preference.</summary>
     /// <param name="prefs">The preferences dictionary, or null.</param>
     /// <param name="entry">The name of the entry.</param>
@@ -144,19 +153,19 @@ advanceAfter);
     /// <param name="edit">The copy.</param>
     private static void Copy(PdfEditTransaction transaction, PreferencesEdit edit)
     {
-        var (target, source, cancellationToken) = edit;
+        var (target, source, preferences, cancellationToken) = edit;
         var importer = new PdfStoreImporter(transaction, target.Objects, source.Objects, cancellationToken);
-        var copied = importer.Import(source.Objects.Catalog.GetRaw(KnownName.ViewerPreferences));
-        var preferences = (StoreReading.Resolve(target.Objects, copied).AsDictionary() ?? new PdfDictionary(target.Objects)).Clone();
-        _ = preferences.Remove(target.Objects.Names.Intern("PrintPageRange"u8));
+        var portable = preferences.Clone();
+        _ = portable.Remove(source.Objects.Names.Intern("PrintPageRange"u8));
         var catalog = target.Objects.Catalog.Clone();
-        catalog.Set(KnownName.ViewerPreferences, PdfValue.FromDictionary(preferences));
+        catalog.Set(KnownName.ViewerPreferences, importer.Import(PdfValue.FromDictionary(portable)));
         PdfPageTreeWriter.ReplaceCatalog(transaction, target.Objects, catalog);
     }
 
     /// <summary>A viewer preferences copy to apply.</summary>
     /// <param name="Target">The document that receives the preferences.</param>
     /// <param name="Source">The document they come from.</param>
+    /// <param name="Preferences">The source preferences to copy.</param>
     /// <param name="CancellationToken">Cancels the copy.</param>
-    private sealed record PreferencesEdit(PdfDocument Target, PdfDocument Source, CancellationToken CancellationToken);
+    private sealed record PreferencesEdit(PdfDocument Target, PdfDocument Source, PdfDictionary Preferences, CancellationToken CancellationToken);
 }

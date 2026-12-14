@@ -53,7 +53,14 @@ internal sealed class ChunkUnit
     internal float Left { get; }
 
     /// <summary>Gets a value indicating whether the text stops mid-sentence, so the paragraph may go on over the page end.</summary>
-    internal bool EndsMidSentence => Text.Length > 0 && !SentenceEnds.Contains(Text.TrimEnd()[^1], StringComparison.Ordinal);
+    internal bool EndsMidSentence
+    {
+        get
+        {
+            var trimmed = Text.AsSpan().TrimEnd();
+            return !trimmed.IsEmpty && !SentenceEnds.Contains(trimmed[^1], StringComparison.Ordinal);
+        }
+    }
 
     /// <summary>Clips citations to a range of text and moves them to start at the range's start.</summary>
     /// <param name="citations">The citations.</param>

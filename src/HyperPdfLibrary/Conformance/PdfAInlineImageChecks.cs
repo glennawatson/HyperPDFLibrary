@@ -19,12 +19,8 @@ internal static class PdfAInlineImageChecks
     /// <param name="frame">Where it is painted.</param>
     internal static void Visit(PdfAColourState state, ReadOnlySpan<byte> entries, in PdfAContentFrame frame)
     {
-        if (Parse(state, entries) is not { } image)
-        {
-            return;
-        }
-
-        var isMask = image.Get(KnownName.IM).AsBoolean(false);
+        var image = Parse(state, entries);
+        var isMask = Entry(image, KnownName.IM, KnownName.ImageMask).AsBoolean(false);
         if (!frame.Paint.ProcessColour && !isMask)
         {
             return;
@@ -32,7 +28,7 @@ internal static class PdfAInlineImageChecks
 
         PdfAImageChecks.CheckEntries(state, image, Entry(image, KnownName.I, KnownName.Interpolate), Entry(image, KnownName.BPC, KnownName.BitsPerComponent), false);
         PdfARenderingIntents.Check(state, image.GetRaw(KnownName.Intent));
-        if (Entry(image, KnownName.IM, KnownName.ImageMask).AsBoolean(false))
+        if (isMask)
         {
             PdfAColourChecks.Visit(state, frame.Paint.Fill);
             return;
@@ -41,20 +37,12 @@ internal static class PdfAInlineImageChecks
         PdfAColourChecks.Visit(state, ColourSpace(state, Entry(image, KnownName.CS, KnownName.ColorSpace), frame.Scope));
     }
 
-    /// <summary>Reads an inline image entry by its abbreviation, or by its full name when the abbreviation is absent.</summary>
-    /// <param name="image">The entries.</param>
-    /// <param name="abbreviation">The abbreviated key.</param>
-    /// <param name="full">The full key.</param>
-    /// <returns>The value.</returns>
-    private static PdfValue Entry(PdfDictionary image, KnownName abbreviation, KnownName full) =>
-        image.ContainsKey(abbreviation) ? image.Get(abbreviation) : image.Get(full);
-
     /// <summary>Reads an inline image's colour space: abbreviated device names are expanded and Default spaces apply.</summary>
     /// <param name="state">The walk.</param>
     /// <param name="value">The colour space entry.</param>
     /// <param name="scope">The resources of the content.</param>
     /// <returns>The space, or null.</returns>
-    private static PdfAColourSpace? ColourSpace(PdfAColourState state, PdfValue value, in PdfAColourResourceScope scope)
+    internal static PdfAColourSpace? ColourSpace(PdfAColourState state, PdfValue value, in PdfAColourResourceScope scope)
     {
         if (value.TryGetName(out var name))
         {
@@ -62,7 +50,7 @@ internal static class PdfAInlineImageChecks
             value = PdfValue.FromName(name);
             var defaults = scope.Own ?? scope.Page;
             var defaultName = PdfAColourSpaceParsing.DefaultFor(state, defaults, name);
-            if (!defaultName.IsNone && PdfAColourSpaceParsing.FromResources(state, defaults!, defaultName, false) is { } replaced)
+            if (!defaultName.IsNone && PdfAColourSpaceParsing.FromResources(state, Required.Value(defaults), defaultName, false) is { } replaced)
             {
                 return replaced;
             }
@@ -75,7 +63,7 @@ internal static class PdfAInlineImageChecks
     /// <summary>Expands an abbreviated colour space name.</summary>
     /// <param name="name">The name.</param>
     /// <returns>The full name.</returns>
-    private static PdfName Expand(PdfName name) => name.ToKnownName() switch
+    internal static PdfName Expand(PdfName name) => name.ToKnownName() switch
     {
         KnownName.G => KnownName.DeviceGray,
         KnownName.RGB => KnownName.DeviceRGB,
@@ -84,11 +72,19 @@ internal static class PdfAInlineImageChecks
         _ => name,
     };
 
+    /// <summary>Reads an inline image entry by its abbreviation, or by its full name when the abbreviation is absent.</summary>
+    /// <param name="image">The entries.</param>
+    /// <param name="abbreviation">The abbreviated key.</param>
+    /// <param name="full">The full key.</param>
+    /// <returns>The value.</returns>
+    private static PdfValue Entry(PdfDictionary image, KnownName abbreviation, KnownName full) =>
+        image.ContainsKey(abbreviation) ? image.Get(abbreviation) : image.Get(full);
+
     /// <summary>Parses inline image entries as a dictionary.</summary>
     /// <param name="state">The walk.</param>
     /// <param name="entries">The entries.</param>
-    /// <returns>The dictionary, or null.</returns>
-    private static PdfDictionary? Parse(PdfAColourState state, ReadOnlySpan<byte> entries)
+    /// <returns>The dictionary. The parser retains partial entries when the contents are malformed.</returns>
+    private static PdfDictionary Parse(PdfAColourState state, ReadOnlySpan<byte> entries)
     {
         var text = new byte[entries.Length + DelimiterWidth + DelimiterWidth];
         text[0] = (byte)'<';
@@ -97,6 +93,6 @@ internal static class PdfAInlineImageChecks
         text[^DelimiterWidth] = (byte)'>';
         text[^1] = (byte)'>';
         var parser = new PdfParser(text, 0, state.Store, state.Store.Names);
-        return parser.ParseValue().AsDictionary();
+        return parser.ParseValue().RequireDictionary();
     }
 }

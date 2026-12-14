@@ -7,7 +7,7 @@ using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using Microsoft.Diagnostics.Tracing.Etlx;
 
-namespace HyperPdf.Scripts;
+namespace HyperPdfLibrary.Tools;
 
 /// <summary>
 /// Turns a sampled frame of a trace into the source line it was running, from the portable PDB the build embeds in its assemblies.

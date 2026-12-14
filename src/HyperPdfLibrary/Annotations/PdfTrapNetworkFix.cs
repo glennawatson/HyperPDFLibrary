@@ -103,7 +103,11 @@ internal static class PdfTrapNetworkFix
             return false;
         }
 
-        var copy = transaction.CloneDictionary(page.Id) ?? page.Page.Clone();
+        if (transaction.CloneDictionary(page.Id) is not { } copy)
+        {
+            return false;
+        }
+
         if (annotations.Count == 0)
         {
             _ = copy.Remove(KnownName.Annots);

@@ -71,6 +71,27 @@ public sealed class TextHitTestingRandomTests
         }
     }
 
+    /// <summary>Runs the original two-pass search: the first exact hit, otherwise the nearest character within reach.</summary>
+    /// <param name="chars">The characters.</param>
+    /// <param name="point">The point.</param>
+    /// <param name="toleranceX">The horizontal tolerance.</param>
+    /// <param name="toleranceY">The vertical tolerance.</param>
+    /// <returns>The index, or -1.</returns>
+    internal static int Original(ReadOnlySpan<PdfTextChar> chars, Vector2 point, float toleranceX, float toleranceY)
+    {
+        for (var i = 0; i < chars.Length; i++)
+        {
+            if (chars[i].Kind != PdfTextCharKind.Generated && TextGeometry.Contains(chars[i].Box, point))
+            {
+                return i;
+            }
+        }
+
+        var reachX = Math.Max(toleranceX, 0);
+        var reachY = Math.Max(toleranceY, 0);
+        return reachX <= 0 && reachY <= 0 ? -1 : OriginalNearest(chars, point, reachX, reachY);
+    }
+
     /// <summary>Gets a random float in a range.</summary>
     /// <param name="random">The generator.</param>
     /// <param name="low">The lower end.</param>
@@ -95,27 +116,6 @@ public sealed class TextHitTestingRandomTests
         }
 
         return chars;
-    }
-
-    /// <summary>Runs the original two-pass search: the first exact hit, otherwise the nearest character within reach.</summary>
-    /// <param name="chars">The characters.</param>
-    /// <param name="point">The point.</param>
-    /// <param name="toleranceX">The horizontal tolerance.</param>
-    /// <param name="toleranceY">The vertical tolerance.</param>
-    /// <returns>The index, or -1.</returns>
-    private static int Original(ReadOnlySpan<PdfTextChar> chars, Vector2 point, float toleranceX, float toleranceY)
-    {
-        for (var i = 0; i < chars.Length; i++)
-        {
-            if (chars[i].Kind != PdfTextCharKind.Generated && TextGeometry.Contains(chars[i].Box, point))
-            {
-                return i;
-            }
-        }
-
-        var reachX = Math.Max(toleranceX, 0);
-        var reachY = Math.Max(toleranceY, 0);
-        return reachX <= 0 && reachY <= 0 ? -1 : OriginalNearest(chars, point, reachX, reachY);
     }
 
     /// <summary>Runs the original nearest-character pass.</summary>

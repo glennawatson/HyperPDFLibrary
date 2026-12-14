@@ -64,7 +64,7 @@ internal sealed partial class ContentUsageScanner
     private readonly HashSet<int> _fixedWalked = [];
 
     /// <summary>The document read.</summary>
-    private PdfDocument _document = null!;
+    private PdfDocument? _document;
 
     /// <summary>The token of the current document scan.</summary>
     private CancellationToken _cancellationToken;
@@ -96,6 +96,9 @@ internal sealed partial class ContentUsageScanner
 
     /// <summary>Gets a value indicating whether walked content sets a device colour or selects a device colour space.</summary>
     internal bool UsesDeviceColor { get; private set; }
+
+    /// <summary>Gets the document being scanned.</summary>
+    private PdfDocument Document => Required.Value(_document);
 
     /// <summary>Takes an idle scanner, or makes one when none is idle.</summary>
     /// <param name = "document">The document to read.</param>
@@ -135,7 +138,7 @@ internal sealed partial class ContentUsageScanner
         _stack.Clear();
         _formWalks.Clear();
         _fixedWalked.Clear();
-        _document = null!;
+        _document = null;
         _cancellationToken = default;
         UsesDeviceColor = false;
         if (!grew)
@@ -150,11 +153,11 @@ internal sealed partial class ContentUsageScanner
     internal void ScanDocument(IProgress<PdfOptimizeProgress>? progress, CancellationToken cancellationToken)
     {
         _cancellationToken = cancellationToken;
-        var pages = _document.PageCount;
+        var pages = Document.PageCount;
         for (var i = 0; i < pages; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            ScanPage(PdfDocumentPages.GetPage(_document, i));
+            ScanPage(PdfDocumentPages.GetPage(Document, i));
             progress?.Report(new(PdfOptimizePhase.Analysing, i + 1, pages, 0));
         }
 
@@ -248,7 +251,7 @@ internal sealed partial class ContentUsageScanner
     private void Walk(ReadOnlySpan<byte> content, PdfDictionary? resources, Matrix3x2 ctm, WalkSettings walk)
     {
         Span<ContentOperand> operands = stackalloc ContentOperand[ContentReader.OperandSlots];
-        var reader = new ContentReader(content, _document.Objects.Names, operands);
+        var reader = new ContentReader(content, Document.Objects.Names, operands);
         var floor = _stack.Count;
         try
         {
@@ -440,7 +443,7 @@ internal sealed partial class ContentUsageScanner
     {
         Use(resources, KnownName.XObject, name);
         var raw = resources?.GetDictionary(KnownName.XObject)?.GetRaw(name) ?? default;
-        if (!raw.IsReference || StoreReading.Resolve(_document.Objects, raw).AsStream() is not { } xobject)
+        if (!raw.IsReference || StoreReading.Resolve(Document.Objects, raw).AsStream() is not { } xobject)
         {
             return;
         }

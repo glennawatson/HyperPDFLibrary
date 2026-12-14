@@ -7,6 +7,7 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using HyperPdfLibrary.Drawing;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Render.Managed.Raster;
 
@@ -176,7 +177,7 @@ internal sealed class Stroker : IDisposable
     private void Flush(bool closed)
     {
         var points = CollectionsMarshal.AsSpan(_points);
-        if (!points.IsEmpty)
+        if (closed ? !points.IsEmpty : points.Length > 1)
         {
             if (HasDashes())
             {
@@ -324,11 +325,7 @@ internal sealed class Stroker : IDisposable
             return;
         }
 
-        if (_dash.Count > 1)
-        {
-            StrokeLine(CollectionsMarshal.AsSpan(_dash), false);
-        }
-
+        StrokeLine(CollectionsMarshal.AsSpan(_dash), false);
         _dash.Clear();
     }
 
@@ -432,23 +429,17 @@ internal sealed class Stroker : IDisposable
         }
     }
 
-    /// <summary>Adds the ink of a subpath with no length: a dot for round ends, a square for square ends, nothing for butt ends.</summary>
+    /// <summary>Adds a dot for a zero-length subpath with round ends. A projecting square needs a direction to project along.</summary>
     /// <param name="point">The point in device pixels.</param>
     private void AddDot(Vector2 point)
     {
-        if (_style.Cap == RoundCap)
+        if (_style.Cap != RoundCap)
         {
-            _polygon[0] = point + Pen(Vector2.UnitX);
-            AddPolygon(AddArc(point, Vector2.UnitX, MathF.Tau, 1));
+            return;
         }
-        else if (_style.Cap == SquareCap)
-        {
-            _polygon[0] = point + Pen(new(1F, 1F));
-            _polygon[1] = point + Pen(new(-1F, 1F));
-            _polygon[1 + 1] = point + Pen(new(-1F, -1F));
-            _polygon[1 + 1 + 1] = point + Pen(new(1F, -1F));
-            AddPolygon(1 + 1 + 1 + 1);
-        }
+
+        _polygon[0] = point + Pen(Vector2.UnitX);
+        AddPolygon(AddArc(point, Vector2.UnitX, MathF.Tau, 1));
     }
 
     /// <summary>Adds the points of an arc of the pen, after its first point and before its last.</summary>
@@ -459,7 +450,7 @@ internal sealed class Stroker : IDisposable
     /// <returns>The points of the polygon with the arc's inner points added.</returns>
     private int AddArc(Vector2 center, Vector2 from, float sweep, int count)
     {
-        var steps = Math.Clamp((int)MathF.Ceiling(MathF.Abs(sweep) / _arcStep), 1, MaxArcPoints);
+        var steps = (int)Math.Clamp(MathF.Ceiling(MathF.Abs(sweep) / _arcStep), 1, MaxArcPoints);
         var sine = MathF.Sin(sweep / steps);
         var cosine = MathF.Cos(sweep / steps);
         var unit = from;
@@ -494,7 +485,7 @@ internal sealed class Stroker : IDisposable
 
         foreach (var point in points)
         {
-            _output!.Add(last.X, last.Y, point.X, point.Y);
+            Required.Value(_output).Add(last.X, last.Y, point.X, point.Y);
             last = point;
         }
     }

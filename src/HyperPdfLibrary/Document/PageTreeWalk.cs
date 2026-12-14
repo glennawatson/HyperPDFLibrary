@@ -4,6 +4,7 @@
 
 using System.Buffers;
 using HyperPdfLibrary.IO;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Document;
 
@@ -38,6 +39,9 @@ internal ref struct PageTreeWalk
         _visitedLimit = words * WordBits;
     }
 
+    /// <summary>Gets the object number of the catalog, or 0. A damaged one may say it is a page, which it never is.</summary>
+    internal int CatalogNumber { get; init; }
+
     /// <summary>Marks a node as visited.</summary>
     /// <param name="number">The node's object number.</param>
     /// <returns><see langword="true"/> when the node was not visited before.</returns>
@@ -49,7 +53,7 @@ internal ref struct PageTreeWalk
             return true;
         }
 
-        ref var word = ref _visited![number / WordBits];
+        ref var word = ref Required.Value(_visited)[number / WordBits];
         var bit = 1UL << (number % WordBits);
         if ((word & bit) != 0)
         {
@@ -80,8 +84,9 @@ internal ref struct PageTreeWalk
         }
 
         _ancestorCount--;
-        cursor = _ancestors![_ancestorCount];
-        _ancestors[_ancestorCount] = default;
+        var ancestors = Required.Value(_ancestors);
+        cursor = ancestors[_ancestorCount];
+        ancestors[_ancestorCount] = default;
         return true;
     }
 

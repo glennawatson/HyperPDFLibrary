@@ -42,8 +42,8 @@ internal static class PdfPageTreeEditor
         }
 
         // Room is kept for the siblings a split in the tree below can hand up to the root.
-        var rootKids = path[0].Node.GetArray(KnownName.Kids)!.Count;
-        if (rootKids + count + (count / PdfPageTreeWriter.FanOut) + SiblingRoom <= MaxRootKids)
+        var rootKids = path[0].Node.RequireArray(KnownName.Kids).Count;
+        if ((long)rootKids + count + (count / PdfPageTreeWriter.FanOut) + SiblingRoom <= MaxRootKids)
         {
             return path;
         }
@@ -52,38 +52,16 @@ internal static class PdfPageTreeEditor
         return null;
     }
 
-    /// <summary>Gets whether every page the path takes would inherit nothing a page left out of its own dictionary.</summary>
-    /// <param name="path">The path.</param>
-    /// <param name="pages">The dictionaries of the pages that will be inserted.</param>
-    /// <returns><see langword="true"/> when each page holds every inheritable key that a node on the path carries.</returns>
-    internal static bool KeepsAttributes(PageTreePath path, ReadOnlySpan<PdfDictionary> pages)
-    {
-        if (path.AttributeMask == 0)
-        {
-            return true;
-        }
-
-        foreach (var page in pages)
-        {
-            if (!HoldsAll(page, path.AttributeMask))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
     /// <summary>Puts kids into the node a path ends at.</summary>
     /// <param name="transaction">The transaction.</param>
     /// <param name="store">The document's objects.</param>
     /// <param name="path">Where they go, from <see cref="Locate"/>.</param>
-    /// <param name="inserted">The kids' entries: references, or direct pages.</param>
+    /// <param name="inserted">The kids' entries: references to page objects.</param>
     internal static void Insert(PdfEditTransaction transaction, PdfObjectStore store, PageTreePath path, ReadOnlySpan<PdfValue> inserted)
     {
         var deepest = path.Count - 1;
         var leaf = path.Deepest;
-        var kids = WithKids(store, leaf.Node.GetArray(KnownName.Kids)!, path.InsertAt, inserted);
+        var kids = WithKids(store, leaf.Node.RequireArray(KnownName.Kids), path.InsertAt, inserted);
         Adopt(transaction, store, kids, path.InsertAt, inserted.Length, leaf.Id);
         PdfArray? siblings = null;
         for (var level = deepest; level >= 0; level--)
@@ -91,7 +69,7 @@ internal static class PdfPageTreeEditor
             var node = path[level];
             if (level < deepest)
             {
-                kids = WithKids(store, node.Node.GetArray(KnownName.Kids)!, node.ChildIndex + 1, siblings);
+                kids = WithKids(store, node.Node.RequireArray(KnownName.Kids), node.ChildIndex + 1, siblings);
             }
 
             siblings = Place(transaction, store, path, level, kids, inserted.Length);
@@ -115,7 +93,7 @@ internal static class PdfPageTreeEditor
         for (var level = path.Count - 1; level >= 0; level--)
         {
             var node = path[level];
-            var kids = node.Node.GetArray(KnownName.Kids)!;
+            var kids = node.Node.RequireArray(KnownName.Kids);
             if (removeKid)
             {
                 kids = kids.Clone();
@@ -166,16 +144,22 @@ internal static class PdfPageTreeEditor
     /// <returns>The path, or <see langword="null"/> when the position is not in the tree.</returns>
     private static PageTreePath? Descend(PdfObjectStore store, int position, bool insertion)
     {
+        if (position < 0)
+        {
+            return null;
+        }
+
         var rootRaw = store.Catalog.GetRaw(KnownName.Pages);
         var id = rootRaw.AsReference();
-        var node = StoreReading.Resolve(store, rootRaw).AsDictionary();
+        var node = StoreReading.Resolve(store, rootRaw).RequireDictionary();
         var path = new PageTreePath();
         var remaining = position;
-        while (node is not null && id.IsValid && path.Count < PdfLimits.MaxPageTreeDepth)
+
+        // A verified tree has nodes that are objects and is no deeper than the limit, so the walk ends at the node holding the position.
+        while (true)
         {
             var step = FindKid(store, node, remaining, insertion);
             path.Add(new(id, node, step.Index));
-            path.AttributeMask |= AttributesOf(node);
             if (step.Node is null)
             {
                 return Finish(path, step, insertion);
@@ -185,9 +169,6 @@ internal static class PdfPageTreeEditor
             node = step.Node;
             remaining = step.Remaining;
         }
-
-        path.Dispose();
-        return null;
     }
 
     /// <summary>Completes a path that reached the node holding the position.</summary>
@@ -198,9 +179,7 @@ internal static class PdfPageTreeEditor
     private static PageTreePath? Finish(PageTreePath path, in Step step, bool insertion)
     {
         // A kid found before its position leaves 0 (before it) or, for the last kid, 1 (after it). Past the last kid, only an insertion at the very end is a position.
-        var found = !step.Raw.IsNull;
-        var valid = insertion ? (found && step.Remaining <= 1) || (!found && step.Remaining == 0) : found && step.Remaining == 0;
-        if (!valid)
+        if (step.Raw.IsNull && (!insertion || step.Remaining != 0))
         {
             path.Dispose();
             return null;
@@ -218,12 +197,12 @@ internal static class PdfPageTreeEditor
     /// <returns>The kid, with the position among the pages below it; a kid that is a node has <see cref="Step.Node"/> set.</returns>
     private static Step FindKid(PdfObjectStore store, PdfDictionary node, int remaining, bool insertion)
     {
-        var kids = node.GetArray(KnownName.Kids)!;
+        var kids = node.RequireArray(KnownName.Kids);
         for (var i = 0; i < kids.Count; i++)
         {
             var raw = kids.GetRaw(i);
-            var kid = StoreReading.Resolve(store, raw).AsDictionary();
-            var inner = kid is not null && PageTreeVerifier.IsNode(kid) ? kid : null;
+            var kid = StoreReading.Resolve(store, raw).RequireDictionary();
+            var inner = PageTreeVerifier.IsNode(kid) ? kid : null;
             var span = inner is null ? 1 : inner.GetInt32(KnownName.Count);
             if (remaining < span || (insertion && i == kids.Count - 1 && remaining == span))
             {
@@ -234,42 +213,6 @@ internal static class PdfPageTreeEditor
         }
 
         return new(kids.Count, remaining, default, null);
-    }
-
-    /// <summary>Gets the inheritable keys a node carries.</summary>
-    /// <param name="node">The node.</param>
-    /// <returns>One bit for each key, in the order of <see cref="PdfPageTreeWriter.InheritableKeys"/>.</returns>
-    private static int AttributesOf(PdfDictionary node)
-    {
-        var mask = 0;
-        var keys = PdfPageTreeWriter.InheritableKeys;
-        for (var i = 0; i < keys.Length; i++)
-        {
-            if (node.ContainsKey(keys[i]))
-            {
-                mask |= 1 << i;
-            }
-        }
-
-        return mask;
-    }
-
-    /// <summary>Determines whether a page holds every inheritable key in a mask.</summary>
-    /// <param name="page">The page.</param>
-    /// <param name="mask">One bit for each key, in the order of <see cref="PdfPageTreeWriter.InheritableKeys"/>.</param>
-    /// <returns><see langword="true"/> when it holds them all.</returns>
-    private static bool HoldsAll(PdfDictionary page, int mask)
-    {
-        var keys = PdfPageTreeWriter.InheritableKeys;
-        for (var i = 0; i < keys.Length; i++)
-        {
-            if ((mask & (1 << i)) != 0 && !page.ContainsKey(keys[i]))
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     /// <summary>Copies a <c>/Kids</c> array with entries put in at a position.</summary>
@@ -427,7 +370,7 @@ internal static class PdfPageTreeEditor
     /// <summary>Points kids at a parent, writing again each kid that names another one.</summary>
     /// <param name="transaction">The transaction.</param>
     /// <param name="store">The document's objects.</param>
-    /// <param name="kids">The array holding the kids; a direct kid is changed in it.</param>
+    /// <param name="kids">The array holding the kids, each a reference to a page or node object.</param>
     /// <param name="first">The first kid.</param>
     /// <param name="count">The kids.</param>
     /// <param name="parentId">The parent.</param>
@@ -435,28 +378,16 @@ internal static class PdfPageTreeEditor
     {
         for (var i = first; i < first + count; i++)
         {
-            var raw = kids.GetRaw(i);
-            if (StoreReading.Resolve(store, raw).AsDictionary() is not { } kid)
-            {
-                continue;
-            }
-
-            var current = kid.GetRaw(KnownName.Parent).AsReference();
-            if (current.IsValid && current.Number == parentId.Number)
+            var id = kids.GetRaw(i).AsReference();
+            var kid = StoreReading.RequireDictionary(store, id);
+            if (kid.GetRaw(KnownName.Parent).AsReference() == parentId)
             {
                 continue;
             }
 
             var copy = kid.Clone();
             copy.Set(KnownName.Parent, PdfValue.FromReference(parentId));
-            if (raw.AsReference() is { IsValid: true } id)
-            {
-                transaction.Replace(id, PdfValue.FromDictionary(copy));
-            }
-            else
-            {
-                kids.SetAt(i, PdfValue.FromDictionary(copy));
-            }
+            transaction.Replace(id, PdfValue.FromDictionary(copy));
         }
     }
 
@@ -469,8 +400,8 @@ internal static class PdfPageTreeEditor
         var total = 0;
         for (var i = 0; i < kids.Count; i++)
         {
-            var kid = StoreReading.Resolve(store, kids.GetRaw(i)).AsDictionary();
-            total += kid is not null && PageTreeVerifier.IsNode(kid) ? kid.GetInt32(KnownName.Count) : 1;
+            var kid = StoreReading.Resolve(store, kids.GetRaw(i)).RequireDictionary();
+            total += PageTreeVerifier.IsNode(kid) ? kid.GetInt32(KnownName.Count) : 1;
         }
 
         return total;

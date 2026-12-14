@@ -30,7 +30,7 @@ public sealed class TableFragmentTests
         var table = Node(PdfSemanticRole.Table, string.Empty);
         table.Add(row);
 
-        var fragment = new TableFragment(table, 0, true, true);
+        var fragment = new TableFragment(table, 0, true, true, PdfTableReadOptions.Default.MaximumColumns);
 
         await Assert.That(fragment.Positions[wide]).IsEqualTo((0, 0));
         await Assert.That(fragment.Positions[last]).IsEqualTo((0, Wide));

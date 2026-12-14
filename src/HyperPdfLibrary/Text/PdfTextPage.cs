@@ -290,7 +290,7 @@ public sealed class PdfTextPage
             return;
         }
 
-        count = count < 0 || start + count > _chars.Length ? _chars.Length - start : count;
+        count = count < 0 || count > _chars.Length - start ? _chars.Length - start : count;
         var line = int.MinValue;
         var level = 0;
         var rect = default(PdfRectangle);
@@ -398,7 +398,7 @@ public sealed class PdfTextPage
         }
 
         _ = Interlocked.CompareExchange(ref _webLinks, TextLinkParser.Extract(this), null);
-        return Volatile.Read(ref _webLinks)!;
+        return Required.Value(Volatile.Read(ref _webLinks));
     }
 
     /// <summary>Appends the rectangles covering a web link, in user space.</summary>
@@ -455,7 +455,7 @@ public sealed class PdfTextPage
         }
 
         _ = Interlocked.CompareExchange(ref _clusterStarts, TextClusters.FindStarts(_text), null);
-        return Volatile.Read(ref _clusterStarts)!;
+        return Required.Value(Volatile.Read(ref _clusterStarts));
     }
 
     /// <summary>Gets a character's embedding level.</summary>
@@ -492,7 +492,7 @@ public sealed class PdfTextPage
         }
 
         _ = Interlocked.CompareExchange(ref _folds[key], TextFolding.Fold(_text, folding), null);
-        return Volatile.Read(ref _folds[key])!;
+        return Required.Value(Volatile.Read(ref _folds[key]));
     }
 
     /// <summary>Turns text index matches into character matches for the caller.</summary>

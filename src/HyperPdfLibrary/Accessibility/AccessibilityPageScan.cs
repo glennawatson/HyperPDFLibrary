@@ -76,37 +76,14 @@ internal static class AccessibilityPageScan
     /// <param name="part">The claimed PDF/UA part, or <see langword="null"/>.</param>
     /// <param name="reachable">The number of annotations the keyboard reaches.</param>
     /// <returns><see langword="true"/> when it should be reported.</returns>
-    private static bool NeedsStructureTabs(PdfDictionary page, bool followsStructure, int? part, int reachable) =>
+    internal static bool NeedsStructureTabs(PdfDictionary page, bool followsStructure, int? part, int reachable) =>
         reachable > 0 && !followsStructure
         && !(part == PdfUaClaim.Part2 && (page.IsName(KnownName.Tabs, KnownName.W) || page.IsName(KnownName.Tabs, KnownName.A)));
-
-    /// <summary>Counts the visible glyphs drawn outside marked content and outside artifacts, and those drawn as artifacts.</summary>
-    /// <param name="content">What the page draws.</param>
-    /// <param name="untagged">Receives the glyphs drawn outside marked content and artifacts.</param>
-    /// <param name="artifacts">Receives the glyphs drawn as artifacts.</param>
-    private static void CountGlyphs(PdfMarkedContentPage content, out int untagged, out int artifacts)
-    {
-        untagged = 0;
-        artifacts = 0;
-        var glyphs = content.Glyphs;
-        for (var i = 0; i < glyphs.Length; i++)
-        {
-            ref readonly var glyph = ref glyphs[i];
-            if (glyph.IsArtifact)
-            {
-                artifacts += IsVisible(content.GetText(i)) ? 1 : 0;
-            }
-            else if (glyph.Mcid < 0)
-            {
-                untagged += IsVisible(content.GetText(i)) ? 1 : 0;
-            }
-        }
-    }
 
     /// <summary>Determines whether a glyph's text shows: a glyph with no text counts, white space does not.</summary>
     /// <param name="text">The glyph's text.</param>
     /// <returns><see langword="true"/> when it shows.</returns>
-    private static bool IsVisible(ReadOnlySpan<char> text)
+    internal static bool IsVisible(ReadOnlySpan<char> text)
     {
         if (text.IsEmpty)
         {
@@ -131,7 +108,7 @@ internal static class AccessibilityPageScan
     /// <param name="widget">The widget.</param>
     /// <param name="owner">The structure element that refers to the widget, or <see langword="null"/>.</param>
     /// <returns><see langword="true"/> when the widget has a label.</returns>
-    private static bool HasFieldLabel(PdfDictionary widget, PdfStructureElement? owner)
+    internal static bool HasFieldLabel(PdfDictionary widget, PdfStructureElement? owner)
     {
         if (owner?.AlternateText is not null)
         {
@@ -152,7 +129,7 @@ internal static class AccessibilityPageScan
     /// <param name="isRoot">Whether the node is the table itself.</param>
     /// <param name="hasHeader">Set when the table has a header cell.</param>
     /// <returns>The number of unlabelled data cells.</returns>
-    private static int CountUnlabelledCells(PdfSemanticNode node, bool isRoot, ref bool hasHeader)
+    internal static int CountUnlabelledCells(PdfSemanticNode node, bool isRoot, ref bool hasHeader)
     {
         if (!isRoot && node.Role == PdfSemanticRole.Table)
         {
@@ -167,6 +144,70 @@ internal static class AccessibilityPageScan
         }
 
         return count;
+    }
+
+    /// <summary>Determines whether a link's URI action has <c>/IsMap true</c> (ISO 32000-1 12.6.4.7).</summary>
+    /// <param name="names">The document's name table.</param>
+    /// <param name="link">The link annotation.</param>
+    /// <returns><see langword="true"/> when it does.</returns>
+    internal static bool UsesImageMap(PdfNameTable names, PdfDictionary link) =>
+        link.GetDictionary(KnownName.A) is { } action
+        && action.IsName(KnownName.S, KnownName.URI)
+        && action.GetBoolean(names.Intern("IsMap"u8), false);
+
+    /// <summary>Walks a node and its descendants for tables.</summary>
+    /// <param name="state">The operation's exclusively owned state.</param>
+    /// <param name="node">The node.</param>
+    /// <param name="pageIndex">The zero based page index.</param>
+    internal static void CheckTableNodes(ref AccessibilityPageState state, PdfSemanticNode node, int pageIndex)
+    {
+        if (node.Role == PdfSemanticRole.Table && node.Element is { } element)
+        {
+            if (state.CheckedTables is null)
+            {
+                state = state with
+                {
+                    CheckedTables = state.Document.Objects.ScratchPools.Slots<HashSet<PdfStructureElement>>().Take() ?? [with(ReferenceEqualityComparer.Instance)]
+                };
+            }
+
+            if (state.CheckedTables.Add(element))
+            {
+                var hasHeader = false;
+                if (CountUnlabelledCells(node, true, ref hasHeader) > 0 && hasHeader)
+                {
+                    AccessibilityFindingCollection.Add(state.Findings, PdfAccessibilityCode.TableCellNoHeader, pageIndex, element.Id);
+                }
+            }
+        }
+
+        foreach (var child in node.Children)
+        {
+            CheckTableNodes(ref state, child, pageIndex);
+        }
+    }
+
+    /// <summary>Counts the visible glyphs drawn outside marked content and outside artifacts, and those drawn as artifacts.</summary>
+    /// <param name="content">What the page draws.</param>
+    /// <param name="untagged">Receives the glyphs drawn outside marked content and artifacts.</param>
+    /// <param name="artifacts">Receives the glyphs drawn as artifacts.</param>
+    private static void CountGlyphs(PdfMarkedContentPage content, out int untagged, out int artifacts)
+    {
+        untagged = 0;
+        artifacts = 0;
+        var glyphs = content.Glyphs;
+        for (var i = 0; i < glyphs.Length; i++)
+        {
+            ref readonly var glyph = ref glyphs[i];
+            if (glyph.IsArtifact)
+            {
+                artifacts += IsVisible(content.GetText(i)) ? 1 : 0;
+            }
+            else if (glyph.Mcid < 0)
+            {
+                untagged += IsVisible(content.GetText(i)) ? 1 : 0;
+            }
+        }
     }
 
     /// <summary>Checks every annotation on a page.</summary>
@@ -308,15 +349,6 @@ internal static class AccessibilityPageScan
         }
     }
 
-    /// <summary>Determines whether a link's URI action has <c>/IsMap true</c> (ISO 32000-1 12.6.4.7).</summary>
-    /// <param name="names">The document's name table.</param>
-    /// <param name="link">The link annotation.</param>
-    /// <returns><see langword="true"/> when it does.</returns>
-    private static bool UsesImageMap(PdfNameTable names, PdfDictionary link) =>
-        link.GetDictionary(KnownName.A) is { } action
-        && action.IsName(KnownName.S, KnownName.URI)
-        && action.GetBoolean(names.Intern("IsMap"u8), false);
-
     /// <summary>Checks that a form field has a label and is tagged as a form field.</summary>
     /// <param name="state">The operation's exclusively owned state.</param>
     /// <param name="widget">The widget annotation.</param>
@@ -365,38 +397,6 @@ internal static class AccessibilityPageScan
         foreach (var node in PdfReadingStructure.ReadTagged(state.Document, pageIndex, state.Cancellation).Nodes)
         {
             CheckTableNodes(ref state, node, pageIndex);
-        }
-    }
-
-    /// <summary>Walks a node and its descendants for tables.</summary>
-    /// <param name="state">The operation's exclusively owned state.</param>
-    /// <param name="node">The node.</param>
-    /// <param name="pageIndex">The zero based page index.</param>
-    private static void CheckTableNodes(ref AccessibilityPageState state, PdfSemanticNode node, int pageIndex)
-    {
-        if (node.Role == PdfSemanticRole.Table && node.Element is { } element)
-        {
-            if (state.CheckedTables is null)
-            {
-                state = state with
-                {
-                    CheckedTables = state.Document.Objects.ScratchPools.Slots<HashSet<PdfStructureElement>>().Take() ?? [with(ReferenceEqualityComparer.Instance)]
-                };
-            }
-
-            if (state.CheckedTables.Add(element))
-            {
-                var hasHeader = false;
-                if (CountUnlabelledCells(node, true, ref hasHeader) > 0 && hasHeader)
-                {
-                    AccessibilityFindingCollection.Add(state.Findings, PdfAccessibilityCode.TableCellNoHeader, pageIndex, element.Id);
-                }
-            }
-        }
-
-        foreach (var child in node.Children)
-        {
-            CheckTableNodes(ref state, child, pageIndex);
         }
     }
 }

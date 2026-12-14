@@ -117,9 +117,17 @@ internal static class PdfAXmpPacketRepair
     /// <returns>The repaired text.</returns>
     internal static string Repair(byte[] bytes, string encoding)
     {
-        var text = string.Equals(encoding, Utf8, StringComparison.Ordinal)
-            ? Encoding.UTF8.GetString(ReadMixedUtf8(bytes))
-            : Decode(bytes, encoding);
+        ReadOnlySpan<byte> payload = bytes;
+        var decoder = GetDecoder(payload, encoding);
+
+        // The toolkit's UTF-8 character reader keeps an initial U+FEFF on its second read.
+        // The XML parser rejects it as text before the root; UTF-16 and UTF-32 consume the mark.
+        if (encoding != Utf8 && payload.StartsWith(decoder.Preamble))
+        {
+            payload = payload[decoder.Preamble.Length..];
+        }
+
+        var text = encoding == Utf8 ? decoder.GetString(ReadMixedUtf8(payload)) : decoder.GetString(payload);
         return ReplaceControls(text);
     }
 
@@ -251,33 +259,20 @@ internal static class PdfAXmpPacketRepair
         output.AddRange(encoded[..written]);
     }
 
-    /// <summary>Decodes a packet that is not UTF-8 in the encoding the toolkit guessed.</summary>
+    /// <summary>Selects the packet's character encoding, using the byte order mark for ambiguous encoding names.</summary>
     /// <param name="bytes">The packet.</param>
     /// <param name="encoding">The encoding name.</param>
-    /// <returns>The text.</returns>
-    private static string Decode(byte[] bytes, string encoding) => encoding switch
+    /// <returns>The encoding used to decode the packet.</returns>
+    private static Encoding GetDecoder(ReadOnlySpan<byte> bytes, string encoding) => encoding switch
     {
-        Utf16BigEndian => Encoding.BigEndianUnicode.GetString(bytes),
-        Utf16LittleEndian => Encoding.Unicode.GetString(bytes),
-        Utf32LittleEndian => Encoding.UTF32.GetString(bytes),
-        Utf32BigEndian or Utf32 => new UTF32Encoding(true, false).GetString(bytes),
-        _ => DecodeUtf16WithMark(bytes),
+        Utf8 => Encoding.UTF8,
+        Utf16LittleEndian => Encoding.Unicode,
+        Utf32LittleEndian => Encoding.UTF32,
+        Utf32 when bytes.StartsWith(Encoding.UTF32.Preamble) => Encoding.UTF32,
+        Utf32BigEndian or Utf32 => Encoding.GetEncoding(Utf32BigEndian),
+        Utf16 when bytes.StartsWith(Encoding.Unicode.Preamble) => Encoding.Unicode,
+        _ => Encoding.BigEndianUnicode,
     };
-
-    /// <summary>Decodes UTF-16 that may start with a byte order mark; without one it is big-endian.</summary>
-    /// <param name="bytes">The bytes.</param>
-    /// <returns>The text.</returns>
-    private static string DecodeUtf16WithMark(byte[] bytes)
-    {
-        if (bytes is [BigEndianMarkEnd, BigEndianMarkStart, ..])
-        {
-            return Encoding.Unicode.GetString(bytes, MarkLength, bytes.Length - MarkLength);
-        }
-
-        return bytes is [BigEndianMarkStart, BigEndianMarkEnd, ..]
-            ? Encoding.BigEndianUnicode.GetString(bytes, MarkLength, bytes.Length - MarkLength)
-            : Encoding.BigEndianUnicode.GetString(bytes);
-    }
 
     /// <summary>Gets the length of a character reference to a control character at an ampersand.</summary>
     /// <param name="text">The text.</param>
@@ -303,6 +298,7 @@ internal static class PdfAXmpPacketRepair
             return 0;
         }
 
+        // The toolkit tests the low UTF-16 code unit even for a five-digit decimal reference.
         return index < text.Length && text[index] == ';' && IsControl((char)value) ? index + 1 - start : 0;
     }
 

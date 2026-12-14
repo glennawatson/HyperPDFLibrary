@@ -26,7 +26,7 @@ internal static class PdfAStreamSyntax
         var data = reader.Data;
         var keywordEnd = SkipKeywordLineEnd(data, reader.Position, out var start);
         int end;
-        if (declared is { } size && size >= 0 && start + size <= data.Length && EndsAt(ref reader, (int)(start + size)))
+        if (declared is { } size && size >= 0 && size <= data.Length - start && EndsAt(ref reader, (int)(start + size)))
         {
             end = (int)(start + size);
         }

@@ -51,6 +51,23 @@ internal static class PdfXContentRules
         findings.Add(CheckAlternates(uses.Images));
     }
 
+    /// <summary>Checks that no graphics state sets a transfer function other than <c>/Default</c>.</summary>
+    /// <param name="document">The document.</param>
+    /// <param name="states">The graphics states content uses.</param>
+    /// <returns>The finding.</returns>
+    internal static PdfXFinding CheckTransferCurves(PdfDocument document, List<PdfDictionary> states)
+    {
+        var count = 0;
+        foreach (var state in states)
+        {
+            count += state.ContainsKey(KnownName.TR) || HasCustomTransfer(document, state.Get(KnownName.TR2)) ? 1 : 0;
+        }
+
+        return count == 0
+            ? new("TransferCurves", true, "No graphics state sets a transfer function.", Prohibited)
+            : new("TransferCurves", false, $"{count} graphics state(s) set a transfer function, which changes how colours print.", Prohibited);
+    }
+
     /// <summary>Turns the scan's count of one feature into a finding.</summary>
     /// <param name="observations">The scan's observations.</param>
     /// <param name="rule">The rule.</param>
@@ -69,23 +86,6 @@ internal static class PdfXContentRules
         }
 
         return new(rule.Name, true, rule.PassMessage, rule.Reference);
-    }
-
-    /// <summary>Checks that no graphics state sets a transfer function other than <c>/Default</c>.</summary>
-    /// <param name="document">The document.</param>
-    /// <param name="states">The graphics states content uses.</param>
-    /// <returns>The finding.</returns>
-    private static PdfXFinding CheckTransferCurves(PdfDocument document, List<PdfDictionary> states)
-    {
-        var count = 0;
-        foreach (var state in states)
-        {
-            count += state.ContainsKey(KnownName.TR) || HasCustomTransfer(document, state.Get(KnownName.TR2)) ? 1 : 0;
-        }
-
-        return count == 0
-            ? new("TransferCurves", true, "No graphics state sets a transfer function.", Prohibited)
-            : new("TransferCurves", false, $"{count} graphics state(s) set a transfer function, which changes how colours print.", Prohibited);
     }
 
     /// <summary>Determines whether a <c>/TR2</c> value is anything but absent or <c>/Default</c>.</summary>

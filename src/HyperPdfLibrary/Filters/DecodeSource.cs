@@ -10,4 +10,13 @@ namespace HyperPdfLibrary.Filters;
 /// <param name="Context">The open context, or <see langword="null"/>.</param>
 /// <param name="ObjectNumber">The stream's object number, or 0.</param>
 /// <param name="CancellationToken">Cancels this decode operation.</param>
-internal readonly record struct DecodeSource(PdfOpenContext? Context, int ObjectNumber, CancellationToken CancellationToken);
+internal readonly record struct DecodeSource(PdfOpenContext? Context, int ObjectNumber, CancellationToken CancellationToken)
+{
+    /// <summary>Gets the operation's general ceiling. A stricter document setting takes precedence.</summary>
+    internal DecodeLimit GeneralLimit { get; init; }
+
+    /// <summary>Gets the output bound together with how the decoder reports it.</summary>
+    internal DecodeLimit OutputLimit => Context is { } context && context.MaxDecompressedBytes < GeneralLimit.Length
+        ? new(context.MaxDecompressedBytes, true)
+        : GeneralLimit;
+}

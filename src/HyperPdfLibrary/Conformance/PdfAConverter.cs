@@ -76,6 +76,21 @@ public static class PdfAConverter
         return output.Result;
     }
 
+    /// <summary>Releases the converted bytes only when their validation report has no failures.</summary>
+    /// <param name="session">The conversion and its notes.</param>
+    /// <param name="file">The candidate file.</param>
+    /// <param name="report">The validation of that file.</param>
+    /// <returns>The report and the bytes, unless one or more rules failed.</returns>
+    internal static PdfAConversionOutput Validated(PdfAConversionSession session, byte[] file, PdfAValidationReport report)
+    {
+        foreach (var failed in report.Failed)
+        {
+            session.Refuse(failed);
+        }
+
+        return new(new(session.Level, session.GetChanges(), session.GetProblems(), report), session.HasProblems ? null : file);
+    }
+
     /// <summary>Converts a document, returning the file only when it passed.</summary>
     /// <param name="document">The document.</param>
     /// <param name="level">The level.</param>
@@ -112,13 +127,7 @@ public static class PdfAConverter
 
         var file = PdfCompactWriter.SaveUnchecked(working.Objects, new(session.Part != PdfAClaim.Part1, false));
         using var written = PdfDocumentReader.Open(file, null);
-        var report = PdfAValidator.Validate(written, level, cancellationToken);
-        foreach (var failed in report.Failed)
-        {
-            session.Refuse(failed);
-        }
-
-        return new(new(level, session.GetChanges(), session.GetProblems(), report), session.HasProblems ? null : file);
+        return Validated(session, file, PdfAValidator.Validate(written, level, cancellationToken));
     }
 
     /// <summary>Refuses documents the conversion must not change: signed ones, and encrypted ones that forbid changes.</summary>

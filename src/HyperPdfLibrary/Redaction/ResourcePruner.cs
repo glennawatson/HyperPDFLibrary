@@ -132,7 +132,7 @@ internal static class ResourcePruner
                     break;
                 }
 
-            case ContentOperator.BeginMarkedContentProperties:
+            case ContentOperator.BeginMarkedContentProperties or ContentOperator.MarkPointProperties:
                 {
                     _ = used[3].Add(reader.Operand(1).Name);
                     break;

@@ -36,7 +36,7 @@ internal static class OutlineWriter
             }
 
             var parent = stack.Count > 0 ? stack[^1] : null;
-            var node = new OutlineNode(entry, builder.Reserve(), parent);
+            var node = new OutlineNode(entry, builder.Reserve());
             (parent?.Children ?? roots).Add(node);
             stack.Add(node);
         }

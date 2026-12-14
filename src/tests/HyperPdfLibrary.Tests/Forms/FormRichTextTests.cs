@@ -208,7 +208,7 @@ public sealed class FormRichTextTests
     [Test]
     public async Task FallbackFontIsAddedToTheDefaultResources()
     {
-        var bytes = HyperPdf.TestAssets.MiniPdf.Build(
+        var bytes = HyperPdfLibrary.TestAssets.MiniPdf.Build(
             "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /DA (/Missing 12 Tf 0 g) >> >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R] >>",

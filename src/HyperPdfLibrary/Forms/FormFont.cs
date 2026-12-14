@@ -198,13 +198,13 @@ internal sealed class FormFont
     {
         var composite = font.IsName(KnownName.Subtype, KnownName.Type0);
         var loaded = request.Fonts?.Get(font);
-        var map = loaded is null || request.Fonts is null ? null : request.Fonts.GetCodeMap(loaded, request.Store.Names);
+        var map = loaded is null ? null : Required.Value(request.Fonts).GetCodeMap(loaded, request.Store.Names);
         if (composite && map is null)
         {
             return null;
         }
 
-        return composite ? FromComposite(request, loaded!, map!) : FromSimple(request, font, loaded, map);
+        return composite ? FromComposite(request, Required.Value(loaded), Required.Value(map)) : FromSimple(request, font, loaded, map);
     }
 
     /// <summary>Computes the WinAnsi widths of a standard font.</summary>
@@ -230,6 +230,16 @@ internal sealed class FormFont
         cancellationToken.ThrowIfCancellationRequested();
         _codeMap?.Prepare(text, cancellationToken);
         var unitBytes = _codeMap?.UnitBytes ?? 1;
+        return EncodePrepared(text, unitBytes, cancellationToken);
+    }
+
+    /// <summary>Encodes text after the font's character map has been prepared.</summary>
+    /// <param name="text">The text to encode.</param>
+    /// <param name="unitBytes">The byte width supplied by the character map.</param>
+    /// <param name="cancellationToken">Cancels counting and encoding, returning any rented storage.</param>
+    /// <returns>The encoded text, to be disposed by its caller.</returns>
+    internal FormCodes EncodePrepared(ReadOnlySpan<char> text, int unitBytes, CancellationToken cancellationToken)
+    {
         var feed = new FormCode(FormEncoding.LineFeed, unitBytes == 0 ? 1 : unitBytes);
         var codes = Cache?.RentFormCodes() ?? FormCodes.Rent(null);
         try
@@ -323,8 +333,8 @@ internal sealed class FormFont
     private static FormFont FromComposite(in FormFontRequest request, PdfFont loaded, FormCodeMap map)
     {
         var ascent = loaded.Ascent * GlyphUnits;
-        var descent = loaded.Descent * GlyphUnits;
-        var metrics = new FormFontMetrics(ascent, descent <= 0 ? descent : -descent, ascent - descent);
+        var descent = -Math.Abs(loaded.Descent * GlyphUnits);
+        var metrics = new FormFontMetrics(ascent, descent, ascent - descent);
         return new(request.Store.Names.GetString(request.Key), request.Key, request.Resource, NoWidths, metrics, loaded, map) { Cache = request.Fonts };
     }
 
@@ -356,7 +366,7 @@ internal sealed class FormFont
     {
         if (descriptor is null)
         {
-            return new(metrics.Ascent, metrics.Descent <= 0 ? metrics.Descent : -metrics.Descent, LineHeightOf(metrics));
+            return new(metrics.Ascent, -Math.Abs(metrics.Descent), LineHeightOf(metrics));
         }
 
         var ascent = descriptor.ContainsKey(KnownName.Ascent) ? descriptor.GetSingle(KnownName.Ascent) : metrics.Ascent;

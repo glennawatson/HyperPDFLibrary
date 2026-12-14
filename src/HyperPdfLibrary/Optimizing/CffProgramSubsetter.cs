@@ -155,11 +155,6 @@ internal static class CffProgramSubsetter
     private static byte[]? CutOpenType(ReadOnlyMemory<byte> font, CodeBitSet glyphs, string fontName, CancellationToken cancellationToken)
     {
         var data = font.Span;
-        if (BinaryPrimitives.ReadUInt32BigEndian(data) != OpenTypeVersion)
-        {
-            return null;
-        }
-
         var tables = default(RentedList<SfntTable>);
         var entries = default(RentedList<SfntEntry>);
         try

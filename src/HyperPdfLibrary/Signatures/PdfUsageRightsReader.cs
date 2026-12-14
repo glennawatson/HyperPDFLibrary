@@ -47,7 +47,7 @@ internal static class PdfUsageRightsReader
         var result = new string[array?.Count ?? 0];
         for (var i = 0; i < result.Length; i++)
         {
-            result[i] = names.GetString(array!.GetName(i));
+            result[i] = names.GetString(Required.Value(array).GetName(i));
         }
 
         return result;

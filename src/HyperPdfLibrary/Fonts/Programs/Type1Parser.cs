@@ -4,6 +4,7 @@
 
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Filters;
@@ -66,7 +67,7 @@ internal static class Type1Parser
     /// <param name="length1">The length of the cleartext part from the stream's /Length1, or zero when unknown.</param>
     /// <param name="parts">The parsed pieces.</param>
     /// <returns><see langword="true"/> when the font has charstrings.</returns>
-    internal static bool TryParse(ReadOnlySpan<byte> data, int length1, out Type1Parts? parts)
+    internal static bool TryParse(ReadOnlySpan<byte> data, int length1, [NotNullWhen(true)] out Type1Parts? parts)
     {
         parts = null;
         var clear = default(PooledBuffer);
@@ -93,7 +94,7 @@ internal static class Type1Parser
     /// <param name="secret">The decrypted private section without its random prefix.</param>
     /// <param name="parts">The owned parsed pieces.</param>
     /// <returns>True when at least one glyph was read.</returns>
-    private static bool TryReadParts(ReadOnlySpan<byte> clear, ReadOnlySpan<byte> secret, out Type1Parts? parts)
+    internal static bool TryReadParts(ReadOnlySpan<byte> clear, ReadOnlySpan<byte> secret, [NotNullWhen(true)] out Type1Parts? parts)
     {
         parts = null;
         if (secret.IndexOf("/CharStrings"u8) < 0)
@@ -144,7 +145,7 @@ internal static class Type1Parser
         var clearEnd = eexec + "eexec"u8.Length;
         clear.Write(data[..clearEnd]);
         var start = clearEnd;
-        var trustLength = length1 >= clearEnd && length1 - clearEnd <= MaxEexecGap && length1 < data.Length && !data[clearEnd..length1].ContainsAnyExcept(PdfCharacters.Whitespace);
+        var trustLength = length1 > clearEnd && length1 - clearEnd <= MaxEexecGap && length1 < data.Length && !data[clearEnd..length1].ContainsAnyExcept(PdfCharacters.Whitespace);
         if (trustLength)
         {
             start = length1;
@@ -377,10 +378,18 @@ internal static class Type1Parser
     private static void ReadSubrEntries(ref PdfLexer lexer, int lenIV, ArrayBufferWriter<byte> charData, TableRange[] subrs)
     {
         var found = 0;
-        for (var kind = lexer.Next(); kind != PdfTokenKind.EndOfData && found < subrs.Length; kind = lexer.Next())
+        while (found < subrs.Length)
         {
+            var start = lexer.Position;
+            var kind = lexer.Next();
+            if (kind == PdfTokenKind.EndOfData)
+            {
+                break;
+            }
+
             if (kind == PdfTokenKind.Name && lexer.Lexeme.SequenceEqual("CharStrings"u8))
             {
+                lexer.Position = start;
                 break;
             }
 

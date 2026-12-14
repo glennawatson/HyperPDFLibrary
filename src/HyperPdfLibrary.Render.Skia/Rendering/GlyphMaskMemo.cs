@@ -66,13 +66,8 @@ internal sealed class GlyphMaskMemo
     /// <param name="shared">The masks every device shares.</param>
     /// <param name="key">The glyph, size and position.</param>
     /// <param name="mask">The mask.</param>
-    private void Remember(SkiaGlyphMasks shared, in GlyphMaskKey key, GlyphMask? mask)
+    private void Remember(SkiaGlyphMasks shared, in GlyphMaskKey key, GlyphMask mask)
     {
-        if (mask is null)
-        {
-            return;
-        }
-
         var slots = _slots ??= new Slot[Slots];
         var generation = shared.Generation;
         if (_generation != generation)

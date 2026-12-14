@@ -6,7 +6,7 @@ using System.Diagnostics;
 
 namespace HyperPdfLibrary.Barcodes;
 
-/// <summary>Places codewords in a Data Matrix mapping area in the diagonal sweep of ISO/IEC 16022, with its four corner cases.</summary>
+/// <summary>Places codewords by the ISO/IEC 16022 diagonal sweep for square Data Matrix symbols.</summary>
 [DebuggerDisplay("DataMatrixPlacement: {_side}x{_side}")]
 internal sealed class DataMatrixPlacement
 {
@@ -37,20 +37,11 @@ internal sealed class DataMatrixPlacement
     /// <summary>The modulus of the wrapping.</summary>
     private const int WrapModulus = 8;
 
-    /// <summary>The mapping sides that are multiples of four have no second corner case.</summary>
-    private const int FourMultiple = 4;
-
     /// <summary>The corner case that has the cell row as the sweep row at the bottom.</summary>
     private const int CornerOne = 0;
 
     /// <summary>The second corner case.</summary>
     private const int CornerTwo = 1;
-
-    /// <summary>The third corner case.</summary>
-    private const int CornerThree = 2;
-
-    /// <summary>The fourth corner case.</summary>
-    private const int CornerFour = 3;
 
     /// <summary>The row offsets of the eight modules of an ordinary codeword from the lower right one.</summary>
     private static readonly int[] UtahRows = [-2, -2, -1, -1, -1, 0, 0, 0];
@@ -63,8 +54,6 @@ internal sealed class DataMatrixPlacement
     [
         [-1, -1, -1, 0, 0, 1, 2, 3],
         [-3, -2, -1, 0, 0, 0, 0, 1],
-        [-3, -2, -1, 0, 0, 1, 2, 3],
-        [-1, -1, 0, 0, 0, 1, 1, 1],
     ];
 
     /// <summary>The columns of each corner shape's modules; a negative number counts back from the mapping area's side.</summary>
@@ -72,8 +61,6 @@ internal sealed class DataMatrixPlacement
     [
         [0, 1, 2, -2, -1, -1, -1, -1],
         [0, 0, 0, -4, -3, -2, -1, -1],
-        [0, 0, 0, -2, -1, -1, -1, -1],
-        [0, -1, -3, -2, -1, -3, -2, -1],
     ];
 
     /// <summary>The modules across the mapping area.</summary>
@@ -204,22 +191,14 @@ internal sealed class DataMatrixPlacement
     /// <returns>The corner, or -1 when the sweep is not at one.</returns>
     private int GetCorner()
     {
-        if (_row == _side && _column == 0)
+        // On a square symbol both special sweeps start in column zero. The other corner shapes apply only to rectangular symbols.
+        if (_row == _side)
         {
             return CornerOne;
         }
 
-        if (_row == _side - Diagonal && _column == 0)
-        {
-            return (_side & (FourMultiple - 1)) != 0 ? CornerTwo : GetThirdCorner();
-        }
-
-        return _row == _side + WrapBase && _column == Diagonal && (_side & (WrapModulus - 1)) == 0 ? CornerFour : -1;
+        return _row == _side - Diagonal ? CornerTwo : -1;
     }
-
-    /// <summary>Tells whether the third corner case applies on the row where the second one does not.</summary>
-    /// <returns>The third corner, or -1.</returns>
-    private int GetThirdCorner() => (_side & (WrapModulus - 1)) == WrapBase ? CornerThree : -1;
 
     /// <summary>Places the eight bits of the next codeword in the ordinary shape around a spot.</summary>
     /// <param name="rows">The row offsets of the eight modules.</param>

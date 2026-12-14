@@ -230,7 +230,7 @@ internal sealed class FormFieldTree
             }
 
             var id = new PdfObjectId(number, 0);
-            var parent = StoreReading.GetDictionary(_store, id)!.Clone();
+            var parent = StoreReading.RequireDictionary(_store, id).Clone();
             FormAcroForm.SetArray(_transaction, parent, KnownName.Kids, RebuildKids(parent.GetArray(KnownName.Kids), number));
             _transaction.Replace(id, PdfValue.FromDictionary(parent));
         }

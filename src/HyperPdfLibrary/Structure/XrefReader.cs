@@ -107,6 +107,89 @@ internal static class XrefReader
         return table.Trailer?.ContainsKey(KnownName.Root) == true;
     }
 
+    /// <summary>Reads the subsections of a classic table.</summary>
+    /// <param name="entries">The bytes from after <c>xref</c> up to <c>trailer</c>.</param>
+    /// <param name="table">The table.</param>
+    /// <returns><see langword="true"/> when every subsection was read.</returns>
+    internal static bool ReadEntries(ReadOnlySpan<byte> entries, XrefTable table)
+    {
+        var lexer = new PdfLexer(entries);
+        for (var kind = lexer.Next(); kind != PdfTokenKind.EndOfData; kind = lexer.Next())
+        {
+            if (kind != PdfTokenKind.Number
+        || !PdfNumber.TryParse(
+        lexer.Lexeme,
+        out var startValue) || lexer.Next() != PdfTokenKind.Number
+        || !PdfNumber.TryParse(
+        lexer.Lexeme,
+        out var countValue) || !ReadSubsection(
+        ref lexer,
+        startValue.AsInt32(),
+        countValue.AsInt32(),
+        table))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Validates the xref stream's total object slots and subsection shape.</summary>
+    /// <param name="size">The number of object slots.</param>
+    /// <param name="index">The optional subsection array.</param>
+    /// <exception cref="PdfException">The header exceeds the parser limits.</exception>
+    internal static void ValidateStreamHeader(long size, PdfArray? index)
+    {
+        if (size is < 0 or > PdfLimits.MaxObjectNumber || (index is not null && index.Count % IndexPair != 0))
+        {
+            throw new PdfException(PdfError.Format, "The xref stream size or index is invalid.");
+        }
+    }
+
+    /// <summary>Reads each subsection after bounding its count and object number.</summary>
+    /// <param name="data">The decoded stream bytes.</param>
+    /// <param name="widths">The field widths.</param>
+    /// <param name="size">The number of object slots.</param>
+    /// <param name="index">The optional subsection array.</param>
+    /// <param name="table">The cross-reference table.</param>
+    /// <param name="recovery">Whether invalid object ranges may be skipped.</param>
+    /// <param name="cancellationToken">Cancels entry parsing.</param>
+    /// <exception cref="PdfException">A subsection extends beyond the object slots.</exception>
+    internal static void ReadStreamSubsections(ReadOnlySpan<byte> data, ReadOnlySpan<int> widths, long size, PdfArray? index, XrefTable table, bool recovery, CancellationToken cancellationToken)
+    {
+        var position = 0;
+        var subsections = index is null ? 1 : index.Count / IndexPair;
+        for (var s = 0; s < subsections; s++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            position = ReadStreamEntries(data, position, widths, ReadStreamSubsection(index, s, size, recovery), table, cancellationToken);
+        }
+    }
+
+    /// <summary>Reads the /W field widths after validating their encoded range.</summary>
+    /// <param name="array">The /W array.</param>
+    /// <param name="widths">The three widths.</param>
+    /// <exception cref="PdfException">The parsed range exceeds the available data or its numeric width.</exception>
+    internal static void ReadWidths(PdfArray? array, Span<int> widths)
+    {
+        if (array is null || array.Count != StreamFields)
+        {
+            throw new PdfException(PdfError.Format, "The xref stream must contain three field widths.");
+        }
+
+        for (var i = 0; i < StreamFields; i++)
+        {
+            var width = array.Get(i).AsInteger();
+            if (width is < 0 or > MaxFieldWidth)
+            {
+                throw new PdfException(PdfError.Format, "The xref stream field width is invalid.");
+            }
+
+            widths[i] = (int)width;
+        }
+    }
+
     /// <summary>
     /// Makes a section's free entries final, so they hide the object in older sections. A hybrid file's classic table frees
     /// the objects its stream holds, so its free entries are dropped.
@@ -206,17 +289,20 @@ internal static class XrefReader
     private static PdfDictionary? ReadSectionAt(PdfByteSource file, long offset, PdfObjectStore store, XrefTable table, bool first, out bool isStream)
     {
         isStream = false;
-        var shifted = offset + table.OffsetBase;
-        if (table.OffsetBase != 0 && shifted < file.Length)
+        if (table.OffsetBase != 0 && table.OffsetBase < file.Length - offset)
         {
-            var trailer = ReadSection(file, shifted, store, table, out isStream);
+            var trailer = ReadSection(file, offset + table.OffsetBase, store, table, out isStream);
             if (trailer is not null)
             {
                 return trailer;
             }
 
             table.DiscardFree();
-            table.OffsetBase = first ? 0 : table.OffsetBase;
+        }
+
+        if (first)
+        {
+            table.OffsetBase = 0;
         }
 
         return ReadSection(file, offset, store, table, out isStream);
@@ -266,34 +352,6 @@ internal static class XrefReader
         var trailer = PdfByteSearch.IndexOf(file, PdfKeywords.Trailer, position, limit);
         using var window = file.Lease(position, (int)((trailer < 0 ? limit : trailer) - position));
         return ReadEntries(window.Span, table) && trailer >= 0 ? StoreParsing.ParseValueAt(store, trailer + PdfKeywords.Trailer.Length).AsDictionary() : null;
-    }
-
-    /// <summary>Reads the subsections of a classic table.</summary>
-    /// <param name="entries">The bytes from after <c>xref</c> up to <c>trailer</c>.</param>
-    /// <param name="table">The table.</param>
-    /// <returns><see langword="true"/> when every subsection was read.</returns>
-    private static bool ReadEntries(ReadOnlySpan<byte> entries, XrefTable table)
-    {
-        var lexer = new PdfLexer(entries);
-        for (var kind = lexer.Next(); kind != PdfTokenKind.EndOfData; kind = lexer.Next())
-        {
-            if (kind != PdfTokenKind.Number
-        || !PdfNumber.TryParse(
-        lexer.Lexeme,
-        out var startValue) || lexer.Next() != PdfTokenKind.Number
-        || !PdfNumber.TryParse(
-        lexer.Lexeme,
-        out var countValue) || !ReadSubsection(
-        ref lexer,
-        startValue.AsInt32(),
-        countValue.AsInt32(),
-        table))
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     /// <summary>Reads the entries of one subsection.</summary>
@@ -376,18 +434,14 @@ internal static class XrefReader
     private static bool TryReadEntryTokens(ref PdfLexer lexer, out ClassicEntry entry)
     {
         entry = default;
-        if (lexer.Next() != PdfTokenKind.Number
-        || !PdfNumber.TryParse(
-        lexer.Lexeme,
-        out var offset) || lexer.Next() != PdfTokenKind.Number
-        || !PdfNumber.TryParse(
-        lexer.Lexeme,
-        out var generation) || lexer.Next() != PdfTokenKind.Keyword)
+        if (lexer.Next() != PdfTokenKind.Number || !PdfNumber.TryParse(lexer.Lexeme, out var offset)
+            || lexer.Next() != PdfTokenKind.Number || !PdfNumber.TryParse(lexer.Lexeme, out var generation)
+            || lexer.Next() != PdfTokenKind.Keyword || lexer.Lexeme is not [(byte)'n' or (byte)'f'])
         {
             return false;
         }
 
-        entry = new(offset.AsInteger(), generation.AsInt32(), lexer.Lexeme.Length == 1 && lexer.Lexeme[0] == 'n');
+        entry = new(offset.AsInteger(), generation.AsInt32(), lexer.Lexeme[0] == 'n');
         return true;
     }
 
@@ -435,46 +489,15 @@ internal static class XrefReader
         var output = default(PooledBuffer);
         try
         {
-            _ = stream.Decode(ref output);
-            ReadStreamSubsections(output.WrittenSpan, widths, size, index, table, store.Context is not { Recovery: false }, store.Context?.CancellationToken ?? CancellationToken.None);
+            var token = store.Context?.CancellationToken ?? CancellationToken.None;
+            _ = stream.Decode(ref output, token);
+            ReadStreamSubsections(output.WrittenSpan, widths, size, index, table, store.Context is not { Recovery: false }, token);
 
             return dictionary;
         }
         finally
         {
             output.Dispose();
-        }
-    }
-
-    /// <summary>Validates the xref stream's total object slots and subsection shape.</summary>
-    /// <param name="size">The number of object slots.</param>
-    /// <param name="index">The optional subsection array.</param>
-    /// <exception cref="PdfException">The header exceeds the parser limits.</exception>
-    private static void ValidateStreamHeader(long size, PdfArray? index)
-    {
-        if (size is < 0 or > PdfLimits.MaxObjectNumber || (index is not null && index.Count % IndexPair != 0))
-        {
-            throw new PdfException(PdfError.Format, "The xref stream size or index is invalid.");
-        }
-    }
-
-    /// <summary>Reads each subsection after bounding its count and object number.</summary>
-    /// <param name="data">The decoded stream bytes.</param>
-    /// <param name="widths">The field widths.</param>
-    /// <param name="size">The number of object slots.</param>
-    /// <param name="index">The optional subsection array.</param>
-    /// <param name="table">The cross-reference table.</param>
-    /// <param name="recovery">Whether invalid object ranges may be skipped.</param>
-    /// <param name="cancellationToken">Cancels entry parsing.</param>
-    /// <exception cref="PdfException">A subsection extends beyond the object slots.</exception>
-    private static void ReadStreamSubsections(ReadOnlySpan<byte> data, ReadOnlySpan<int> widths, long size, PdfArray? index, XrefTable table, bool recovery, CancellationToken cancellationToken)
-    {
-        var position = 0;
-        var subsections = index is null ? 1 : index.Count / IndexPair;
-        for (var s = 0; s < subsections; s++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            position = ReadStreamEntries(data, position, widths, ReadStreamSubsection(index, s, size, recovery), table, cancellationToken);
         }
     }
 
@@ -513,29 +536,6 @@ internal static class XrefReader
         if (first < 0 || count < 0 || count > PdfLimits.MaxObjectNumber)
         {
             throw new PdfException(PdfError.Format, "The xref stream index range exceeds its size.");
-        }
-    }
-
-    /// <summary>Reads the /W field widths after validating their encoded range.</summary>
-    /// <param name="array">The /W array.</param>
-    /// <param name="widths">The three widths.</param>
-    /// <exception cref="PdfException">The parsed range exceeds the available data or its numeric width.</exception>
-    private static void ReadWidths(PdfArray? array, Span<int> widths)
-    {
-        if (array is null || array.Count != StreamFields)
-        {
-            throw new PdfException(PdfError.Format, "The xref stream must contain three field widths.");
-        }
-
-        for (var i = 0; i < StreamFields; i++)
-        {
-            var width = array.Get(i).AsInteger();
-            if (width is < 0 or > MaxFieldWidth)
-            {
-                throw new PdfException(PdfError.Format, "The xref stream field width is invalid.");
-            }
-
-            widths[i] = (int)width;
         }
     }
 
@@ -587,9 +587,8 @@ internal static class XrefReader
     /// <exception cref="PdfException">The entries exceed the data or the object limit.</exception>
     private static int StreamEntryCount(ReadOnlySpan<byte> data, int position, int entryLength, Subsection subsection)
     {
-        if (entryLength == 0 || subsection.First < 0 || subsection.Count < 0
-            || subsection.Count > (data.Length - position) / entryLength
-            || (long)subsection.First + subsection.Count > PdfLimits.MaxObjectNumber)
+        // ReadStreamSubsection has already bounded the object range, including the count of a skipped range.
+        if (entryLength == 0 || subsection.Count > (data.Length - position) / entryLength)
         {
             throw new PdfException(PdfError.Format, "The xref stream entries exceed its data or object limit.");
         }

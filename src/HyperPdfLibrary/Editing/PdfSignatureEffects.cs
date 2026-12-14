@@ -121,7 +121,7 @@ internal static class PdfSignatureEffects
         var lockDictionary = field.GetDictionary(KnownName.Lock);
         var lockLevel = signed ? lockDictionary?.GetInt32(KnownName.P, 0) ?? 0 : 0;
         var permission = Strictest(docMdp, lockLevel);
-        var locked = signed ? LockedChanges(store, value!, lockDictionary, changes.ChangedFields, name) : [];
+        var locked = signed ? LockedChanges(store, Required.Value(value), lockDictionary, changes.ChangedFields, name) : [];
         return new(name, signed, docMdp != 0, permission, incremental && signed && !touched, changes.Kinds & ~Allowed(permission), locked);
     }
 

@@ -57,12 +57,12 @@ internal static class PageTreeVerifier
         for (var i = 0; i < kids.Count; i++)
         {
             var raw = kids.GetRaw(i);
-            if (StoreReading.Resolve(store, raw).AsDictionary() is not { } kid)
+            if (!Visit(store, raw, visited, out var kid))
             {
                 return -1;
             }
 
-            var count = IsNode(kid) ? CountNode(store, raw, kid, depth + 1, visited, ref carriesAttributes) : 1;
+            var count = kid.IsName(KnownName.Type, KnownName.Page) ? 1 : CountNode(store, kid, depth + 1, visited, ref carriesAttributes);
             if (count < 0)
             {
                 return -1;
@@ -74,23 +74,28 @@ internal static class PageTreeVerifier
         return total;
     }
 
+    /// <summary>Finds a new indirect dictionary. Two slots cannot own the same page or subtree.</summary>
+    /// <param name="store">The document's objects.</param>
+    /// <param name="raw">The entry in the kids array.</param>
+    /// <param name="visited">The identities already reached.</param>
+    /// <param name="kid">Receives the kid dictionary.</param>
+    /// <returns>Whether the kid can be edited in place.</returns>
+    private static bool Visit(PdfObjectStore store, PdfValue raw, HashSet<int> visited, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out PdfDictionary? kid)
+    {
+        var id = raw.AsReference();
+        kid = StoreReading.Resolve(store, raw).AsDictionary();
+        return id.IsValid && kid is not null && visited.Add(id.Number);
+    }
+
     /// <summary>Counts the pages below a node that is a kid, checking its <c>/Count</c>.</summary>
     /// <param name="store">The document's objects.</param>
-    /// <param name="raw">The kid's entry.</param>
     /// <param name="node">The kid's dictionary.</param>
     /// <param name="depth">The kid's depth.</param>
     /// <param name="visited">The nodes already reached.</param>
     /// <param name="carriesAttributes">Set when a node carries attributes its kids inherit.</param>
     /// <returns>The pages, or -1 when the tree cannot be edited in place.</returns>
-    private static int CountNode(PdfObjectStore store, PdfValue raw, PdfDictionary node, int depth, HashSet<int> visited, ref bool carriesAttributes)
+    private static int CountNode(PdfObjectStore store, PdfDictionary node, int depth, HashSet<int> visited, ref bool carriesAttributes)
     {
-        // A node that is not indirect cannot be named by a /Parent, and one reached twice is a loop or a shared node.
-        var id = raw.AsReference();
-        if (!id.IsValid || !visited.Add(id.Number))
-        {
-            return -1;
-        }
-
         var count = CountPages(store, node, depth, visited, ref carriesAttributes);
         return count >= 0 && node.GetInt32(KnownName.Count, -1) == count ? count : -1;
     }

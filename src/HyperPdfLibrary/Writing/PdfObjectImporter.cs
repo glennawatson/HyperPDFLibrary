@@ -116,7 +116,7 @@ public sealed class PdfObjectImporter : IPdfCarrySink
     /// <returns><see langword="true"/> for a dictionary typed /Page or /Pages.</returns>
     private static bool IsPageTreeNode(PdfValue value) =>
         value.Kind == PdfKind.Dictionary
-        && value.AsDictionary()!.GetName(KnownName.Type) is var type
+        && value.RequireDictionary().GetName(KnownName.Type) is var type
         && (type.Is(KnownName.Page)
         || type.Is(KnownName.Pages));
 
@@ -130,9 +130,9 @@ public sealed class PdfObjectImporter : IPdfCarrySink
         return depth > PdfLimits.MaxNesting ? default : value.Kind switch
         {
             PdfKind.Reference => CopyReference(value.AsReference().Number),
-            PdfKind.Array => CopyArray(value.AsArray()!, depth),
-            PdfKind.Dictionary => PdfValue.FromDictionary(CopyDictionary(value.AsDictionary()!, false, depth)),
-            PdfKind.Stream => PdfValue.FromStream(CopyStream(value.AsStream()!, depth)),
+            PdfKind.Array => CopyArray(value.RequireArray(), depth),
+            PdfKind.Dictionary => PdfValue.FromDictionary(CopyDictionary(value.RequireDictionary(), false, depth)),
+            PdfKind.Stream => PdfValue.FromStream(CopyStream(value.RequireStream(), depth)),
             PdfKind.Name => PdfValue.FromName(ImportName(value.AsName())),
             _ => value,
         };

@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Runtime.InteropServices;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Conformance;
 
@@ -71,10 +72,48 @@ internal static class PdfAXmpSchemaTable
                 structure = new(PdfAXmpTypeKind.Structure, null, field.FieldNamespace, [with(StringComparer.Ordinal)], types);
             }
 
-            structure!.Fields![field.Name] = field.Type;
+            Required.Value(Required.Value(structure).Fields)[field.Name] = field.Type;
         }
 
         return types;
+    }
+
+    /// <summary>Reads the properties and fields of a tab-separated schema table.</summary>
+    /// <param name="stream">The table from the assembly, or null if missing.</param>
+    /// <returns>The rows grouped by kind.</returns>
+    /// <exception cref="InvalidDataException">The table is missing or a row has an unknown kind or incorrect length.</exception>
+    internal static PdfAXmpSchemaRows Read(Stream? stream)
+    {
+        using var reader = new StreamReader(stream ?? throw new InvalidDataException("The XMP schema table is missing from the library."), leaveOpen: true);
+        var properties = new List<PdfAXmpSchemaRow>();
+        var fields = new List<PdfAXmpSchemaRow>();
+        while (reader.ReadLine() is { } line)
+        {
+            if (line.Length == 0 || line[0] == '#')
+            {
+                continue;
+            }
+
+            var columns = line.Split('\t');
+            var required = columns[0] switch { "P" => PropertyColumns, "T" => FieldColumns, _ => -1 };
+            if (columns.Length != required)
+            {
+                throw new InvalidDataException("The XMP schema table is malformed.");
+            }
+
+            var inPdfA1 = columns[1].Contains('1', StringComparison.Ordinal);
+            var inPdfA2 = columns[1].Contains('2', StringComparison.Ordinal);
+            if (required == PropertyColumns)
+            {
+                properties.Add(new(inPdfA1, inPdfA2, columns[OwnerColumn], string.Empty, columns[ThirdColumn], columns[FourthColumn]));
+            }
+            else
+            {
+                fields.Add(new(inPdfA1, inPdfA2, columns[OwnerColumn], columns[ThirdColumn], columns[FourthColumn], columns[FieldTypeColumn]));
+            }
+        }
+
+        return new([.. properties], [.. fields]);
     }
 
     /// <summary>Creates the value types every context knows.</summary>
@@ -119,35 +158,7 @@ internal static class PdfAXmpSchemaTable
     /// <exception cref="InvalidDataException">The table is missing or malformed.</exception>
     private static PdfAXmpSchemaRows Load()
     {
-        using var stream = typeof(PdfAXmpSchemaTable).Assembly.GetManifestResourceStream(ResourceName)
-            ?? throw new InvalidDataException("The XMP schema table is missing from the library.");
-        using var reader = new StreamReader(stream);
-        var properties = new List<PdfAXmpSchemaRow>();
-        var fields = new List<PdfAXmpSchemaRow>();
-        while (reader.ReadLine() is { } line)
-        {
-            if (line.Length == 0 || line[0] == '#')
-            {
-                continue;
-            }
-
-            var columns = line.Split('\t');
-            var inPdfA1 = columns[1].Contains('1', StringComparison.Ordinal);
-            var inPdfA2 = columns[1].Contains('2', StringComparison.Ordinal);
-            if (columns[0] == "P" && columns.Length == PropertyColumns)
-            {
-                properties.Add(new(inPdfA1, inPdfA2, columns[OwnerColumn], string.Empty, columns[ThirdColumn], columns[FourthColumn]));
-            }
-            else if (columns[0] == "T" && columns.Length == FieldColumns)
-            {
-                fields.Add(new(inPdfA1, inPdfA2, columns[OwnerColumn], columns[ThirdColumn], columns[FourthColumn], columns[FieldTypeColumn]));
-            }
-            else
-            {
-                throw new InvalidDataException("The XMP schema table is malformed.");
-            }
-        }
-
-        return new([.. properties], [.. fields]);
+        using var stream = typeof(PdfAXmpSchemaTable).Assembly.GetManifestResourceStream(ResourceName);
+        return Read(stream);
     }
 }

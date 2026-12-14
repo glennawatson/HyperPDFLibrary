@@ -42,20 +42,20 @@ internal static class PdfEmbeddedFileWriter
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(spec.Name);
         var store = document.Objects;
-        var mime = spec.MimeType ?? (needsAssociation ? UnknownMimeType : null);
+        var mime = needsAssociation && string.IsNullOrEmpty(spec.MimeType) ? UnknownMimeType : spec.MimeType;
         var stream = CreateStream(store, spec.Data.Span, mime, spec.Created, spec.Modified, spec.Compress);
-        var streamId = edits.Transaction.Add(PdfValue.FromStream(stream));
-        var files = new PdfDictionary(store);
-        files.Set(KnownName.F, PdfValue.FromReference(streamId));
-        files.Set(KnownName.UF, PdfValue.FromReference(streamId));
         var filespec = new PdfDictionary(store);
         filespec.Set(KnownName.Type, PdfValue.FromName(KnownName.Filespec));
         filespec.Set(KnownName.F, PdfValue.FromString(Encoding.ASCII.GetBytes(AsciiName(spec.Name))));
         filespec.Set(KnownName.UF, PdfValue.FromString(PdfText.Encode(spec.Name, store.Version)));
-        filespec.Set(KnownName.EF, PdfValue.FromDictionary(files));
         SetDescription(filespec, spec.Description, store.Version);
         var relationship = spec.Relationship ?? (needsAssociation ? PdfFileRelationship.Unspecified : null);
         SetRelationship(store, filespec, relationship);
+        var streamId = edits.Transaction.Add(PdfValue.FromStream(stream));
+        var files = new PdfDictionary(store);
+        files.Set(KnownName.F, PdfValue.FromReference(streamId));
+        files.Set(KnownName.UF, PdfValue.FromReference(streamId));
+        filespec.Set(KnownName.EF, PdfValue.FromDictionary(files));
         return edits.Add(filespec);
     }
 
@@ -163,12 +163,16 @@ internal static class PdfEmbeddedFileWriter
     /// <param name="store">The document's objects.</param>
     /// <param name="filespec">The file specification.</param>
     /// <param name="relationship">The relationship, or <see langword="null"/> to leave it.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The relationship is not a defined PDF name.</exception>
     internal static void SetRelationship(PdfObjectStore store, PdfDictionary filespec, PdfFileRelationship? relationship)
     {
-        if (relationship is { } value)
+        if (relationship is not { } value)
         {
-            filespec.Set(store.Names.Intern("AFRelationship"u8), PdfValue.FromName(store.Names.Intern(value.ToString())));
+            return;
         }
+
+        var name = Enum.GetName(value) ?? throw new ArgumentOutOfRangeException(nameof(relationship));
+        filespec.Set(store.Names.Intern("AFRelationship"u8), PdfValue.FromName(store.Names.Intern(name)));
     }
 
     /// <summary>Makes a file name safe for the <c>/F</c> string, which older readers read as bytes: characters outside ASCII become <c>_</c>.</summary>

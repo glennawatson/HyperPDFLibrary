@@ -45,7 +45,7 @@ public static class PdfLinearizationHints
                 return null;
             }
 
-            var combined = Join(data, second.DecodeToArray(cancellationToken));
+            var combined = Join(data, second.DecodeToArray(cancellationToken), document.Objects.Context);
             if (combined is null)
             {
                 return null;
@@ -87,7 +87,7 @@ public static class PdfLinearizationHints
                 return null;
             }
 
-            var combined = Join(data, await DecodeStreamAsync(second, cancellationToken).ConfigureAwait(false));
+            var combined = Join(data, await DecodeStreamAsync(second, cancellationToken).ConfigureAwait(false), document.Objects.Context);
             if (combined is null)
             {
                 return null;
@@ -99,24 +99,48 @@ public static class PdfLinearizationHints
         return Decode(document, info, stream, data, cancellationToken);
     }
 
-    /// <summary>Copies a hint stream with async I/O before decoding its filters.</summary>
-    /// <param name="stream">The hint object.</param>
-    /// <param name="cancellationToken">Cancels the read and decode.</param>
-    /// <returns>The decoded table bytes.</returns>
-    private static async ValueTask<byte[]> DecodeStreamAsync(PdfStream stream, CancellationToken cancellationToken)
+    /// <summary>Checks each shared-object index against the shared table's size.</summary>
+    /// <param name="bits">The packed values.</param>
+    /// <param name="count">The number of indexes.</param>
+    /// <param name="width">The bits in each index.</param>
+    /// <param name="totalShared">The shared-table entry count.</param>
+    /// <param name="cancellationToken">Cancels the decode.</param>
+    /// <returns>Whether every index is present and in bounds.</returns>
+    internal static bool ReadIdentifiers(ref PdfHintBits bits, long count, int width, int totalShared, CancellationToken cancellationToken)
     {
-        var raw = await stream.CopyRawDataAsync(cancellationToken).ConfigureAwait(false);
-        var buffered = new PdfStream(stream.Dictionary, raw, 0, raw.Length, stream.Id, stream.IsEncrypted);
-        return buffered.DecodeToArray(cancellationToken);
+        // A zero-width identifier always names slot zero and consumes no bits.
+        if (width == 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            bits.Align();
+            return count == 0 || totalShared > 0;
+        }
+
+        for (var index = 0L; index < count; index++)
+        {
+            if ((index & CancellationBatchMask) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            if (!bits.TryRead(width, out var identifier) || identifier >= totalShared)
+            {
+                return false;
+            }
+        }
+
+        bits.Align();
+        return true;
     }
 
     /// <summary>Appends an overflow hint stream without exceeding the decoded-stream budget.</summary>
     /// <param name="first">The primary hint bytes.</param>
     /// <param name="second">The overflow hint bytes.</param>
+    /// <param name="context">The settings the file was opened with, which may lower the budget.</param>
     /// <returns>The joined data, or null when too large.</returns>
-    private static byte[]? Join(byte[] first, byte[] second)
+    internal static byte[]? Join(byte[] first, byte[] second, PdfOpenContext? context)
     {
-        if ((long)first.Length + second.Length > PdfLimits.MaxDecodedLength)
+        if ((long)first.Length + second.Length > (context?.MaxDecompressedBytes ?? PdfLimits.MaxDecodedLength))
         {
             return null;
         }
@@ -132,13 +156,6 @@ public static class PdfLinearizationHints
         return joined;
     }
 
-    /// <summary>Parses the indirect hint-stream object at its declared offset.</summary>
-    /// <param name="document">The document.</param>
-    /// <param name="hint">The declared range.</param>
-    /// <returns>The stream, or null.</returns>
-    private static PdfStream? TryLoadStream(PdfDocument document, PdfHintRange hint) =>
-        StoreParsing.TryParseObjectAt(document.Objects, hint.Offset, out _, out var value) ? value.AsStream() : null;
-
     /// <summary>Decodes page offsets and checks the shared-table boundary.</summary>
     /// <param name="document">The open file and its cross-reference table.</param>
     /// <param name="info">The validated linearization header.</param>
@@ -146,7 +163,7 @@ public static class PdfLinearizationHints
     /// <param name="data">The decoded bytes.</param>
     /// <param name="cancellationToken">Cancels the page walk.</param>
     /// <returns>The page ranges, or null when damaged.</returns>
-    private static PdfHintPageRange[]? Decode(PdfDocument document, PdfLinearizationInfo info, PdfStream stream, ReadOnlySpan<byte> data, CancellationToken cancellationToken)
+    internal static PdfHintPageRange[]? Decode(PdfDocument document, PdfLinearizationInfo info, PdfStream stream, ReadOnlySpan<byte> data, CancellationToken cancellationToken)
     {
         var sharedOffset = stream.Dictionary.GetInt32(KnownName.S);
         if (data.Length < PageHeaderLength + SharedHeaderLength || sharedOffset < PageHeaderLength || sharedOffset > data.Length - SharedHeaderLength)
@@ -170,6 +187,24 @@ public static class PdfLinearizationHints
             ? pages
             : null;
     }
+
+    /// <summary>Copies a hint stream with async I/O before decoding its filters.</summary>
+    /// <param name="stream">The hint object.</param>
+    /// <param name="cancellationToken">Cancels the read and decode.</param>
+    /// <returns>The decoded table bytes.</returns>
+    private static async ValueTask<byte[]> DecodeStreamAsync(PdfStream stream, CancellationToken cancellationToken)
+    {
+        var raw = await stream.CopyRawDataAsync(cancellationToken).ConfigureAwait(false);
+        var buffered = new PdfStream(stream.Dictionary, raw, 0, raw.Length, stream.Id, stream.IsEncrypted);
+        return buffered.DecodeToArray(cancellationToken);
+    }
+
+    /// <summary>Parses the indirect hint-stream object at its declared offset.</summary>
+    /// <param name="document">The document.</param>
+    /// <param name="hint">The declared range.</param>
+    /// <returns>The stream, or null.</returns>
+    private static PdfStream? TryLoadStream(PdfDocument document, PdfHintRange hint) =>
+        StoreParsing.TryParseObjectAt(document.Objects, hint.Offset, out _, out var value) ? value.AsStream() : null;
 
     /// <summary>Decodes the object counts, lengths and byte positions of the page groups.</summary>
     /// <param name="info">The linearization header.</param>
@@ -207,7 +242,7 @@ public static class PdfLinearizationHints
 
             var count = (int)(header.LeastObjects + delta);
             var firstObject = index == info.FirstPageIndex ? (long)info.FirstPageObjectNumber : nextObject;
-            if (firstObject < 1 || firstObject + count > PdfLimits.MaxObjectNumber)
+            if (firstObject + count > PdfLimits.MaxObjectNumber)
             {
                 return false;
             }
@@ -261,11 +296,6 @@ public static class PdfLinearizationHints
         var firstOffset = (long)header.FirstObjectLocation;
         if (firstOffset >= hint.Offset)
         {
-            if (hint.Length > long.MaxValue - firstOffset)
-            {
-                return false;
-            }
-
             firstOffset += hint.Length;
         }
 
@@ -274,7 +304,9 @@ public static class PdfLinearizationHints
         {
             var offset = index == info.FirstPageIndex ? firstOffset : nextOffset;
             var length = pages[index].Length;
-            if (offset <= 0 || length <= 0 || offset > info.FileLength - length)
+
+            // Offsets and lengths are positive. A sum that wrapped past the largest offset reads as huge here and fails too.
+            if ((ulong)offset + (ulong)length > (ulong)info.FileLength)
             {
                 return false;
             }
@@ -311,11 +343,7 @@ public static class PdfLinearizationHints
                 return false;
             }
 
-            if (shared > long.MaxValue - count)
-            {
-                return false;
-            }
-
+            // At most int.MaxValue pages each contribute at most uint.MaxValue.
             shared += count;
         }
 
@@ -336,32 +364,6 @@ public static class PdfLinearizationHints
         if (!bits.TrySkipValues(pageCount, header.DeltaContentLengthBits))
         {
             return false;
-        }
-
-        bits.Align();
-        return true;
-    }
-
-    /// <summary>Checks each shared-object index against the shared table's size.</summary>
-    /// <param name="bits">The packed values.</param>
-    /// <param name="count">The number of indexes.</param>
-    /// <param name="width">The bits in each index.</param>
-    /// <param name="totalShared">The shared-table entry count.</param>
-    /// <param name="cancellationToken">Cancels the decode.</param>
-    /// <returns>Whether every index is present and in bounds.</returns>
-    private static bool ReadIdentifiers(ref PdfHintBits bits, long count, int width, int totalShared, CancellationToken cancellationToken)
-    {
-        for (var index = 0L; index < count; index++)
-        {
-            if ((index & CancellationBatchMask) == 0)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-            }
-
-            if (!bits.TryRead(width, out var identifier) || identifier >= totalShared)
-            {
-                return false;
-            }
         }
 
         bits.Align();

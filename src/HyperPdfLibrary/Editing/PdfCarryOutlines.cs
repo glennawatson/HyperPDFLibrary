@@ -141,11 +141,13 @@ internal sealed class PdfCarryOutlines
     private PdfObjectId FindLast(PdfDictionary root)
     {
         var last = root.GetRaw(KnownName.Last).AsReference();
-        if (last.IsValid || _context.TargetStore is not { } store)
+        if (last.IsValid)
         {
             return last;
         }
 
+        // Only a document being edited already has an outline, so it has a store.
+        var store = Required.Value(_context.TargetStore);
         var entry = root.GetRaw(KnownName.First).AsReference();
         for (var i = 0; entry.IsValid && i < MaxEntries; i++)
         {
@@ -259,7 +261,8 @@ internal sealed class PdfCarryOutlines
             total += CountVisible(item);
         }
 
-        if (last.IsValid && (_context.TargetStore is { } conditionalStore9975 ? StoreReading.GetDictionary(conditionalStore9975, last)?.Clone() : default(PdfDictionary)) is { } tail)
+        // A last entry comes from an outline the target already had.
+        if (last.IsValid && StoreReading.GetDictionary(Required.Value(_context.TargetStore), last)?.Clone() is { } tail)
         {
             tail.Set(KnownName.Next, PdfValue.FromReference(items[0].Id));
             sink.Set(last, PdfValue.FromDictionary(tail));

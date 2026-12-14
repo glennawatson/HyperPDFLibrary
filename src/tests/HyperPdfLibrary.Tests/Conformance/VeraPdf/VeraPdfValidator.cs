@@ -32,7 +32,7 @@ internal static class VeraPdfValidator
     /// <summary>The option that loads a profile from an XML file.</summary>
     private const string ProfileOption = "-p";
 
-    /// <summary>The features read back to compare with HyperPdf's reading.</summary>
+    /// <summary>The features read back to compare with HyperPdfLibrary's reading.</summary>
     private const string Features = "informationDict,page,outputIntent";
 
     /// <summary>The longest a validation may run.</summary>

@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using HyperPdfLibrary.Creation;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Composition;
 
@@ -100,7 +101,7 @@ internal sealed class LineBreaker
     /// <param name="atom">The atom.</param>
     /// <returns>The width in points.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static float GetHyphenWidth(Atom atom) => atom.Font!.Measure("-", atom.Size);
+    private static float GetHyphenWidth(Atom atom) => Required.Value(atom.Font).Measure("-", atom.Size);
 
     /// <summary>Breaks one line.</summary>
     /// <param name="first">Whether the line is the first of the paragraph.</param>
@@ -272,7 +273,7 @@ internal sealed class LineBreaker
         while (keep < atom.Text.Length)
         {
             var next = keep + StringInfo.GetNextTextElementLength(atom.Text, keep);
-            if (next >= atom.Text.Length || atom.Font!.Measure(atom.Text.AsSpan(0, next), atom.Size) > room)
+            if (next >= atom.Text.Length || Required.Value(atom.Font).Measure(atom.Text.AsSpan(0, next), atom.Size) > room)
             {
                 break;
             }

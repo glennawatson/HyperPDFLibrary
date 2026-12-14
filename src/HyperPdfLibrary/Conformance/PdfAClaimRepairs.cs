@@ -13,6 +13,11 @@ internal static class PdfAClaimRepairs
     private const string UnreadableReason =
         "The file is protected with an open password, and PDF/A does not allow encryption, so it cannot be repaired.";
 
+    /// <summary>Determines whether an open failed for want of a password or a certificate.</summary>
+    /// <param name="exception">The failure.</param>
+    /// <returns><see langword="true"/> when the file is locked.</returns>
+    internal static bool IsLocked(PdfException exception) => exception.Error is PdfError.Password or PdfError.Certificate;
+
     /// <summary>Converts a written file at its claimed level, using only font data already on this computer.</summary>
     /// <param name="output">The written file.</param>
     /// <param name="level">The level it claims.</param>
@@ -28,7 +33,7 @@ internal static class PdfAClaimRepairs
             var result = PdfAConverter.SaveAsPdfA(written, level, repaired, cancellationToken);
             return new(result.Changes, result.Problems, result.Converted ? repaired.ToArray() : null);
         }
-        catch (PdfException exception) when (exception.Error == PdfError.Password)
+        catch (PdfException exception) when (IsLocked(exception))
         {
             return Unreadable(level);
         }
@@ -47,7 +52,7 @@ internal static class PdfAClaimRepairs
         {
             written = PdfDocumentReader.Open(output, null);
         }
-        catch (PdfException exception) when (exception.Error == PdfError.Password)
+        catch (PdfException exception) when (IsLocked(exception))
         {
             return Unreadable(level);
         }
@@ -66,20 +71,9 @@ internal static class PdfAClaimRepairs
     /// <summary>Builds the refusal of a file that cannot be read back without its password.</summary>
     /// <param name="level">The level it claims.</param>
     /// <returns>The repair, with no file.</returns>
-    private static PdfAClaimRepair Unreadable(PdfALevel level)
+    internal static PdfAClaimRepair Unreadable(PdfALevel level)
     {
-        var clause = string.Empty;
-        foreach (var reference in PdfARuleCatalog.For(level))
-        {
-            if (reference.Rule != PdfARule.Encryption)
-            {
-                continue;
-            }
-
-            clause = reference.Clause;
-            break;
-        }
-
-        return new([], [new(PdfALevels.Specification(level), clause, UnreadableReason)], null);
+        var reference = PdfARuleCatalog.EncryptionReference(PdfARuleCatalog.For(level));
+        return new([], [new(PdfALevels.Specification(level), reference.Clause, UnreadableReason)], null);
     }
 }

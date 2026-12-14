@@ -4,6 +4,7 @@
 
 using System.Buffers;
 using System.Runtime.CompilerServices;
+using HyperPdfLibrary.Objects;
 
 namespace HyperPdfLibrary.Writing;
 
@@ -51,7 +52,7 @@ internal ref struct PooledInts : IDisposable
             Grow();
         }
 
-        _items![Count] = value;
+        Required.Value(_items)[Count] = value;
         Count++;
     }
 
