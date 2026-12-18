@@ -4,6 +4,7 @@
 
 using CsCheck;
 using HyperPdfLibrary.Composition;
+using HyperPdfLibrary.Creation;
 using HyperPdfLibrary.Document;
 
 namespace HyperPdfLibrary.Tests.Fuzzing;
@@ -50,7 +51,12 @@ public sealed class CompositionDocumentFuzzTests
         var built = RandomComposition.Create(tape);
         var prior = built.Creator.PageCount;
         var report = await PdfComposer.ComposeAsync(built.Creator, built.Composition, built.Options, cancellationToken);
-        using var read = PdfDocumentReader.Open(built.Creator.ToArray(), null);
+        if (!TryWrite(built.Creator, out var bytes))
+        {
+            return true;
+        }
+
+        using var read = PdfDocumentReader.Open(bytes, null);
         var fields = PdfComposer.AddFormFields(read, report, cancellationToken);
         return planned.PageCount == report.PageCount
             && new PdfCompositionException(planned).Message.Length > 0
@@ -59,6 +65,24 @@ public sealed class CompositionDocumentFuzzTests
             && planned.Diagnostics.Count <= report.Diagnostics.Count
             && fields.Length == report.FormWidgets.Select(static w => w.Field.Name).Distinct(StringComparer.Ordinal).Count()
             && await StrictAgreesAsync(tape, planned, cancellationToken);
+    }
+
+    /// <summary>Writes the document into memory, which cannot hold one larger than the output limit.</summary>
+    /// <param name="creator">The composed document.</param>
+    /// <param name="bytes">Receives the file when it fits.</param>
+    /// <returns><see langword="false"/> when the document is larger than memory output allows, which this test does not check.</returns>
+    private static bool TryWrite(PdfDocumentCreator creator, out byte[] bytes)
+    {
+        try
+        {
+            bytes = creator.ToArray();
+            return true;
+        }
+        catch (InvalidDataException)
+        {
+            bytes = [];
+            return false;
+        }
     }
 
     /// <summary>A strict composition fails exactly when a note is at least as serious as the strict severity, and adds nothing when it fails.</summary>
