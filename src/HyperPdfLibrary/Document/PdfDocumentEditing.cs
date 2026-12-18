@@ -134,32 +134,38 @@ public static class PdfDocumentEditing
     internal static void RunEdit<TState>(PdfDocument document, string label, PdfChangeKinds kinds, PdfCacheScopes scopes, TState state, Action<PdfEditTransaction, TState> edit)
         where TState : allows ref struct
     {
-        var transaction = PdfDocumentEditing.JoinOrBegin(document, label, scopes, out var owned);
-        try
+        // Edits from several threads wait for each other here, so two callers editing at once both succeed. The lock is held
+        // by the thread that edits, so an edit nested in its own transaction goes straight in, and a transaction another
+        // thread kept open between calls still refuses an edit from this one.
+        lock (document.State.EditGate)
         {
-            transaction.AddKinds(kinds);
-            transaction.AddScopes(scopes);
-            edit(transaction, state);
-        }
-        catch
-        {
-            // The pages an in-place edit left describe changes that are being undone.
-            _ = Interlocked.Exchange(ref document.State.NextPageSet, null);
-            if (owned)
+            var transaction = PdfDocumentEditing.JoinOrBegin(document, label, scopes, out var owned);
+            try
             {
-                transaction.Rollback();
+                transaction.AddKinds(kinds);
+                transaction.AddScopes(scopes);
+                edit(transaction, state);
+            }
+            catch
+            {
+                // The pages an in-place edit left describe changes that are being undone.
+                _ = Interlocked.Exchange(ref document.State.NextPageSet, null);
+                if (owned)
+                {
+                    transaction.Rollback();
+                }
+
+                throw;
             }
 
-            throw;
-        }
-
-        if (owned)
-        {
-            transaction.Commit();
-        }
-        else
-        {
-            PdfDocumentEditing.InvalidateCaches(document, scopes);
+            if (owned)
+            {
+                transaction.Commit();
+            }
+            else
+            {
+                PdfDocumentEditing.InvalidateCaches(document, scopes);
+            }
         }
     }
 
