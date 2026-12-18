@@ -48,4 +48,8 @@
     <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Graphics\IccCmykFixture.cs" Link="Graphics\IccCmykFixture.cs" />
     <Compile Include="..\..\tests\HyperPdfLibrary.Tests\Graphics\IccReference.cs" Link="Graphics\IccReference.cs" />
   </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverageAttribute" />
+  </ItemGroup>
 </Project>
