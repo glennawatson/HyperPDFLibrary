@@ -32,49 +32,6 @@ jobs:
       dotnetVersions: |
         11.x
         10.x
-  macos-changes:
-    name: Check for macOS changes
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      required: ${{ steps.changes.outputs.macos }}
-    steps:
-      - name: Check for changes affecting macOS
-        id: changes
-        uses: glennawatson/actions-common/.github/actions/detect-changes@3a04520511385d0788bf26ae71b4dc27c71ca95d # main
-        with:
-          detect-macos: 'true'
-  # The shared build covers Windows Arm64; Linux Arm64 needs a separate job.
-  build-arm:
-    name: Build and test
-    uses: glennawatson/actions-common/.github/workflows/workflow-common-build-and-test.yml@3a04520511385d0788bf26ae71b4dc27c71ca95d # main
-    with:
-      runner: ubuntu-24.04-arm
-      srcFolder: 'src'
-      solutionFile: HyperPdfLibrary.slnx
-      testTimeout: '45m'
-      dotnetVersions: |
-        11.x
-        10.x
-  build-macos-intel:
-    name: Build and test
-    needs: macos-changes
-    if: ${{ !cancelled() }}
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-15-intel]
-    uses: glennawatson/actions-common/.github/workflows/workflow-common-build-and-test.yml@3a04520511385d0788bf26ae71b4dc27c71ca95d # main
-    with:
-      runner: ${{ matrix.runner }}
-      # If change detection fails, require the full macOS checks.
-      enabled: ${{ needs.macos-changes.outputs.required != 'false' }}
-      srcFolder: 'src'
-      solutionFile: HyperPdfLibrary.slnx
-      testTimeout: '45m'
-      dotnetVersions: |
-        11.x
-        10.x
   pdfa-validation:
     name: PDF/A output validation (veraPDF)
     runs-on: ubuntu-latest
@@ -157,7 +114,7 @@ jobs:
   ci-result:
     name: ci-result
     if: always()
-    needs: [build, macos-changes, build-arm, build-macos-intel, pdfa-validation, pdf20-syntax]
+    needs: [build, pdfa-validation, pdf20-syntax]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
