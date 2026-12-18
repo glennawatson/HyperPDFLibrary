@@ -17,7 +17,7 @@ jobs:
       contents: read
       actions: write
       pull-requests: write
-    uses: glennawatson/actions-common/.github/workflows/workflow-common-setup-and-build.yml@88ca583211f2f90e8b1bd879c99bc439e32b213f # main
+    uses: glennawatson/actions-common/.github/workflows/workflow-common-setup-and-build.yml@3a04520511385d0788bf26ae71b4dc27c71ca95d # main
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
@@ -41,13 +41,13 @@ jobs:
     steps:
       - name: Check for changes affecting macOS
         id: changes
-        uses: glennawatson/actions-common/.github/actions/detect-changes@88ca583211f2f90e8b1bd879c99bc439e32b213f # main
+        uses: glennawatson/actions-common/.github/actions/detect-changes@3a04520511385d0788bf26ae71b4dc27c71ca95d # main
         with:
           detect-macos: 'true'
   # The shared build covers Windows Arm64; Linux Arm64 needs a separate job.
   build-arm:
     name: Build and test
-    uses: glennawatson/actions-common/.github/workflows/workflow-common-build-and-test.yml@88ca583211f2f90e8b1bd879c99bc439e32b213f # main
+    uses: glennawatson/actions-common/.github/workflows/workflow-common-build-and-test.yml@3a04520511385d0788bf26ae71b4dc27c71ca95d # main
     with:
       runner: ubuntu-24.04-arm
       srcFolder: 'src'
@@ -64,7 +64,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-15-intel]
-    uses: glennawatson/actions-common/.github/workflows/workflow-common-build-and-test.yml@88ca583211f2f90e8b1bd879c99bc439e32b213f # main
+    uses: glennawatson/actions-common/.github/workflows/workflow-common-build-and-test.yml@3a04520511385d0788bf26ae71b4dc27c71ca95d # main
     with:
       runner: ${{ matrix.runner }}
       # If change detection fails, require the full macOS checks.
@@ -85,7 +85,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup .NET
-        uses: glennawatson/actions-common/.github/actions/dotnet-environment@88ca583211f2f90e8b1bd879c99bc439e32b213f # main
+        uses: glennawatson/actions-common/.github/actions/dotnet-environment@3a04520511385d0788bf26ae71b4dc27c71ca95d # main
         with:
           src-folder: 'src'
           stamp-version: 'false'
@@ -132,7 +132,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup .NET
-        uses: glennawatson/actions-common/.github/actions/dotnet-environment@88ca583211f2f90e8b1bd879c99bc439e32b213f # main
+        uses: glennawatson/actions-common/.github/actions/dotnet-environment@3a04520511385d0788bf26ae71b4dc27c71ca95d # main
         with:
           src-folder: 'src'
           stamp-version: 'false'
