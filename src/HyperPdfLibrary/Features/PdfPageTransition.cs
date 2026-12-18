@@ -16,4 +16,34 @@ namespace HyperPdfLibrary.Features;
 /// <param name="Rectangular">Fly: whether the area is rectangular and aligned to the page.</param>
 /// <param name="AdvanceAfter">The seconds before the page advances by itself (the page's <c>/Dur</c>), or null.</param>
 [DebuggerDisplay("PdfPageTransition: {Style} {Duration}s")]
-public sealed record PdfPageTransition(string Style, double Duration, string Dimension, string Motion, int Direction, double Scale, bool Rectangular, double? AdvanceAfter);
+public sealed record PdfPageTransition(string Style, double Duration, string Dimension, string Motion, int Direction, double Scale, bool Rectangular, double? AdvanceAfter)
+{
+    /// <summary>The dimension name of a vertical sweep.</summary>
+    private const string VerticalDimension = "V";
+
+    /// <summary>The motion name of an inward effect.</summary>
+    private const string InwardMotion = "I";
+
+    /// <summary>Gets the style as an enumeration; a name this library does not know is <see cref="PdfTransitionStyle.Replace"/>.</summary>
+    public PdfTransitionStyle StyleKind => Style switch
+    {
+        "Split" => PdfTransitionStyle.Split,
+        "Blinds" => PdfTransitionStyle.Blinds,
+        "Box" => PdfTransitionStyle.Box,
+        "Wipe" => PdfTransitionStyle.Wipe,
+        "Dissolve" => PdfTransitionStyle.Dissolve,
+        "Glitter" => PdfTransitionStyle.Glitter,
+        "Fly" => PdfTransitionStyle.Fly,
+        "Push" => PdfTransitionStyle.Push,
+        "Cover" => PdfTransitionStyle.Cover,
+        "Uncover" => PdfTransitionStyle.Uncover,
+        "Fade" => PdfTransitionStyle.Fade,
+        _ => PdfTransitionStyle.Replace,
+    };
+
+    /// <summary>Gets a value indicating whether the effect sweeps vertically.</summary>
+    public bool IsVertical => Dimension == VerticalDimension;
+
+    /// <summary>Gets a value indicating whether the effect moves inward.</summary>
+    public bool IsInward => Motion == InwardMotion;
+}

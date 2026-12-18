@@ -21,6 +21,12 @@ public static class PdfDocumentViewerPreferences
     /// <summary>The transition style when a transition dictionary names none.</summary>
     private const string DefaultTransitionStyle = "R";
 
+    /// <summary>The dimension of a transition that names none.</summary>
+    private const string DefaultDimension = "H";
+
+    /// <summary>The motion of a page that asks only to advance by itself, which moves nothing.</summary>
+    private const string OutwardMotion = "O";
+
     /// <summary>The default direction of a transition's name <c>None</c>.</summary>
     private const int NoDirection = -1;
 
@@ -95,6 +101,42 @@ public static class PdfDocumentViewerPreferences
         ArgumentNullException.ThrowIfNull(page);
         var dictionary = PdfPageAnnotations.GetPageDictionary(document.Objects, page);
         return dictionary.Dict("Trans") is { } trans ? ReadTransition(trans, ReadAdvanceAfter(dictionary)) : null;
+    }
+
+    /// <summary>
+    /// Gets what a page asks for when it is shown in a presentation: its transition, or, when it only asks to advance by
+    /// itself, a transition that replaces the old page at once and carries the advance time.
+    /// </summary>
+    /// <param name="document">The document.</param>
+    /// <param name="pageIndex">The zero-based page index.</param>
+    /// <returns>The transition, or <see langword="null"/> when the page asks for nothing, the index is out of range or the entries are damaged.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="document"/> is null.</exception>
+    public static PdfPageTransition? GetPresentation(PdfDocument document, int pageIndex)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if ((uint)pageIndex >= (uint)document.PageCount)
+        {
+            return null;
+        }
+
+        try
+        {
+            var page = PdfDocumentPages.GetPage(document, pageIndex);
+            if (GetTransition(document, page) is { } transition)
+            {
+                return transition;
+            }
+
+            // A page may ask to advance by itself without asking for an effect.
+            return GetAdvanceAfter(page) is { } advance
+                ? new(DefaultTransitionStyle, 0, DefaultDimension, OutwardMotion, 0, 1, false, advance)
+                : null;
+        }
+        catch (PdfException)
+        {
+            // A damaged transition only means the page appears at once.
+            return null;
+        }
     }
 
     /// <summary>Gets the seconds after which a page advances by itself (<c>/Dur</c>), which a page may have without a transition.</summary>

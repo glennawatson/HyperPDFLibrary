@@ -194,8 +194,10 @@ public static class PdfDocumentText
             return existing;
         }
 
-        _ = Interlocked.CompareExchange(ref document.State.TextPages, new(PdfDocumentText.TextPageCapacity, PdfDocumentText.TextPageMaximum, PdfDocumentText.TextPageCharacterBudget), null);
-        return Required.Value(Volatile.Read(ref document.State.TextPages));
+        // An edit on another thread can clear the field again right after this exchange, so the cache returned is the one
+        // the exchange saw or made, never a second read of the field.
+        PdfTextPageCache created = new(PdfDocumentText.TextPageCapacity, PdfDocumentText.TextPageMaximum, PdfDocumentText.TextPageCharacterBudget);
+        return Interlocked.CompareExchange(ref document.State.TextPages, created, null) ?? created;
     }
 
     /// <summary>Extracts a page's text without caching it.</summary>

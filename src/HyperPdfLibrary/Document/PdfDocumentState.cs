@@ -149,6 +149,9 @@ internal record struct PdfDocumentState
     /// <summary>The lock that synchronizes structure tree initialization, made on first use.</summary>
     private Lock? _structureGate;
 
+    /// <summary>The lock that makes edits from several threads run one after another, made on first use.</summary>
+    private Lock? _editGate;
+
     /// <summary>Gets the owning document's disposal flag.</summary>
     [UnscopedRef]
     internal ref int Disposed => ref _disposed;
@@ -287,6 +290,9 @@ internal record struct PdfDocumentState
 
     /// <summary>Gets the lock that synchronizes structure tree initialization; made on first use.</summary>
     internal Lock StructureGate => Volatile.Read(ref _structureGate) ?? CreateGate(ref _structureGate);
+
+    /// <summary>Gets the lock that makes edits from several threads run one after another; made on first use.</summary>
+    internal Lock EditGate => Volatile.Read(ref _editGate) ?? CreateGate(ref _editGate);
 
     /// <summary>Gets storage for the structure tree read, which stays <see langword="null"/> until the tree is read.</summary>
     [UnscopedRef]
