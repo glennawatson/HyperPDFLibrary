@@ -35,6 +35,14 @@ public sealed class PdfDocument : IDisposable, IObjectsChangedListener
         State.PageSet = PdfPageSet.Read(objects);
     }
 
+    /// <summary>Occurs after an edit, undo or redo changed the document's objects and the document dropped its own caches.</summary>
+    /// <remarks>
+    /// It runs on the thread that made the change, with no lock held. Keep it short: drop what you cached from the parts in
+    /// <see cref="PdfDocumentChangedEventArgs.Scopes"/>, and do not edit the document from it. A document with no subscriber
+    /// makes nothing for it.
+    /// </remarks>
+    public event EventHandler<PdfDocumentChangedEventArgs>? Changed;
+
     /// <summary>Gets the document's objects.</summary>
     public PdfObjectStore Objects { get; }
 
@@ -96,6 +104,10 @@ public sealed class PdfDocument : IDisposable, IObjectsChangedListener
         }
 
         PdfDocumentEditing.InvalidateCaches(this, scopes);
+        if (Changed is { } handler)
+        {
+            handler(this, new(scopes, record, undone));
+        }
     }
 
     /// <summary>Takes the open context's services, which it makes when the open selected none, once.</summary>
