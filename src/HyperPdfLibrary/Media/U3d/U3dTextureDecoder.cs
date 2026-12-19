@@ -52,9 +52,6 @@ internal static class U3dTextureDecoder
     /// <summary>The bytes of a decoded pixel.</summary>
     private const int PixelBytes = 4;
 
-    /// <summary>The bytes of the continuation block fields after the texture name: the image index.</summary>
-    private const int IndexBytes = 4;
-
     /// <summary>The value of an opaque alpha channel.</summary>
     private const byte Opaque = 255;
 

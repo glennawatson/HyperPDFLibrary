@@ -25,9 +25,6 @@ internal static class ImageAlpha
     /// <summary>The bias that makes the divide by 255 round to nearest.</summary>
     private const int RoundingBias = 128;
 
-    /// <summary>Two, which doubles an index to work in half pixels.</summary>
-    private const int PairFactor = 2;
-
     /// <summary>The index of the alpha byte in a BGRA pixel.</summary>
     private const int AlphaIndex = 3;
 

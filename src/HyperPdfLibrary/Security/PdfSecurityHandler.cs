@@ -59,9 +59,6 @@ public sealed partial class PdfSecurityHandler : IDisposable
     /// <summary>Revision 5.</summary>
     private const int Revision5 = 5;
 
-    /// <summary>Revision 6.</summary>
-    private const int Revision6 = 6;
-
     /// <summary>Revision 7 (ISO/TS 32003), which uses the revision 6 password algorithms with AES-GCM.</summary>
     private const int Revision7 = 7;
 

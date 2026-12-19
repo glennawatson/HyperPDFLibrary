@@ -20,9 +20,6 @@ namespace HyperPdfLibrary.Graphics.Images;
 /// </summary>
 public static class PdfImageDecoder
 {
-    /// <summary>The bits in a byte.</summary>
-    private const int ByteBits = 8;
-
     /// <summary>The bits of a stencil or fax sample.</summary>
     private const int OneBit = 1;
 
