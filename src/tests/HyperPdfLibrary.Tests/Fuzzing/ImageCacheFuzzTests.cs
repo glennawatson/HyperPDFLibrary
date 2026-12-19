@@ -104,7 +104,7 @@ public sealed class ImageCacheFuzzTests
     {
         var cache = new ImageCache();
         var key = new ImageKey(new(new(null), [seed]), 0);
-        var started = new TaskCompletionSource<Thread>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(WaitLimit);
 
@@ -123,9 +123,9 @@ public sealed class ImageCacheFuzzTests
             cancellationToken,
             TaskCreationOptions.LongRunning | TaskCreationOptions.RunContinuationsAsynchronously,
             TaskScheduler.Default);
-        var thread = await started.Task.WaitAsync(timeout.Token);
+        await started.Task.WaitAsync(timeout.Token);
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(1));
-        while ((thread.ThreadState & ThreadState.WaitSleepJoin) == 0 && !decode.Reads.IsCompleted && await timer.WaitForNextTickAsync(timeout.Token))
+        while (decode.Pending.Blocked == 0 && !decode.Reads.IsCompleted && await timer.WaitForNextTickAsync(timeout.Token))
         {
             // Wait for the synchronous reader to enter its wait before publishing the image.
         }
@@ -176,7 +176,7 @@ public sealed class ImageCacheFuzzTests
     /// <param name="started">Receives this thread once the asynchronous read is waiting.</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>What each read saw.</returns>
-    private static Reads ReadWhileDecoding(ImageCache cache, ImageKey key, byte seed, TaskCompletionSource<Thread> started, CancellationToken cancellationToken)
+    private static Reads ReadWhileDecoding(ImageCache cache, ImageKey key, byte seed, TaskCompletionSource started, CancellationToken cancellationToken)
     {
         var cancelled = false;
         try
@@ -190,7 +190,7 @@ public sealed class ImageCacheFuzzTests
         }
 
         var patient = cache.AcquireAsync(key, seed, static (_, _) => throw new InvalidOperationException(), cancellationToken).AsTask();
-        started.SetResult(Thread.CurrentThread);
+        started.SetResult();
         return new(cancelled, patient, cache.Acquire(key, seed, static (_, _) => throw new InvalidOperationException(), cancellationToken));
     }
 
