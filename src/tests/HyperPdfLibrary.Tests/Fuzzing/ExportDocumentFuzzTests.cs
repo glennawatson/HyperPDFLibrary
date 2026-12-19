@@ -55,7 +55,12 @@ public sealed class ExportDocumentFuzzTests
                     return true;
                 }
 
-                using var document = PdfDocumentReader.Open(creator.ToArray(), null);
+                if (!TryWrite(creator, out var file))
+                {
+                    return true;
+                }
+
+                using var document = PdfDocumentReader.Open(file, null);
                 await ExportTextAsync(document, semantic, cancellationToken);
                 var json = await ExportJsonAsync(document, semantic, cancellationToken);
                 var chunks = PdfDocumentChunker.Chunk(document, stop ? null : chunking, cancellationToken).Count();
@@ -65,6 +70,24 @@ public sealed class ExportDocumentFuzzTests
                 return json && chunks >= 0 && recognised >= 0 && read is not null && files >= 0;
             },
             iter: Samples);
+
+    /// <summary>Writes a generated document, unless it would be larger than the writer can hold, which is a refusal.</summary>
+    /// <param name="creator">The document.</param>
+    /// <param name="file">Receives the file.</param>
+    /// <returns><see langword="true"/> when it was written.</returns>
+    private static bool TryWrite(PdfDocumentCreator creator, out byte[] file)
+    {
+        try
+        {
+            file = creator.ToArray();
+            return true;
+        }
+        catch (PdfException error) when (error.InnerException is InvalidDataException)
+        {
+            file = [];
+            return false;
+        }
+    }
 
     /// <summary>Composes a generated document, unless layout refuses it.</summary>
     /// <param name="creator">The document.</param>

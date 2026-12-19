@@ -33,6 +33,9 @@ public sealed class PdfDocumentBuilder : IPdfObjectSink
     /// <summary>How far a user unit may differ from 1 before it is written.</summary>
     private const float UnitTolerance = 1e-6F;
 
+    /// <summary>The error for a file that would be larger than the writer can hold.</summary>
+    private const string TooLarge = "The document would be larger than the supported file size.";
+
     /// <summary>The objects, where index <c>n - 1</c> holds object <c>n</c>.</summary>
     private readonly List<PdfValue> _objects = [];
 
@@ -247,7 +250,7 @@ public sealed class PdfDocumentBuilder : IPdfObjectSink
 
     /// <summary>Writes the document into a new array.</summary>
     /// <returns>The file bytes.</returns>
-    /// <exception cref="PdfException">A value cannot be written.</exception>
+    /// <exception cref="PdfException">A value cannot be written, or the file would be larger than the supported size.</exception>
     public byte[] ToArray()
     {
         var writer = new PdfObjectWriter(Names);
@@ -255,6 +258,10 @@ public sealed class PdfDocumentBuilder : IPdfObjectSink
         {
             Write(ref writer);
             return writer.ToArray();
+        }
+        catch (InvalidDataException error)
+        {
+            throw new PdfException(TooLarge, error);
         }
         finally
         {
