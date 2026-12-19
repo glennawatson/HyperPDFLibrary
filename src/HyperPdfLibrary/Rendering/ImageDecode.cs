@@ -19,6 +19,12 @@ internal sealed class ImageDecode
     /// <summary>Whether the decode has finished, whether it produced an image, failed or threw.</summary>
     private int _finished;
 
+    /// <summary>How many threads are blocked in <see cref="Wait"/> right now.</summary>
+    private int _blocked;
+
+    /// <summary>Gets how many threads are blocked waiting for the decode, so a test can wait for a reader to begin waiting.</summary>
+    internal int Blocked => Volatile.Read(ref _blocked);
+
     /// <summary>Gets the managed id of the thread running the decode.</summary>
     internal int Owner { get; } = Environment.CurrentManagedThreadId;
 
@@ -37,11 +43,19 @@ internal sealed class ImageDecode
     /// <exception cref="OperationCanceledException">The token was cancelled while waiting.</exception>
     internal void Wait(CancellationToken cancellationToken)
     {
-        SpinWait spinner = default;
-        while (Volatile.Read(ref _finished) == 0)
+        _ = Interlocked.Increment(ref _blocked);
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            spinner.SpinOnce();
+            SpinWait spinner = default;
+            while (Volatile.Read(ref _finished) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                spinner.SpinOnce();
+            }
+        }
+        finally
+        {
+            _ = Interlocked.Decrement(ref _blocked);
         }
     }
 
