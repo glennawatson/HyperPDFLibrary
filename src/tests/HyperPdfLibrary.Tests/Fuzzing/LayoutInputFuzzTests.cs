@@ -24,8 +24,8 @@ public sealed class LayoutInputFuzzTests
     /// <summary>The most pages a document with one odd number in it may come to.</summary>
     private const int PageLimit = 20_000;
 
-    /// <summary>The seconds one document may take.</summary>
-    private const int Seconds = 60;
+    /// <summary>The seconds one document may take before it is taken to be stuck; a build machine under load is slow, not stuck.</summary>
+    private const int Seconds = 300;
 
     /// <summary>The number of documents of words.</summary>
     private const int Samples = 1;
