@@ -31,9 +31,6 @@ internal static class CmykConverter
     /// <summary>The pixels packed by one shuffle.</summary>
     private const int ShufflePixels = 4;
 
-    /// <summary>The index of the black component.</summary>
-    private const int BlackIndex = 3;
-
     /// <summary>The index of the green output.</summary>
     private const int GreenIndex = 1;
 

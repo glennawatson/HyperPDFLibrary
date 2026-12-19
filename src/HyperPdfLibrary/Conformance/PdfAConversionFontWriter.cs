@@ -72,8 +72,10 @@ internal static class PdfAConversionFontWriter
         font.Set(KnownName.Type, PdfValue.FromName(KnownName.Font));
         font.Set(KnownName.Subtype, PdfValue.FromName(KnownName.TrueType));
         font.Set(KnownName.BaseFont, baseFont);
-        var first = int.MaxValue;
-        var last = int.MinValue;
+
+        // A plan with no glyphs still writes one empty width, so the range is never negative.
+        var first = plan.Glyphs.Count == 0 ? 0 : int.MaxValue;
+        var last = 0;
         foreach (var code in plan.Glyphs.Keys)
         {
             first = Math.Min(first, code);

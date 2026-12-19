@@ -13,9 +13,6 @@ namespace HyperPdfLibrary.Conformance;
 /// </summary>
 internal static class PdfAExtensionSchemaRules
 {
-    /// <summary>The first part of ISO 19005.</summary>
-    private const int Part1 = 1;
-
     /// <summary>The prefix of the extension schema container.</summary>
     private const string ContainerPrefix = "pdfaExtension";
 

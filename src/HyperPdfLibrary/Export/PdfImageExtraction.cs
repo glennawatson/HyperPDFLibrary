@@ -91,11 +91,11 @@ public static class PdfImageExtraction
         {
             await PdfDocumentPages.PrefetchPageAsync(document, page, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            files.Clear();
+            walk.Files.Clear();
             var content = PdfDocumentPageContent.GetPageContent(document, page);
             var count = 0;
             CollectFrom(content, page, walk, ref count, 0);
-            foreach (var file in files)
+            foreach (var file in walk.Files)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 yield return file;
