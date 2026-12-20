@@ -201,7 +201,7 @@ public sealed class SyntaxFuzzTests
 
             if (char.IsSurrogate(characters[i]))
             {
-                characters[i] = '�';
+                characters[i] = '\uFFFD';
             }
         }
 
