@@ -155,7 +155,7 @@ public sealed class PdfDocumentReadingEdgeFuzzTests
                 using var output = new MemoryStream();
                 PdfObjectTreeJson.Write(document, output, new(), CancellationToken.None);
                 var json = Encoding.UTF8.GetString(output.ToArray());
-                return json.Contains("\\uFFFD", StringComparison.OrdinalIgnoreCase) || json.Contains('�', StringComparison.Ordinal);
+                return json.Contains("\\uFFFD", StringComparison.OrdinalIgnoreCase) || json.Contains('\uFFFD', StringComparison.Ordinal);
             },
             iter: Samples);
 

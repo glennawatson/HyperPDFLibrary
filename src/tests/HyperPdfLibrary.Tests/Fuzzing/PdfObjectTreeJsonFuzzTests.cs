@@ -52,7 +52,7 @@ public sealed class PdfObjectTreeJsonFuzzTests
             var objects = json.RootElement.GetProperty("objects");
             var catalog = objects[0].GetProperty(ObjectValue);
             await Assert.That(catalog.GetProperty(name).GetString()).IsEqualTo($"/{name}");
-            await Assert.That(catalog.GetProperty("�").GetString()).IsEqualTo("/�");
+            await Assert.That(catalog.GetProperty("\uFFFD").GetString()).IsEqualTo("/\uFFFD");
             await Assert.That(catalog.GetProperty("Pages").GetProperty("ref").GetString()).IsEqualTo("2 0");
             var values = catalog.GetProperty("Values");
             await Assert.That(values[0].GetBoolean()).IsTrue();

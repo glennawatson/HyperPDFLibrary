@@ -4,7 +4,7 @@
   </PropertyGroup>
 
   <PropertyGroup Label="Shared Version Variables">
-    <TUnitVersion>1.95.4</TUnitVersion>
+    <TUnitVersion>1.95.8</TUnitVersion>
     <!-- StyleSharp.Analyzers, PerformanceSharp.Analyzers and SecuritySharp.Analyzers ship from the
          same release pipeline and always share a version. -->
     <RoslynCommonAnalyzersVersion>5.6.2</RoslynCommonAnalyzersVersion>
@@ -12,8 +12,8 @@
   </PropertyGroup>
 
   <ItemGroup Label="Codecs">
-    <PackageVersion Include="HyperCodecs.Imaging" Version="5.2.0" />
-    <PackageVersion Include="HyperCodecs.Managed" Version="5.2.0" />
+    <PackageVersion Include="HyperCodecs.Imaging" Version="5.3.0" />
+    <PackageVersion Include="HyperCodecs.Managed" Version="5.3.0" />
   </ItemGroup>
 
   <ItemGroup Label="Platform / HTTP">

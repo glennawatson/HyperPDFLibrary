@@ -74,15 +74,19 @@ public sealed class PdfImageFilesFuzzTests
         && PdfImageFiles.Detect([.. "GIF89a"u8, .. suffix]) == PdfImageFileFormat.Gif
         && PdfImageFiles.Detect([0xFF, 0xD8, 0xFF, .. suffix]) == PdfImageFileFormat.Jpeg);
 
-    /// <summary>Decoding starts at the stream's current position and preserves straight alpha even in fully transparent pixels.</summary>
+    /// <summary>
+    /// Decoding starts at the stream's current position and preserves straight alpha even in fully transparent pixels. A BMP of an opaque
+    /// picture has no alpha channel, so it decodes to the same colours as RGB.
+    /// </summary>
     /// <param name="format">The encoding used to store the pixel.</param>
     /// <returns>The property run.</returns>
     [Test]
     [Arguments(ImageFileFormat.Bmp)]
     [Arguments(ImageFileFormat.Tiff)]
     public Task DecodeAsyncPreservesStraightAlpha(ImageFileFormat format) =>
-        Gen.Select(Gen.Byte.Array[Channels], FuzzInputs.Bytes).SampleAsync(async (rgba, prefix) =>
+        Gen.Select(Gen.Byte.Array[Alpha], Gen.OneOf(Gen.Const(byte.MinValue), Gen.Const(byte.MaxValue), Gen.Byte), FuzzInputs.Bytes).SampleAsync(async (rgb, alpha, prefix) =>
         {
+            var rgba = new[] { rgb[0], rgb[1], rgb[Blue], alpha };
             using var budget = FuzzInputs.Budget();
             var encoded = new ArrayBufferWriter<byte>();
             ImageEncoders.Encode(format, rgba, new(1, 1), encoded, budget.Token);
@@ -91,8 +95,9 @@ public sealed class PdfImageFilesFuzzTests
             stream.Write(encoded.WrittenSpan);
             stream.Position = prefix.Length;
             var image = await PdfImageFiles.DecodeAsync(stream, budget.Token);
-            byte[] expected = [rgba[Blue], rgba[1], rgba[0], rgba[Alpha]];
-            return image.Width == 1 && image.Height == 1 && image.Format == PdfRasterFormat.Bgra32 && image.Pixels.Span.SequenceEqual(expected);
+            var isRgb = format == ImageFileFormat.Bmp && alpha == byte.MaxValue;
+            var expected = isRgb ? rgb : new[] { rgb[Blue], rgb[1], rgb[0], alpha };
+            return image.Width == 1 && image.Height == 1 && image.Format == (isRgb ? PdfRasterFormat.Rgb24 : PdfRasterFormat.Bgra32) && image.Pixels.Span.SequenceEqual(expected);
         });
 
     /// <summary>Grey samples do not gain colour channels when stored in a PNG.</summary>
