@@ -12,7 +12,7 @@
   </PropertyGroup>
 
   <ItemGroup Label="Codecs">
-    <PackageVersion Include="HyperCodecs.Imaging" Version="5.3.0" />
+    <PackageVersion Include="HyperCodecs.Imaging" Version="5.4.0" />
     <PackageVersion Include="HyperCodecs.Managed" Version="5.3.0" />
   </ItemGroup>
 
