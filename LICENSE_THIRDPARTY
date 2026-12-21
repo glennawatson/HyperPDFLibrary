@@ -34,7 +34,7 @@ SOFTWARE.
 ````
 
 ### HyperCodecs
-- Version: 5.3.0
+- Version: 5.4.0
 - Origin: NuGet package
 - Copyright: Copyright (c) Glenn Watson and Contributors
 - Link: https://github.com/glennawatson/HyperCodecs
@@ -64,7 +64,7 @@ SOFTWARE.
 ````
 
 ### HyperCodecs.Imaging
-- Version: 5.3.0
+- Version: 5.4.0
 - Origin: NuGet package
 - Copyright: Copyright (c) Glenn Watson and Contributors
 - Link: https://github.com/glennawatson/HyperCodecs
@@ -94,7 +94,7 @@ SOFTWARE.
 ````
 
 ### HyperCodecs.Managed
-- Version: 5.3.0
+- Version: 5.4.0
 - Origin: NuGet package
 - Copyright: Copyright (c) Glenn Watson and Contributors
 - Link: https://github.com/glennawatson/HyperCodecs
