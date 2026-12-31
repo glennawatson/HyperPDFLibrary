@@ -124,7 +124,7 @@ SOFTWARE.
 ````
 
 ### ReactiveUI.Disposables
-- Version: 11.1.0
+- Version: 11.2.0
 - Origin: NuGet package
 - Copyright: Copyright (c) ReactiveUI and Contributors
 - Link: https://github.com/reactiveui/Primitives
@@ -154,7 +154,7 @@ SOFTWARE.
 ````
 
 ### ReactiveUI.Primitives
-- Version: 11.1.0
+- Version: 11.2.0
 - Origin: NuGet package
 - Copyright: Copyright (c) ReactiveUI and Contributors
 - Link: https://github.com/reactiveui/Primitives
@@ -184,7 +184,7 @@ SOFTWARE.
 ````
 
 ### ReactiveUI.Primitives.Core
-- Version: 11.1.0
+- Version: 11.2.0
 - Origin: NuGet package
 - Copyright: Copyright (c) ReactiveUI and Contributors
 - Link: https://github.com/reactiveui/Primitives
@@ -214,7 +214,7 @@ SOFTWARE.
 ````
 
 ### Refit
-- Version: 18.2.1
+- Version: 18.3.0
 - Origin: NuGet package
 - Copyright: Copyright (c) ReactiveUI and Contributors
 - Link: https://github.com/reactiveui/refit
